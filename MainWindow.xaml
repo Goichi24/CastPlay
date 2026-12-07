@@ -1,0 +1,962 @@
+﻿<ui:FluentWindow
+    x:Class="AirPlayReceiver.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="AirPlay Receiver for Windows 11"
+    Icon="Assets/app.ico"
+    Width="980"
+    Height="700"
+    MinWidth="820"
+    MinHeight="600"
+    WindowStartupLocation="CenterScreen"
+    ExtendsContentIntoTitleBar="True"
+    WindowBackdropType="Mica"
+    WindowCornerPreference="Round"
+    Closing="FluentWindow_Closing">
+
+    <ui:FluentWindow.Resources>
+        <Style x:Key="SelectableCardButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="Padding" Value="18,16" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            x:Name="CardBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="8"
+                            Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NavButtonStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border
+                            x:Name="RootBorder"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Border
+                                    x:Name="ActiveIndicator"
+                                    Width="3"
+                                    Height="18"
+                                    CornerRadius="2"
+                                    HorizontalAlignment="Left"
+                                    Margin="-12,0,0,0"
+                                    Background="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                    Visibility="Collapsed" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="ActiveIndicator" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </ui:FluentWindow.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Native Windows 11 Title Bar -->
+        <ui:TitleBar
+            Grid.Row="0"
+            Title="AirPlay Receiver"
+            Height="42"
+            Padding="14,0,0,0">
+            <ui:TitleBar.Icon>
+                <ui:SymbolIcon Symbol="Cast24" FontSize="18" Foreground="{DynamicResource SystemAccentColorPrimaryBrush}" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <!-- Main Split Layout: Left Win11 Nav + Right Content -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="225" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Navigation Pane -->
+            <Border
+                Grid.Column="0"
+                Padding="12,8,12,14"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="0,0,1,0">
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Top">
+                        <RadioButton
+                            Style="{StaticResource NavButtonStyle}"
+                            GroupName="MainNav"
+                            IsChecked="{Binding SelectedNavIndex, Converter={StaticResource IntEquals}, ConverterParameter=0}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Cast24" FontSize="17" Margin="0,0,12,0" />
+                                <TextBlock Text="รับสัญญาณ AirPlay" FontSize="14" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton
+                            Style="{StaticResource NavButtonStyle}"
+                            GroupName="MainNav"
+                            IsChecked="{Binding SelectedNavIndex, Converter={StaticResource IntEquals}, ConverterParameter=1}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Settings24" FontSize="17" Margin="0,0,12,0" />
+                                <TextBlock Text="ตั้งค่า (Settings)" FontSize="14" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton
+                            Style="{StaticResource NavButtonStyle}"
+                            GroupName="MainNav"
+                            IsChecked="{Binding SelectedNavIndex, Converter={StaticResource IntEquals}, ConverterParameter=2}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Wrench24" FontSize="17" Margin="0,0,12,0" />
+                                <TextBlock Text="ติดตั้งและระบบ" FontSize="14" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+
+                    <!-- Compact System Health Summary at Bottom Left -->
+                    <Border
+                        DockPanel.Dock="Bottom"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,10">
+                        <StackPanel>
+                            <TextBlock
+                                Text="สถานะระบบ"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Margin="0,0,0,8" />
+
+                            <Grid Margin="0,0,0,6">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="8" Height="8" Margin="0,0,8,0">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="#F59E0B" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsEngineReady}" Value="True">
+                                                        <Setter Property="Fill" Value="#22C55E" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="UxPlay Engine" FontSize="12" />
+                                </StackPanel>
+                                <TextBlock HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="ยังไม่ติดตั้ง" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsEngineReady}" Value="True">
+                                                    <Setter Property="Text" Value="พร้อม" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <Grid>
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="8" Height="8" Margin="0,0,8,0">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="#F59E0B" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsBonjourReady}" Value="True">
+                                                        <Setter Property="Fill" Value="#22C55E" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="AirPlay mDNS" FontSize="12" />
+                                </StackPanel>
+                                <TextBlock HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="ต้องติดตั้ง" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsBonjourReady}" Value="True">
+                                                    <Setter Property="Text" Value="พร้อม" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </DockPanel>
+            </Border>
+
+            <!-- Right Main Content Area -->
+            <ScrollViewer
+                Grid.Column="1"
+                VerticalScrollBarVisibility="Auto"
+                Padding="24,14,24,24">
+                <StackPanel MaxWidth="820">
+
+                    <!-- Dismissible Notification Banner -->
+                    <Border
+                        Visibility="{Binding IsInfoBannerVisible, Converter={StaticResource BoolToVis}}"
+                        Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                        BorderBrush="{DynamicResource SystemAccentColorPrimaryBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="14,10"
+                        Margin="0,0,0,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:SymbolIcon
+                                Symbol="Info24"
+                                Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                Grid.Column="1"
+                                Text="{Binding InfoBannerMessage}"
+                                TextWrapping="Wrap"
+                                FontSize="13"
+                                VerticalAlignment="Center" />
+                            <ui:Button
+                                Grid.Column="2"
+                                Appearance="Transparent"
+                                Padding="6,4"
+                                Margin="8,0,0,0"
+                                Command="{Binding DismissBannerCommand}">
+                                <ui:SymbolIcon Symbol="Dismiss16" />
+                            </ui:Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- ==================== VIEW 0: RECEIVER DASHBOARD ==================== -->
+                    <StackPanel Visibility="{Binding SelectedNavIndex, Converter={StaticResource IntEqualsToVis}, ConverterParameter=0}">
+
+                        <TextBlock Text="AirPlay Receiver" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock
+                            Text="เปลี่ยนคอมพิวเตอร์ Windows 11 ให้เป็นจอรับสัญญาณ AirPlay สำหรับ iPhone และ iPad"
+                            FontSize="13"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Margin="0,0,0,18" />
+
+                        <!-- Hero Receiver Status Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="22,20"
+                            Margin="0,0,0,20">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Status Circle Icon -->
+                                <Border
+                                    Width="56"
+                                    Height="56"
+                                    CornerRadius="28"
+                                    Margin="0,0,18,0"
+                                    VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsReceiverRunning}" Value="True">
+                                                    <Setter Property="Background" Value="#2560A5FA" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                    <Setter Property="Background" Value="#2522C55E" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <ui:SymbolIcon Symbol="Tv24" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ui:SymbolIcon.Style>
+                                            <Style TargetType="ui:SymbolIcon">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsReceiverRunning}" Value="True">
+                                                        <Setter Property="Foreground" Value="#60A5FA" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                                        <Setter Property="Foreground" Value="#22C55E" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:SymbolIcon.Style>
+                                    </ui:SymbolIcon>
+                                </Border>
+
+                                <!-- Status Text -->
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <TextBlock
+                                        Text="{Binding StatusTitle}"
+                                        FontSize="17"
+                                        FontWeight="SemiBold"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        Text="{Binding StatusSubtitle}"
+                                        FontSize="12.5"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        TextWrapping="Wrap"
+                                        Margin="0,4,0,0" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Border
+                                            Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="4"
+                                            Padding="8,3"
+                                            Margin="0,0,8,0">
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                                <Run Text="ชื่อ AirPlay: " />
+                                                <Run Text="{Binding DeviceName}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            </TextBlock>
+                                        </Border>
+                                        <Border
+                                            Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="4"
+                                            Padding="8,3">
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                                <Run Text="เครือข่าย: " />
+                                                <Run Text="{Binding NetworkInfoText}" />
+                                            </TextBlock>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Start / Stop Controls -->
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <ui:Button
+                                        Command="{Binding ToggleReceiverCommand}"
+                                        Padding="18,10"
+                                        MinWidth="168"
+                                        HorizontalAlignment="Stretch">
+                                        <ui:Button.Style>
+                                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                                <Setter Property="Appearance" Value="Primary" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsReceiverRunning}" Value="True">
+                                                        <Setter Property="Appearance" Value="Danger" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:Button.Style>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <ui:SymbolIcon Margin="0,0,8,0">
+                                                <ui:SymbolIcon.Style>
+                                                    <Style TargetType="ui:SymbolIcon">
+                                                        <Setter Property="Symbol" Value="Play24" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsReceiverRunning}" Value="True">
+                                                                <Setter Property="Symbol" Value="Stop24" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ui:SymbolIcon.Style>
+                                            </ui:SymbolIcon>
+                                            <TextBlock FontSize="13.5" FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="เริ่มรับสัญญาณ AirPlay" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsReceiverRunning}" Value="True">
+                                                                <Setter Property="Text" Value="หยุดรับสัญญาณ" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </ui:Button>
+
+                                    <ui:Button
+                                        Command="{Binding OpenDisplayWindowCommand}"
+                                        Visibility="{Binding IsVideoAndAudioMode, Converter={StaticResource BoolToVis}}"
+                                        IsEnabled="{Binding IsReceiverRunning}"
+                                        Appearance="Secondary"
+                                        Padding="12,7"
+                                        Margin="0,8,0,0"
+                                        HorizontalAlignment="Stretch">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <ui:SymbolIcon Symbol="WindowNew20" Margin="0,0,6,0" />
+                                            <TextBlock Text="เปิดหน้าต่างแสดงภาพ" FontSize="12" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Section 1: Stream Mode (Video + Audio vs Audio Only) -->
+                        <TextBlock Text="โหมดรับสัญญาณ (Stream Mode)" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Grid Margin="0,0,0,22">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Video & Audio Card -->
+                            <Button
+                                Grid.Column="0"
+                                Command="{Binding SelectVideoAndAudioModeCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SelectableCardButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsVideoAndAudioMode}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:SymbolIcon
+                                        Symbol="VideoClip24"
+                                        FontSize="28"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,14,0" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="ภาพและเสียง (Video + Audio)" FontSize="14.5" FontWeight="SemiBold" />
+                                        <TextBlock
+                                            Text="สะท้อนหน้าจอ iPhone / iPad พร้อมเสียงเหมือน Apple TV"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <ui:SymbolIcon
+                                        Grid.Column="2"
+                                        Symbol="CheckmarkCircle24"
+                                        Filled="True"
+                                        FontSize="20"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        VerticalAlignment="Top"
+                                        Visibility="{Binding IsVideoAndAudioMode, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                            </Button>
+
+                            <!-- Audio Only Card -->
+                            <Button
+                                Grid.Column="2"
+                                Command="{Binding SelectAudioOnlyModeCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SelectableCardButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsAudioOnlyMode}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:SymbolIcon
+                                        Symbol="Speaker224"
+                                        FontSize="28"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,14,0" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="เสียงอย่างเดียว (Audio Only)" FontSize="14.5" FontWeight="SemiBold" />
+                                        <TextBlock
+                                            Text="รับเฉพาะเสียงเพลงและพอดแคสต์ ไม่เปิดหน้าต่างแสดงภาพ"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <ui:SymbolIcon
+                                        Grid.Column="2"
+                                        Symbol="CheckmarkCircle24"
+                                        Filled="True"
+                                        FontSize="20"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        VerticalAlignment="Top"
+                                        Visibility="{Binding IsAudioOnlyMode, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                            </Button>
+                        </Grid>
+
+                        <!-- Section 2: Display Mode (Windowed vs Full Screen) -->
+                        <StackPanel IsEnabled="{Binding IsVideoAndAudioMode}">
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="รูปแบบหน้าต่างแสดงผลบน Windows (Display Mode)" FontSize="15" FontWeight="SemiBold" />
+                                <TextBlock
+                                    HorizontalAlignment="Right"
+                                    Text="สลับได้ทันทีขณะเชื่อมต่อ หรือกด F11 / Esc"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,22">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Windowed Mode Card -->
+                                <Button
+                                    Grid.Column="0"
+                                    Command="{Binding SelectWindowedModeCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SelectableCardButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsWindowedMode}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                                    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:SymbolIcon
+                                            Symbol="Window24"
+                                            FontSize="28"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,14,0" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="Windowed Mode (โหมดหน้าต่าง)" FontSize="14.5" FontWeight="SemiBold" />
+                                            <TextBlock
+                                                Text="ปรับขนาด ย้ายหน้าต่าง และใช้งานร่วมกับโปรแกรมอื่นได้"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                TextWrapping="Wrap"
+                                                Margin="0,3,0,0" />
+                                        </StackPanel>
+                                        <ui:SymbolIcon
+                                            Grid.Column="2"
+                                            Symbol="CheckmarkCircle24"
+                                            Filled="True"
+                                            FontSize="20"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            VerticalAlignment="Top"
+                                            Visibility="{Binding IsWindowedMode, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </Button>
+
+                                <!-- Full Screen Mode Card -->
+                                <Button
+                                    Grid.Column="2"
+                                    Command="{Binding SelectFullScreenModeCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SelectableCardButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFullScreenMode}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                                    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:SymbolIcon
+                                            Symbol="FullScreenMaximize24"
+                                            FontSize="28"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,14,0" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="Full Screen Mode (เต็มหน้าจอ)" FontSize="14.5" FontWeight="SemiBold" />
+                                            <TextBlock
+                                                Text="แสดงผลเต็มจอคอมพิวเตอร์เหมือน TV (กด F11 / Esc เพื่อออก)"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                TextWrapping="Wrap"
+                                                Margin="0,3,0,0" />
+                                        </StackPanel>
+                                        <ui:SymbolIcon
+                                            Grid.Column="2"
+                                            Symbol="CheckmarkCircle24"
+                                            Filled="True"
+                                            FontSize="20"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            VerticalAlignment="Top"
+                                            Visibility="{Binding IsFullScreenMode, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Quick Connection Guide -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="18,14">
+                            <StackPanel>
+                                <TextBlock Text="วิธีเชื่อมต่อจาก iPhone / iPad" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                        <TextBlock Text="1. เชื่อม Wi-Fi วงเดียวกัน" FontWeight="SemiBold" FontSize="12.5" />
+                                        <TextBlock
+                                            Text="ให้ iPhone / iPad และคอมพิวเตอร์อยู่ในเครือข่าย Wi-Fi / LAN เดียวกัน"
+                                            FontSize="11.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,3,0,0" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                        <TextBlock Text="2. เปิด Control Center" FontWeight="SemiBold" FontSize="12.5" />
+                                        <TextBlock
+                                            Text="ปัดลงจากมุมขวาบน แล้วแตะ Screen Mirroring (ภาพ+เสียง) หรือไอคอน AirPlay (เสียง)"
+                                            FontSize="11.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,3,0,0" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="3. เลือกชื่อคอมพิวเตอร์นี้" FontWeight="SemiBold" FontSize="12.5" />
+                                        <TextBlock
+                                            FontSize="11.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,3,0,0">
+                                            <Run Text="เลือกชื่อ &quot;" /><Run Text="{Binding DeviceName}" FontWeight="SemiBold" /><Run Text="&quot; เพื่อเริ่มแสดงผลทันที" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ==================== VIEW 1: SETTINGS ==================== -->
+                    <StackPanel Visibility="{Binding SelectedNavIndex, Converter={StaticResource IntEqualsToVis}, ConverterParameter=1}">
+                        <TextBlock Text="ตั้งค่า (Settings)" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock
+                            Text="ปรับแต่งชื่อเครื่อง AirPlay ความละเอียดภาพ พฤติกรรมหน้าต่าง และธีม Windows 11"
+                            FontSize="13"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Margin="0,0,0,18" />
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Tv24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="ชื่ออุปกรณ์ AirPlay" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ชื่อที่จะปรากฏในรายการ Screen Mirroring / AirPlay บน iPhone และ iPad" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:TextBox Width="220" Text="{Binding DeviceName, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="My Windows TV" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Desktop24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="ความละเอียดภาพ (Resolution)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ความละเอียดสูงสุดที่แจ้งให้ iPhone / iPad ส่งภาพเข้ามา" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ComboBox Width="160" ItemsSource="{Binding AvailableResolutions}" SelectedItem="{Binding SelectedResolution}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Video24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="เฟรมเรต (Refresh Rate)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="แนะนำ 60 FPS เพื่อความลื่นไหลสูงสุด" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ComboBox Width="120" ItemsSource="{Binding AvailableFpsOptions}" SelectedItem="{Binding SelectedFps}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Speaker224}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="โหมดความลื่นไหลแบบ TV (Smooth Buffer)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="เปิด = เสียงและวิดีโอลื่นนิ่งไม่กระตุกแม้ขยับเครื่อง (แบบ TV/AirConnect) | ปิด = ติดนิ้วแบบ Realtime" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding SmoothBufferMode}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Sparkle24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="รองรับวิดีโอ H.265 / HEVC" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ให้ภาพคมชัดระดับ 4K และใช้แบนด์วิดท์ Wi-Fi น้อยลง" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding EnableHevc}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Pin24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="หน้าต่างแสดงผลอยู่ด้านบนเสมอ (Always on Top)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ปักหมุดหน้าต่าง AirPlay Display ให้อยู่เหนือหน้าต่างอื่นตลอดเวลา" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding AlwaysOnTop}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Shield24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="ใช้พอร์ตมาตรฐานคงที่ (Port 7000)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ช่วยให้เชื่อมต่อผ่าน Windows Firewall ได้เสถียรยิ่งขึ้น" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding UseFixedPorts}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Power24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="เปิดใช้งานเมื่อเริ่มต้น Windows (Start with Windows)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="รันโปรแกรมซ่อนใน System Tray มุมขวาล่างอัตโนมัติทุกครั้งที่เปิดคอม" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding RunAtWindowsStartup}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon PlayCircle24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="เริ่มรับสัญญาณอัตโนมัติเมื่อเปิดโปรแกรม" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="เปิดใช้งาน AirPlay Receiver ทันทีเมื่อเปิดแอปนี้" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding AutoStartReceiver}" />
+                        </ui:CardControl>
+
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Color24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="ธีมหน้าตา Windows 11" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="เลือกโหมดสีของแอปพลิเคชัน" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ComboBox Width="180" SelectedIndex="{Binding SelectedThemeIndex}">
+                                <ComboBoxItem Content="ตามระบบ Windows" />
+                                <ComboBoxItem Content="โหมดมืด (Dark)" />
+                                <ComboBoxItem Content="โหมดสว่าง (Light)" />
+                            </ComboBox>
+                        </ui:CardControl>
+                    </StackPanel>
+
+                    <!-- ==================== VIEW 2: SETUP & DIAGNOSTICS ==================== -->
+                    <StackPanel Visibility="{Binding SelectedNavIndex, Converter={StaticResource IntEqualsToVis}, ConverterParameter=2}">
+                        <Grid Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="ติดตั้งและตรวจสอบระบบ" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <TextBlock
+                                    Text="จัดการ UxPlay AirPlay Engine, Apple Bonjour Service, Windows Firewall และดู Log การเชื่อมต่อ"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <ui:Button
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Appearance="Secondary"
+                                Command="{Binding RefreshDiagnosticsCommand}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="ArrowSync20" Margin="0,0,6,0" />
+                                    <TextBlock Text="ตรวจสอบระบบอีกครั้ง" />
+                                </StackPanel>
+                            </ui:Button>
+                        </Grid>
+
+                        <!-- 1. AirPlay Engine Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="18,16"
+                            Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="1. AirPlay Receiver Engine (UxPlay + GStreamer)" FontSize="14.5" FontWeight="SemiBold" />
+                                        <TextBlock
+                                            Text="{Binding EnginePathDisplay}"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextTrimming="CharacterEllipsis"
+                                            Margin="0,4,12,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ui:Button
+                                            Appearance="Primary"
+                                            Command="{Binding DownloadEngineCommand}"
+                                            IsEnabled="{Binding IsDownloadingEngine, Converter={StaticResource InvBool}}"
+                                            Margin="0,0,8,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="ArrowDownload20" Margin="0,0,6,0" />
+                                                <TextBlock Text="ดาวน์โหลดและติดตั้งอัตโนมัติ" />
+                                            </StackPanel>
+                                        </ui:Button>
+                                        <ui:Button Appearance="Secondary" Command="{Binding BrowseEngineExeCommand}">
+                                            <TextBlock Text="เลือกไฟล์เอง..." />
+                                        </ui:Button>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Download Progress Bar -->
+                                <StackPanel
+                                    Visibility="{Binding IsDownloadingEngine, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,12,0,0">
+                                    <ProgressBar Value="{Binding DownloadProgress}" Maximum="100" Height="6" />
+                                    <TextBlock
+                                        Text="{Binding DownloadStatusText}"
+                                        FontSize="12"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Margin="0,6,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 2. AirPlay Discovery (Built-in mDNS / Optional Bonjour) Card -->
+                        <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon Wifi124}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="2. ระบบค้นหา AirPlay (Built-in Windows mDNS)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="{Binding BonjourStatusText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:Button Appearance="Secondary" Command="{Binding OpenBonjourInstallCommand}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="Open20" Margin="0,0,6,0" />
+                                    <TextBlock Text="Bonjour (ตัวเลือกเสริม)" />
+                                </StackPanel>
+                            </ui:Button>
+                        </ui:CardControl>
+
+                        <!-- 3. Windows Firewall Card -->
+                        <ui:CardControl Margin="0,0,0,16" Icon="{ui:SymbolIcon ShieldKeyhole24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="3. Windows Firewall (อนุญาตพอร์ต AirPlay)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="เปิดพอร์ต TCP/UDP 7000-7100 และ mDNS 5353 เพื่อให้ iPhone / iPad เชื่อมต่อได้" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:Button Appearance="Secondary" Command="{Binding ConfigureFirewallCommand}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="ShieldCheckmark20" Margin="0,0,6,0" />
+                                    <TextBlock Text="ตั้งค่า Firewall อัตโนมัติ" />
+                                </StackPanel>
+                            </ui:Button>
+                        </ui:CardControl>
+
+                        <!-- Live Engine Logs -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <TextBlock Text="บันทึกการทำงาน (Engine Logs)" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <ui:Button Appearance="Secondary" Padding="10,5" Margin="0,0,8,0" Command="{Binding CopyLogsCommand}">
+                                            <TextBlock Text="คัดลอก" FontSize="12" />
+                                        </ui:Button>
+                                        <ui:Button Appearance="Secondary" Padding="10,5" Command="{Binding ClearLogsCommand}">
+                                            <TextBlock Text="ล้าง Log" FontSize="12" />
+                                        </ui:Button>
+                                    </StackPanel>
+                                </Grid>
+
+                                <ListBox
+                                    ItemsSource="{Binding Logs}"
+                                    Height="190"
+                                    FontFamily="Consolas"
+                                    FontSize="11.5"
+                                    Background="{DynamicResource ApplicationBackgroundBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>
