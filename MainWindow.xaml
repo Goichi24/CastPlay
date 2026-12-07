@@ -1024,7 +1024,7 @@
                                             Margin="12,0,0,0"
                                             VerticalAlignment="Center">
                                             <TextBlock
-                                                Text="v1.1.2"
+                                                Text="v1.1.3"
                                                 FontSize="12"
                                                 FontWeight="Bold"
                                                 Foreground="White" />
@@ -1146,7 +1146,7 @@
                                         Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
                                         Margin="0,0,8,0"
                                         VerticalAlignment="Center" />
-                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.1.2" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.1.3" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
 
                                 <TextBlock Text="• ปรับปรุงการแคปภาพหน้าจอให้ตัดขอบดำอัตโนมัติ (พอดีจอ iPhone/iPad) และคมชัดเต็มความละเอียดแม้เปิดหน้าต่างเล็ก" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />

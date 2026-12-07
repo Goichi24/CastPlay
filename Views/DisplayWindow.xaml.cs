@@ -219,7 +219,7 @@ public partial class DisplayWindow : Window
         }
     }
 
-    private void TogglePause()
+    private async Task TogglePauseAsync()
     {
         if (!VideoHost.HasEmbeddedVideo)
         {
@@ -236,7 +236,10 @@ public partial class DisplayWindow : Window
         // Hide FullScreen hint overlay momentarily so it is not captured in the frozen frame
         CloseFullScreenOverlay();
 
-        var frame = CaptureVideoCanvasBitmap();
+        // Capture at full high-res monitor quality + auto-crop black bars so both the frozen display
+        // AND any screenshot taken while paused are razor-sharp and match the exact iPhone/iPad screen!
+        var rawFrame = await CaptureHighResVideoBitmapAsync();
+        var frame = rawFrame != null ? AutoCropBlackBars(rawFrame) : null;
         if (frame == null)
         {
             ShowToast("ไม่สามารถหยุดภาพได้ในขณะนี้");
@@ -577,9 +580,9 @@ public partial class DisplayWindow : Window
         _toastTimer.Start();
     }
 
-    private void PauseButton_Click(object sender, RoutedEventArgs e)
+    private async void PauseButton_Click(object sender, RoutedEventArgs e)
     {
-        TogglePause();
+        await TogglePauseAsync();
     }
 
     private async void ScreenshotButton_Click(object sender, RoutedEventArgs e)
@@ -617,7 +620,7 @@ public partial class DisplayWindow : Window
         }
         else if (e.Key == Key.Space || e.Key == Key.P)
         {
-            TogglePause();
+            _ = TogglePauseAsync();
             e.Handled = true;
         }
         else if (e.Key == Key.S)
