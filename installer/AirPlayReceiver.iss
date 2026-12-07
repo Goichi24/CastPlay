@@ -1,7 +1,7 @@
 ; AirPlay Receiver for Windows 11 — Inno Setup Installer Script
 
 #define MyAppName "AirPlay Receiver"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "1.1.2"
 #define MyAppPublisher "By.Goichi24"
 #define MyAppExeName "AirPlayReceiver.exe"
 
@@ -15,7 +15,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=output
-OutputBaseFilename=AirPlayReceiver-Setup-v1.1.1
+OutputBaseFilename=AirPlayReceiver-Setup-v1.1.2
 SetupIconFile=..\Assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} for Windows 11

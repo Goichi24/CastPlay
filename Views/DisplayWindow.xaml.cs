@@ -273,19 +273,20 @@ public partial class DisplayWindow : Window
         ModeBadgeText.Text = _currentMode == DisplayMode.FullScreen ? "Full Screen" : "Windowed Mode";
     }
 
-    private void CaptureAndSaveScreenshot()
+    private async Task CaptureAndSaveScreenshotAsync()
     {
         BitmapSource? captured;
 
         if (_isPaused && _pausedFrame != null)
         {
-            // Use the exact clean frozen frame when already paused
-            captured = _pausedFrame;
+            // Use the frozen frame and auto-crop black pillarbox/letterbox bars
+            captured = AutoCropBlackBars(_pausedFrame);
         }
         else if (VideoHost.HasEmbeddedVideo)
         {
             CloseFullScreenOverlay();
-            captured = CaptureVideoCanvasBitmap();
+            var raw = await CaptureHighResVideoBitmapAsync();
+            captured = raw != null ? AutoCropBlackBars(raw) : null;
         }
         else
         {
@@ -326,7 +327,7 @@ public partial class DisplayWindow : Window
             using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write);
             encoder.Save(stream);
 
-            ShowToast($"บันทึกแล้ว: {Path.GetFileName(dialog.FileName)}");
+            ShowToast($"บันทึกแล้ว ({captured.PixelWidth}×{captured.PixelHeight})");
         }
         catch (Exception ex)
         {
@@ -336,6 +337,151 @@ public partial class DisplayWindow : Window
                 "AirPlay Receiver",
                 System.Windows.MessageBoxButton.OK,
                 MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>
+    /// If the display window is currently in a small windowed size, briefly expands it to full monitor
+    /// resolution for ~160ms so GStreamer D3D11 renders the iPhone/iPad frame at full crispness before capturing,
+    /// then immediately restores the previous window size and position.
+    /// </summary>
+    private async Task<BitmapSource?> CaptureHighResVideoBitmapAsync()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var bounds = NativeWindowHelper.GetCurrentMonitorBounds(hwnd);
+        var source = PresentationSource.FromVisual(this);
+        double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+        double currentPixelW = VideoCanvasGrid.ActualWidth * dpiX;
+        double currentPixelH = VideoCanvasGrid.ActualHeight * dpiY;
+
+        bool needsTemporaryExpand = _currentMode == DisplayMode.Windowed
+            && (currentPixelW < bounds.Width * 0.90 || currentPixelH < bounds.Height * 0.90);
+
+        if (!needsTemporaryExpand)
+            return CaptureVideoCanvasBitmap();
+
+        var savedState = WindowState;
+        var savedBounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, Width, Height)
+            : _restoreBounds;
+
+        try
+        {
+            TopBarRow.Height = new GridLength(0);
+            TopControlBar.Visibility = Visibility.Collapsed;
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+
+            Left = bounds.Left / dpiX;
+            Top = bounds.Top / dpiY;
+            Width = bounds.Width / dpiX;
+            Height = bounds.Height / dpiY;
+            UpdateLayout();
+
+            // Allow d3d11videosink a few frames to render at full monitor resolution
+            await Task.Delay(170);
+
+            return CaptureVideoCanvasBitmap();
+        }
+        finally
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            ResizeMode = ResizeMode.CanResize;
+            TopBarRow.Height = new GridLength(44);
+            TopControlBar.Visibility = Visibility.Visible;
+
+            Left = savedBounds.Left;
+            Top = savedBounds.Top;
+            Width = savedBounds.Width;
+            Height = savedBounds.Height;
+            WindowState = savedState;
+            UpdateLayout();
+        }
+    }
+
+    /// <summary>
+    /// Automatically detects and crops pure black pillarbox / letterbox bars around the iPhone / iPad video frame
+    /// so screenshots match the exact screen dimensions of the mirrored device.
+    /// </summary>
+    private static BitmapSource AutoCropBlackBars(BitmapSource source)
+    {
+        try
+        {
+            var bgra = source.Format == PixelFormats.Bgra32
+                ? source
+                : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+
+            int width = bgra.PixelWidth;
+            int height = bgra.PixelHeight;
+            if (width < 64 || height < 64)
+                return source;
+
+            int stride = width * 4;
+            var pixels = new byte[height * stride];
+            bgra.CopyPixels(pixels, stride, 0);
+
+            const byte threshold = 8;
+
+            bool IsColumnNonBlack(int x)
+            {
+                int offset = x * 4;
+                for (int y = 0; y < height; y += 2)
+                {
+                    int idx = y * stride + offset;
+                    if (pixels[idx] > threshold || pixels[idx + 1] > threshold || pixels[idx + 2] > threshold)
+                        return true;
+                }
+                return false;
+            }
+
+            int left = 0;
+            while (left < width && !IsColumnNonBlack(left))
+                left++;
+
+            if (left >= width)
+                return source; // Entire frame is black; do not crop
+
+            int right = width - 1;
+            while (right > left && !IsColumnNonBlack(right))
+                right--;
+
+            bool IsRowNonBlack(int y)
+            {
+                int rowStart = y * stride;
+                for (int x = left; x <= right; x += 2)
+                {
+                    int idx = rowStart + x * 4;
+                    if (pixels[idx] > threshold || pixels[idx + 1] > threshold || pixels[idx + 2] > threshold)
+                        return true;
+                }
+                return false;
+            }
+
+            int top = 0;
+            while (top < height && !IsRowNonBlack(top))
+                top++;
+
+            int bottom = height - 1;
+            while (bottom > top && !IsRowNonBlack(bottom))
+                bottom--;
+
+            int cropWidth = right - left + 1;
+            int cropHeight = bottom - top + 1;
+
+            // Only apply crop if it meaningfully trims black bars and leaves a valid screen region
+            if (cropWidth < 100 || cropHeight < 100 || (cropWidth == width && cropHeight == height))
+                return source;
+
+            var cropped = new CroppedBitmap(source, new Int32Rect(left, top, cropWidth, cropHeight));
+            cropped.Freeze();
+            return cropped;
+        }
+        catch
+        {
+            return source;
         }
     }
 
@@ -436,9 +582,9 @@ public partial class DisplayWindow : Window
         TogglePause();
     }
 
-    private void ScreenshotButton_Click(object sender, RoutedEventArgs e)
+    private async void ScreenshotButton_Click(object sender, RoutedEventArgs e)
     {
-        CaptureAndSaveScreenshot();
+        await CaptureAndSaveScreenshotAsync();
     }
 
     private void ToggleFullScreenButton_Click(object sender, RoutedEventArgs e)
@@ -476,7 +622,7 @@ public partial class DisplayWindow : Window
         }
         else if (e.Key == Key.S)
         {
-            CaptureAndSaveScreenshot();
+            _ = CaptureAndSaveScreenshotAsync();
             e.Handled = true;
         }
     }
