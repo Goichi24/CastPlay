@@ -17,6 +17,7 @@
 
     <ui:FluentWindow.Resources>
         <Style x:Key="SelectableCardButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1.5" />
@@ -1023,7 +1024,7 @@
                                             Margin="12,0,0,0"
                                             VerticalAlignment="Center">
                                             <TextBlock
-                                                Text="v1.1.0"
+                                                Text="v1.1.1"
                                                 FontSize="12"
                                                 FontWeight="Bold"
                                                 Foreground="White" />
@@ -1145,13 +1146,13 @@
                                         Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
                                         Margin="0,0,8,0"
                                         VerticalAlignment="Center" />
-                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.1.0" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.1.1" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
 
-                                <TextBlock Text="• ป้องกันการเปิดโปรแกรมซ้ำ (Single-Instance) และเด้งหน้าต่างเดิมขึ้นมาทันทีเมื่อกดเปิดซ้ำ" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-                                <TextBlock Text="• แสดงชื่อ &quot;AirPlay Receiver&quot; พร้อมไอคอนสีฟ้าของแอปใน Windows 11 Volume Mixer อัตโนมัติ" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-                                <TextBlock Text="• แก้ไขการเปลี่ยนตั้งค่าแล้ว iPhone / iPad มองไม่เห็น พร้อมระบบ Re-announce mDNS ทุก 25 วินาที" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-                                <TextBlock Text="• อัปเกรดหน้าต่าง Tray Flyout เป็นสไตล์ Windows 11 Liquid Glass (Acrylic) อ่านชัดทั้ง Dark และ Light" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• เพิ่มปุ่มหยุดภาพชั่วคราว (Pause / Space) โดยไม่หลุดการเชื่อมต่อ AirPlay" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• เพิ่มปุ่มแคปภาพหน้าจอ (Screenshot / S) พร้อมเลือกโฟลเดอร์บันทึก (เริ่มต้นที่ Downloads)" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• แก้ไขสีตัวอักษร Dark Mode บนการ์ดโหมดรับสัญญาณและโหมดหน้าต่างให้คมชัด" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• Single-Instance, Windows Volume Mixer Branding, Periodic mDNS 25s และ Liquid Glass Tray Flyout" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

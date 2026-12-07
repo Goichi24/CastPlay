@@ -1,24 +1,64 @@
 using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AirPlayReceiver.Models;
 using AirPlayReceiver.Services;
+using Microsoft.Win32;
+using Wpf.Ui.Controls;
 
 namespace AirPlayReceiver.Views;
 
 public partial class DisplayWindow : Window
 {
+    private const int SRCCOPY = 0x00CC0020;
+    private static readonly Guid FOLDERID_Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight,
+        IntPtr hdcSrc, int nXSrc, int nYSrc, int dwRop);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
+
     private readonly Func<int?> _getProcessId;
     private readonly Action<DisplayMode> _onDisplayModeChanged;
     private readonly DispatcherTimer _attachTimer;
+    private readonly DispatcherTimer _toastTimer;
 
     private DisplayMode _currentMode = DisplayMode.Windowed;
     private Rect _restoreBounds = new(120, 80, 1120, 680);
     private WindowState _restoreWindowState = WindowState.Normal;
     private bool _allowClose;
     private bool _everAttachedVideoThisSession;
+    private bool _isPaused;
+    private BitmapSource? _pausedFrame;
     private Window? _fullScreenHintOverlay;
 
     public bool HasHadVideoAndLostIt() => _everAttachedVideoThisSession && !VideoHost.HasEmbeddedVideo;
@@ -34,6 +74,16 @@ public partial class DisplayWindow : Window
             Interval = TimeSpan.FromMilliseconds(220)
         };
         _attachTimer.Tick += AttachTimer_Tick;
+
+        _toastTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(2.8)
+        };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            ToastBadgeBorder.Visibility = Visibility.Collapsed;
+        };
     }
 
     public void ShowForStream(string deviceName, DisplayMode mode, bool alwaysOnTop)
@@ -60,6 +110,7 @@ public partial class DisplayWindow : Window
     {
         _attachTimer.Stop();
         CloseFullScreenOverlay();
+        ResumeFromPause(restoreVideoVisibility: false);
         _everAttachedVideoThisSession = false;
         VideoHost.DetachVideoWindow();
         VideoHost.Visibility = Visibility.Collapsed;
@@ -76,6 +127,7 @@ public partial class DisplayWindow : Window
     {
         _allowClose = true;
         _attachTimer.Stop();
+        _toastTimer.Stop();
         CloseFullScreenOverlay();
         Close();
     }
@@ -106,7 +158,7 @@ public partial class DisplayWindow : Window
 
             TopBarRow.Height = new GridLength(0);
             TopControlBar.Visibility = Visibility.Collapsed;
-            ModeBadgeText.Text = "Full Screen";
+            ModeBadgeText.Text = _isPaused ? "Paused (Full Screen)" : "Full Screen";
 
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
@@ -133,7 +185,7 @@ public partial class DisplayWindow : Window
             ResizeMode = ResizeMode.CanResize;
             TopBarRow.Height = new GridLength(44);
             TopControlBar.Visibility = Visibility.Visible;
-            ModeBadgeText.Text = "Windowed Mode";
+            ModeBadgeText.Text = _isPaused ? "Paused" : "Windowed Mode";
 
             Left = _restoreBounds.Left;
             Top = _restoreBounds.Top;
@@ -160,10 +212,233 @@ public partial class DisplayWindow : Window
         {
             _everAttachedVideoThisSession = true;
             WaitingPlaceholder.Visibility = Visibility.Collapsed;
-            VideoHost.Visibility = Visibility.Visible;
+            if (!_isPaused)
+                VideoHost.Visibility = Visibility.Visible;
             VideoHost.UpdateLayout();
             VideoHost.AttachVideoWindow(videoHwnd);
         }
+    }
+
+    private void TogglePause()
+    {
+        if (!VideoHost.HasEmbeddedVideo)
+        {
+            ShowToast("ยังไม่มีภาพให้หยุดชั่วคราว");
+            return;
+        }
+
+        if (_isPaused)
+        {
+            ResumeFromPause(restoreVideoVisibility: true);
+            return;
+        }
+
+        // Hide FullScreen hint overlay momentarily so it is not captured in the frozen frame
+        CloseFullScreenOverlay();
+
+        var frame = CaptureVideoCanvasBitmap();
+        if (frame == null)
+        {
+            ShowToast("ไม่สามารถหยุดภาพได้ในขณะนี้");
+            return;
+        }
+
+        _isPaused = true;
+        _pausedFrame = frame;
+        PausedFrameImage.Source = frame;
+        VideoHost.Visibility = Visibility.Collapsed;
+        PausedOverlayContainer.Visibility = Visibility.Visible;
+
+        PauseButton.Appearance = ControlAppearance.Primary;
+        PauseButtonIcon.Symbol = SymbolRegular.Play20;
+        PauseButtonText.Text = "เล่นต่อ";
+        LiveStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+        ModeBadgeText.Text = _currentMode == DisplayMode.FullScreen ? "Paused (Full Screen)" : "Paused";
+    }
+
+    private void ResumeFromPause(bool restoreVideoVisibility)
+    {
+        _isPaused = false;
+        _pausedFrame = null;
+        PausedFrameImage.Source = null;
+        PausedOverlayContainer.Visibility = Visibility.Collapsed;
+
+        if (restoreVideoVisibility && VideoHost.HasEmbeddedVideo)
+            VideoHost.Visibility = Visibility.Visible;
+
+        PauseButton.Appearance = ControlAppearance.Secondary;
+        PauseButtonIcon.Symbol = SymbolRegular.Pause20;
+        PauseButtonText.Text = "หยุดภาพ";
+        LiveStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+        ModeBadgeText.Text = _currentMode == DisplayMode.FullScreen ? "Full Screen" : "Windowed Mode";
+    }
+
+    private void CaptureAndSaveScreenshot()
+    {
+        BitmapSource? captured;
+
+        if (_isPaused && _pausedFrame != null)
+        {
+            // Use the exact clean frozen frame when already paused
+            captured = _pausedFrame;
+        }
+        else if (VideoHost.HasEmbeddedVideo)
+        {
+            CloseFullScreenOverlay();
+            captured = CaptureVideoCanvasBitmap();
+        }
+        else
+        {
+            ShowToast("ยังไม่มีภาพสำหรับแคปหน้าจอ");
+            return;
+        }
+
+        if (captured == null)
+        {
+            ShowToast("ไม่สามารถแคปภาพได้");
+            return;
+        }
+
+        var downloadsDir = GetDownloadsFolderPath();
+        var defaultFileName = $"AirPlay_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png";
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "บันทึกภาพแคปหน้าจอ AirPlay",
+            InitialDirectory = downloadsDir,
+            FileName = defaultFileName,
+            DefaultExt = ".png",
+            Filter = "PNG Image (*.png)|*.png|JPEG Image (*.jpg)|*.jpg"
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            BitmapEncoder encoder = Path.GetExtension(dialog.FileName).Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                || Path.GetExtension(dialog.FileName).Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+                ? new JpegBitmapEncoder { QualityLevel = 95 }
+                : new PngBitmapEncoder();
+
+            encoder.Frames.Add(BitmapFrame.Create(captured));
+
+            using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write);
+            encoder.Save(stream);
+
+            ShowToast($"บันทึกแล้ว: {Path.GetFileName(dialog.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"ไม่สามารถบันทึกภาพได้:\n{ex.Message}",
+                "AirPlay Receiver",
+                System.Windows.MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private BitmapSource? CaptureVideoCanvasBitmap()
+    {
+        try
+        {
+            var source = PresentationSource.FromVisual(VideoCanvasGrid);
+            double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+            var topLeft = VideoCanvasGrid.PointToScreen(new Point(0, 0));
+            int x = (int)Math.Round(topLeft.X);
+            int y = (int)Math.Round(topLeft.Y);
+            int width = Math.Max(1, (int)Math.Round(VideoCanvasGrid.ActualWidth * dpiX));
+            int height = Math.Max(1, (int)Math.Round(VideoCanvasGrid.ActualHeight * dpiY));
+
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            if (screenDc == IntPtr.Zero)
+                return null;
+
+            IntPtr memDc = IntPtr.Zero;
+            IntPtr hBitmap = IntPtr.Zero;
+            IntPtr oldBitmap = IntPtr.Zero;
+
+            try
+            {
+                memDc = CreateCompatibleDC(screenDc);
+                hBitmap = CreateCompatibleBitmap(screenDc, width, height);
+                oldBitmap = SelectObject(memDc, hBitmap);
+
+                if (!BitBlt(memDc, 0, 0, width, height, screenDc, x, y, SRCCOPY))
+                    return null;
+
+                var bmpSource = Imaging.CreateBitmapSourceFromHBitmap(
+                    hBitmap,
+                    IntPtr.Zero,
+                    Int32Rect.Empty,
+                    BitmapSizeOptions.FromEmptyOptions());
+                bmpSource.Freeze();
+                return bmpSource;
+            }
+            finally
+            {
+                if (oldBitmap != IntPtr.Zero && memDc != IntPtr.Zero)
+                    SelectObject(memDc, oldBitmap);
+                if (hBitmap != IntPtr.Zero)
+                    DeleteObject(hBitmap);
+                if (memDc != IntPtr.Zero)
+                    DeleteDC(memDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string GetDownloadsFolderPath()
+    {
+        try
+        {
+            var folderId = FOLDERID_Downloads;
+            if (SHGetKnownFolderPath(ref folderId, 0, IntPtr.Zero, out IntPtr outPath) == 0 && outPath != IntPtr.Zero)
+            {
+                try
+                {
+                    var path = Marshal.PtrToStringUni(outPath);
+                    if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                        return path;
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(outPath);
+                }
+            }
+        }
+        catch
+        {
+            // Fallback below
+        }
+
+        var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        return Directory.Exists(fallback) ? fallback : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+    }
+
+    private void ShowToast(string message)
+    {
+        ToastBadgeText.Text = message;
+        ToastBadgeBorder.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private void PauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        TogglePause();
+    }
+
+    private void ScreenshotButton_Click(object sender, RoutedEventArgs e)
+    {
+        CaptureAndSaveScreenshot();
     }
 
     private void ToggleFullScreenButton_Click(object sender, RoutedEventArgs e)
@@ -194,6 +469,16 @@ public partial class DisplayWindow : Window
             ApplyDisplayMode(DisplayMode.Windowed);
             e.Handled = true;
         }
+        else if (e.Key == Key.Space || e.Key == Key.P)
+        {
+            TogglePause();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.S)
+        {
+            CaptureAndSaveScreenshot();
+            e.Handled = true;
+        }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -201,6 +486,7 @@ public partial class DisplayWindow : Window
         if (!_allowClose)
         {
             e.Cancel = true;
+            ResumeFromPause(restoreVideoVisibility: false);
             if (_currentMode == DisplayMode.FullScreen)
                 ApplyDisplayMode(DisplayMode.Windowed);
             Hide();
@@ -215,24 +501,24 @@ public partial class DisplayWindow : Window
     {
         CloseFullScreenOverlay();
 
-        var normalBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(225, 24, 24, 30));
-        var hoverBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(245, 44, 44, 54));
-        var borderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(95, 255, 255, 255));
+        var normalBg = new SolidColorBrush(Color.FromArgb(225, 24, 24, 30));
+        var hoverBg = new SolidColorBrush(Color.FromArgb(245, 44, 44, 54));
+        var borderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
 
-        var icon = new Wpf.Ui.Controls.SymbolIcon
+        var icon = new SymbolIcon
         {
-            Symbol = Wpf.Ui.Controls.SymbolRegular.FullScreenMinimize20,
+            Symbol = SymbolRegular.FullScreenMinimize20,
             FontSize = 14,
-            Foreground = System.Windows.Media.Brushes.White,
+            Foreground = Brushes.White,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 7, 0)
         };
 
         var label = new System.Windows.Controls.TextBlock
         {
-            Text = "Windowed Mode (Esc / F11)",
-            Foreground = System.Windows.Media.Brushes.White,
-            FontSize = 12,
+            Text = "Space: หยุดภาพ • S: แคปภาพ • Esc/F11",
+            Foreground = Brushes.White,
+            FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -261,7 +547,7 @@ public partial class DisplayWindow : Window
         pillBorder.MouseLeave += (_, _) => pillBorder.Background = normalBg;
         pillBorder.MouseLeftButtonUp += (_, _) => ApplyDisplayMode(DisplayMode.Windowed);
 
-        const double pillWidth = 224;
+        const double pillWidth = 286;
         const double pillHeight = 34;
 
         var overlay = new Window
@@ -269,7 +555,7 @@ public partial class DisplayWindow : Window
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize,
             AllowsTransparency = true,
-            Background = System.Windows.Media.Brushes.Transparent,
+            Background = Brushes.Transparent,
             SizeToContent = SizeToContent.Manual,
             Width = pillWidth,
             Height = pillHeight,
@@ -295,7 +581,7 @@ public partial class DisplayWindow : Window
         PositionTopRight();
         overlay.Show();
 
-        var hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        var hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.8) };
         hideTimer.Tick += (_, _) =>
         {
             hideTimer.Stop();
