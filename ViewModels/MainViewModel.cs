@@ -21,6 +21,8 @@ public class MainViewModel : ObservableObject, IDisposable
     private string _physicalMacAddress = string.Empty;
     private string _localIpAddress = string.Empty;
     private CancellationTokenSource? _downloadCts;
+    private CancellationTokenSource? _settingsRestartCts;
+    private bool _isInitialized;
 
     public event Action<DisplayMode>? DisplayModeChangeRequested;
     public event Action<bool>? AlwaysOnTopChangeRequested;
@@ -96,7 +98,14 @@ public class MainViewModel : ObservableObject, IDisposable
     public string DeviceName
     {
         get => _deviceName;
-        set { if (SetProperty(ref _deviceName, value)) SaveSettings(); }
+        set
+        {
+            if (SetProperty(ref _deviceName, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart(delayMs: 900);
+            }
+        }
     }
 
     private bool _isVideoAndAudioMode = true;
@@ -131,28 +140,56 @@ public class MainViewModel : ObservableObject, IDisposable
     public string SelectedResolution
     {
         get => _selectedResolution;
-        set { if (SetProperty(ref _selectedResolution, value)) SaveSettings(); }
+        set
+        {
+            if (SetProperty(ref _selectedResolution, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
     }
 
     private int _selectedFps = 60;
     public int SelectedFps
     {
         get => _selectedFps;
-        set { if (SetProperty(ref _selectedFps, value)) SaveSettings(); }
+        set
+        {
+            if (SetProperty(ref _selectedFps, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
     }
 
     private bool _enableHevc = false;
     public bool EnableHevc
     {
         get => _enableHevc;
-        set { if (SetProperty(ref _enableHevc, value)) SaveSettings(); }
+        set
+        {
+            if (SetProperty(ref _enableHevc, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
     }
 
     private bool _smoothBufferMode = true;
     public bool SmoothBufferMode
     {
         get => _smoothBufferMode;
-        set { if (SetProperty(ref _smoothBufferMode, value)) SaveSettings(); }
+        set
+        {
+            if (SetProperty(ref _smoothBufferMode, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
     }
 
     private bool _alwaysOnTop;
@@ -173,7 +210,14 @@ public class MainViewModel : ObservableObject, IDisposable
     public bool UseFixedPorts
     {
         get => _useFixedPorts;
-        set { if (SetProperty(ref _useFixedPorts, value)) SaveSettings(); }
+        set
+        {
+            if (SetProperty(ref _useFixedPorts, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
     }
 
     private bool _autoStartReceiver;
@@ -341,6 +385,7 @@ public class MainViewModel : ObservableObject, IDisposable
         _uxPlayService.ConnectedDeviceChanged += OnConnectedDeviceChanged;
 
         RefreshDiagnostics();
+        _isInitialized = true;
     }
 
     private void LoadFromSettings()
@@ -481,8 +526,48 @@ public class MainViewModel : ObservableObject, IDisposable
 
     private void RestartReceiver()
     {
+        _ = RestartReceiverAsync();
+    }
+
+    private async Task RestartReceiverAsync()
+    {
         StopReceiver();
+        await Task.Delay(350);
         StartReceiver();
+    }
+
+    private void ScheduleSettingsRestart(int delayMs = 450)
+    {
+        if (!_isInitialized || !IsReceiverRunning)
+            return;
+
+        _settingsRestartCts?.Cancel();
+        _settingsRestartCts?.Dispose();
+        _settingsRestartCts = new CancellationTokenSource();
+        var token = _settingsRestartCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delayMs, token);
+                if (token.IsCancellationRequested)
+                    return;
+
+                await Application.Current.Dispatcher.InvokeAsync(async () =>
+                {
+                    if (token.IsCancellationRequested || !IsReceiverRunning)
+                        return;
+
+                    ShowBanner("กำลังนำการตั้งค่าใหม่ไปใช้และประกาศสัญญาณ AirPlay ใหม่...");
+                    await RestartReceiverAsync();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Debounced by a newer setting change
+            }
+        }, token);
     }
 
     private void OpenDisplayWindow()
@@ -682,6 +767,8 @@ public class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _settingsRestartCts?.Cancel();
+        _settingsRestartCts?.Dispose();
         _downloadCts?.Cancel();
         _uxPlayService.Dispose();
         GC.SuppressFinalize(this);

@@ -90,14 +90,19 @@ public partial class MainWindow : FluentWindow
         }
     }
 
-    private void RestoreMainWindow()
+    public void RestoreMainWindow()
     {
         ShowInTaskbar = true;
         if (!IsVisible)
             Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
+
+        // Reliably bring window to foreground even when hidden in Tray or behind another app
+        Topmost = true;
+        Topmost = false;
         Activate();
+        Focus();
     }
 
     private void ExitApplication()

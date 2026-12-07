@@ -149,6 +149,16 @@
                                 <TextBlock Text="ติดตั้งและระบบ" FontSize="14" VerticalAlignment="Center" />
                             </StackPanel>
                         </RadioButton>
+
+                        <RadioButton
+                            Style="{StaticResource NavButtonStyle}"
+                            GroupName="MainNav"
+                            IsChecked="{Binding SelectedNavIndex, Converter={StaticResource IntEquals}, ConverterParameter=3}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Info24" FontSize="17" Margin="0,0,12,0" />
+                                <TextBlock Text="เกี่ยวกับ (About)" FontSize="14" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
 
                     <!-- Compact System Health Summary at Bottom Left -->
@@ -952,6 +962,196 @@
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1"
                                     ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ========================================================= -->
+                    <!-- PAGE 3: ABOUT ME (เกี่ยวกับโปรแกรม)                         -->
+                    <!-- ========================================================= -->
+                    <StackPanel Visibility="{Binding SelectedNavIndex, Converter={StaticResource IntEqualsToVis}, ConverterParameter=3}">
+                        <TextBlock Text="เกี่ยวกับ (About Me)" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <TextBlock
+                            Text="ข้อมูลเวอร์ชัน ผู้พัฒนา และเทคโนโลยีเบื้องหลัง AirPlay Receiver for Windows 11"
+                            FontSize="13.5"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Margin="0,0,0,20" />
+
+                        <!-- App Identity Hero Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="24,22"
+                            Margin="0,0,0,16">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border
+                                    Grid.Column="0"
+                                    Width="76"
+                                    Height="76"
+                                    CornerRadius="16"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Margin="0,0,20,0"
+                                    VerticalAlignment="Center">
+                                    <Image
+                                        Source="Assets/app.ico"
+                                        Width="54"
+                                        Height="54"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                        <TextBlock
+                                            Text="AirPlay Receiver for Windows 11"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            VerticalAlignment="Center" />
+                                        <Border
+                                            Background="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            CornerRadius="10"
+                                            Padding="10,3"
+                                            Margin="12,0,0,0"
+                                            VerticalAlignment="Center">
+                                            <TextBlock
+                                                Text="v1.1.0"
+                                                FontSize="12"
+                                                FontWeight="Bold"
+                                                Foreground="White" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <ui:SymbolIcon
+                                            Symbol="Person20"
+                                            FontSize="15"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            Text="ผู้จัดทำ: "
+                                            FontSize="13.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            Text="By.Goichi24"
+                                            FontSize="14"
+                                            FontWeight="Bold"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            VerticalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <TextBlock
+                                        Text="แอปพลิเคชันรับสัญญาณ Apple AirPlay และ Screen Mirroring สำหรับ Windows 11 ออกแบบด้วย Fluent UI รองรับการสตรีมภาพและเสียงความละเอียดสูงลื่นไหล และโหมดรับเสียงอย่างเดียว"
+                                        FontSize="12.5"
+                                        TextWrapping="Wrap"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Technology Stack Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="20,18"
+                            Margin="0,0,0,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <ui:SymbolIcon
+                                        Symbol="Code24"
+                                        FontSize="18"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock Text="เทคโนโลยีที่ใช้ (Technology Stack)" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="10" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="10" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11">
+                                        <StackPanel>
+                                            <TextBlock Text=".NET 9 &amp; WPF-UI" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="Windows 11 Mica, Acrylic Liquid Glass &amp; Fluent Design" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Row="0" Grid.Column="2" Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11">
+                                        <StackPanel>
+                                            <TextBlock Text="UxPlay &amp; GStreamer D3D11" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="ถอดรหัสภาพ H.264 / H.265 ด้วย GPU Direct3D 11 เต็มรูปแบบ" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11">
+                                        <StackPanel>
+                                            <TextBlock Text="Built-in C# mDNS / DNS-SD" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="ประกาศ _airplay._tcp &amp; _raop._tcp บนการ์ด LAN/Wi-Fi จริงอัตโนมัติ" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Row="2" Grid.Column="2" Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11">
+                                        <StackPanel>
+                                            <TextBlock Text="WASAPI2 &amp; Core Audio API" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="ระบบเสียง Smooth Buffer / Low-Latency พร้อมชื่อและไอคอนใน Volume Mixer" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3" Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11">
+                                        <StackPanel>
+                                            <TextBlock Text="Single-Instance IPC &amp; Native System Tray" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="ป้องกันการเปิดแอปซ้ำด้วย Named Mutex + Named Pipe พร้อมเมนู Tray Flyout สไตล์ Liquid Glass" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Release Notes v1.1.0 Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="20,18">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <ui:SymbolIcon
+                                        Symbol="Sparkle24"
+                                        FontSize="18"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.1.0" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Text="• ป้องกันการเปิดโปรแกรมซ้ำ (Single-Instance) และเด้งหน้าต่างเดิมขึ้นมาทันทีเมื่อกดเปิดซ้ำ" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• แสดงชื่อ &quot;AirPlay Receiver&quot; พร้อมไอคอนสีฟ้าของแอปใน Windows 11 Volume Mixer อัตโนมัติ" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• แก้ไขการเปลี่ยนตั้งค่าแล้ว iPhone / iPad มองไม่เห็น พร้อมระบบ Re-announce mDNS ทุก 25 วินาที" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• อัปเกรดหน้าต่าง Tray Flyout เป็นสไตล์ Windows 11 Liquid Glass (Acrylic) อ่านชัดทั้ง Dark และ Light" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

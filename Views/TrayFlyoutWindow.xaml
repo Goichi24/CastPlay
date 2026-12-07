@@ -4,32 +4,35 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     Title="AirPlay Quick Control"
-    Width="320"
+    Width="324"
     SizeToContent="Height"
     WindowStyle="None"
     ResizeMode="NoResize"
-    AllowsTransparency="True"
+    AllowsTransparency="False"
     Background="Transparent"
+    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
     ShowInTaskbar="False"
     Topmost="True"
     WindowStartupLocation="Manual"
     Deactivated="Window_Deactivated"
     KeyDown="Window_KeyDown">
 
+    <WindowChrome.WindowChrome>
+        <WindowChrome
+            CaptionHeight="0"
+            CornerRadius="0"
+            GlassFrameThickness="-1"
+            ResizeBorderThickness="0"
+            UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
     <Border
-        Margin="10"
-        CornerRadius="12"
-        Background="{DynamicResource ApplicationBackgroundBrush}"
-        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+        x:Name="GlassRootBorder"
+        CornerRadius="8"
+        Background="#14FFFFFF"
+        BorderBrush="#2EFFFFFF"
         BorderThickness="1"
         Padding="16,14">
-        <Border.Effect>
-            <DropShadowEffect
-                Color="#000000"
-                BlurRadius="20"
-                ShadowDepth="4"
-                Opacity="0.45" />
-        </Border.Effect>
 
         <StackPanel>
             <!-- Header -->
@@ -42,14 +45,18 @@
 
                 <Image
                     Source="../Assets/app.ico"
-                    Width="26"
-                    Height="26"
+                    Width="28"
+                    Height="28"
                     Margin="0,0,10,0"
                     VerticalAlignment="Center" />
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="AirPlay Receiver" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock
+                            Text="AirPlay Receiver"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <Ellipse Width="8" Height="8" Margin="8,0,0,0" VerticalAlignment="Center">
                             <Ellipse.Style>
                                 <Style TargetType="Ellipse">
@@ -76,7 +83,10 @@
                     Padding="7,5"
                     ToolTip="เปิดหน้าต่างหลัก"
                     Click="OpenMainButton_Click">
-                    <ui:SymbolIcon Symbol="Open20" FontSize="16" />
+                    <ui:SymbolIcon
+                        Symbol="Open20"
+                        FontSize="16"
+                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                 </ui:Button>
             </Grid>
 
@@ -228,8 +238,9 @@
 
             <!-- Run at Windows Startup Toggle -->
             <Border
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                x:Name="StartupCardBorder"
+                Background="#18FFFFFF"
+                BorderBrush="#2EFFFFFF"
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="12,9"
@@ -240,7 +251,11 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock Text="เปิดเมื่อเริ่มต้น Windows" FontSize="12.5" FontWeight="SemiBold" />
+                        <TextBlock
+                            Text="เปิดเมื่อเริ่มต้น Windows"
+                            FontSize="12.5"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock
                             Text="รันซ่อนใน Tray อัตโนมัติตอนเปิดเครื่อง"
                             FontSize="10.5"

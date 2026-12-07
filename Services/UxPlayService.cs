@@ -10,6 +10,7 @@ public class UxPlayService : IDisposable
     private Process? _process;
     private readonly AirPlayMdnsBroadcaster _mdnsBroadcaster = new();
     private readonly object _lock = new();
+    private CancellationTokenSource? _sessionCts;
     private bool _intentionalStop;
     private bool _hasEnteredConnected;
     private StreamMode _activeStreamMode = StreamMode.VideoAndAudio;
@@ -44,6 +45,12 @@ public class UxPlayService : IDisposable
     public void Start(string uxplayExePath, AirPlaySettings settings, string? physicalMacAddress = null, string? localIpAddress = null)
     {
         Stop();
+
+        // Ensure no stale / orphaned uxplay.exe processes hold ports 7000-7100
+        if (KillAllLingeringUxPlayProcesses())
+        {
+            Thread.Sleep(250);
+        }
 
         if (!File.Exists(uxplayExePath))
         {
@@ -106,9 +113,14 @@ public class UxPlayService : IDisposable
                 StateChanged?.Invoke(ReceiverState.Stopped);
         };
 
+        CancellationToken sessionToken;
         lock (_lock)
         {
             _process = proc;
+            _sessionCts?.Cancel();
+            _sessionCts?.Dispose();
+            _sessionCts = new CancellationTokenSource();
+            sessionToken = _sessionCts.Token;
         }
 
         try
@@ -117,12 +129,47 @@ public class UxPlayService : IDisposable
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
 
+            // Background watcher to brand uxplay.exe's Windows Volume Mixer session
+            // as "AirPlay Receiver" with Assets\app.ico as soon as WASAPI2 creates it.
+            var pid = proc.Id;
+            _ = Task.Run(async () =>
+            {
+                var iconPath = AudioSessionBrandingService.GetAppIconPath();
+                while (!sessionToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await Task.Delay(1500, sessionToken);
+                        if (ProcessId != pid)
+                            break;
+
+                        AudioSessionBrandingService.ApplyBrandingForProcess(pid, "AirPlay Receiver", iconPath);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        // Ignore transient errors
+                    }
+                }
+            }, sessionToken);
+
             // UxPlay's C stdout is block-buffered when redirected on Windows;
             // start our built-in pure C# mDNS broadcaster on the real LAN/Wi-Fi adapter
             // and transition to WaitingForDevice once UxPlay is up.
             _ = Task.Run(async () =>
             {
-                await Task.Delay(1200);
+                try
+                {
+                    await Task.Delay(1200, sessionToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
                 if (IsRunning && ProcessId == proc.Id && !_hasEnteredConnected)
                 {
                     if (settings.UseFixedPorts)
@@ -138,7 +185,7 @@ public class UxPlayService : IDisposable
                     EmitLog($"[READY] AirPlay Receiver \"{settings.DeviceName}\" พร้อมรับการเชื่อมต่อจาก iPhone / iPad แล้ว");
                     StateChanged?.Invoke(ReceiverState.WaitingForDevice);
                 }
-            });
+            }, sessionToken);
         }
         catch (Exception ex)
         {
@@ -155,6 +202,9 @@ public class UxPlayService : IDisposable
         lock (_lock)
         {
             _intentionalStop = true;
+            _sessionCts?.Cancel();
+            _sessionCts?.Dispose();
+            _sessionCts = null;
             procToKill = _process;
             _process = null;
         }
@@ -179,9 +229,66 @@ public class UxPlayService : IDisposable
             }
         }
 
+        KillAllLingeringUxPlayProcesses();
+
         ConnectedDeviceChanged?.Invoke(string.Empty);
         MediaInfoChanged?.Invoke(string.Empty);
         StateChanged?.Invoke(ReceiverState.Stopped);
+    }
+
+    private bool KillAllLingeringUxPlayProcesses()
+    {
+        bool killedAny = false;
+        try
+        {
+            foreach (var p in Process.GetProcessesByName("uxplay"))
+            {
+                try
+                {
+                    if (!p.HasExited)
+                    {
+                        p.Kill(entireProcessTree: true);
+                        p.WaitForExit(2000);
+                        killedAny = true;
+                    }
+                }
+                catch
+                {
+                    // Ignore already-exited or inaccessible processes
+                }
+                finally
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        catch
+        {
+            // Ignore enumeration errors
+        }
+
+        if (killedAny)
+            EmitLog("[CLEANUP] ปิดโปรเซส uxplay.exe ที่ค้างอยู่เรียบร้อยแล้ว");
+
+        return killedAny;
+    }
+
+    private void TriggerImmediateAudioBranding()
+    {
+        var pid = ProcessId;
+        if (pid == null)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            var iconPath = AudioSessionBrandingService.GetAppIconPath();
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                if (AudioSessionBrandingService.ApplyBrandingForProcess(pid.Value, "AirPlay Receiver", iconPath))
+                    break;
+                await Task.Delay(500);
+            }
+        });
     }
 
     private static string BuildArguments(AirPlaySettings settings, string? physicalMacAddress, string? localIpAddress)
@@ -335,6 +442,7 @@ public class UxPlayService : IDisposable
             {
                 _hasEnteredConnected = true;
                 StateChanged?.Invoke(ReceiverState.ConnectedVideo);
+                TriggerImmediateAudioBranding();
             }
             return;
         }
@@ -350,11 +458,13 @@ public class UxPlayService : IDisposable
             {
                 _hasEnteredConnected = true;
                 StateChanged?.Invoke(ReceiverState.ConnectedAudio);
+                TriggerImmediateAudioBranding();
             }
             else if (lower.Contains("aac-lc") || lower.Contains("alac"))
             {
                 _hasEnteredConnected = true;
                 StateChanged?.Invoke(ReceiverState.ConnectedAudio);
+                TriggerImmediateAudioBranding();
             }
             return;
         }

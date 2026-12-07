@@ -10,13 +10,25 @@ namespace AirPlayReceiver.Services;
 /// Built-in pure C# mDNS / DNS-SD broadcaster for AirPlay (_airplay._tcp and _raop._tcp).
 /// Binds strictly to real physical LAN/Wi-Fi adapters (ignoring VPN/virtual adapters)
 /// so iPhone and iPad discover this PC immediately without needing Apple Bonjour installed.
+/// Includes periodic re-announce every 25 seconds so iOS devices always discover the receiver
+/// even after Wi-Fi toggles or settings changes.
 /// </summary>
 public sealed class AirPlayMdnsBroadcaster : IDisposable
 {
+    private const int ReannounceIntervalMs = 25_000;
+
     private MulticastService? _mdns;
     private ServiceDiscovery? _serviceDiscovery;
     private readonly List<ServiceProfile> _profiles = new();
     private readonly object _lock = new();
+    private Timer? _reannounceTimer;
+    private List<IPAddress> _lastAddresses = new();
+
+    private string _lastDeviceName = string.Empty;
+    private string _lastMacAddress = string.Empty;
+    private ushort _lastAirPlayPort = 7001;
+    private StreamMode _lastStreamMode = StreamMode.VideoAndAudio;
+    private Action<string>? _lastLog;
 
     public void Start(
         string deviceName,
@@ -27,19 +39,24 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
     {
         Stop();
 
-        var physicalNics = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(ni => ni.OperationalStatus == OperationalStatus.Up
-                         && ni.NetworkInterfaceType is not NetworkInterfaceType.Loopback
-                         and not NetworkInterfaceType.Tunnel
-                         && !SystemCheckService.IsVirtualOrVpnAdapter(ni))
-            .ToList();
+        _lastDeviceName = deviceName;
+        _lastMacAddress = macAddress;
+        _lastAirPlayPort = airPlayPort;
+        _lastStreamMode = streamMode;
+        _lastLog = log;
 
-        var ipv4Addresses = physicalNics
-            .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
-            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
-            .Select(a => a.Address)
-            .Distinct()
-            .ToList();
+        StartInternal(deviceName, macAddress, airPlayPort, streamMode, log, isPeriodicRefresh: false);
+    }
+
+    private void StartInternal(
+        string deviceName,
+        string macAddress,
+        ushort airPlayPort,
+        StreamMode streamMode,
+        Action<string>? log,
+        bool isPeriodicRefresh)
+    {
+        var ipv4Addresses = GetPhysicalLanIpv4Addresses();
 
         if (ipv4Addresses.Count == 0)
         {
@@ -63,6 +80,7 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
 
                 _mdns.UseIpv6 = false;
                 _serviceDiscovery = new ServiceDiscovery(_mdns);
+                _lastAddresses = ipv4Addresses;
 
                 // 1. Advertise _airplay._tcp (Screen Mirroring + Video/Audio TV)
                 if (streamMode == StreamMode.VideoAndAudio)
@@ -119,7 +137,12 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
                 foreach (var profile in _profiles)
                     _serviceDiscovery.Announce(profile);
 
-                log?.Invoke($"[mDNS] ประกาศสัญญาณ AirPlay \"{cleanName}\" บน {string.Join(", ", ipv4Addresses)} พอร์ต {airPlayPort} แล้ว");
+                // RFC 6762 burst: send a quick second announce after 1.5s, then periodic re-announce every 25s
+                _reannounceTimer?.Dispose();
+                _reannounceTimer = new Timer(OnReannounceTimerTick, null, 1500, ReannounceIntervalMs);
+
+                var prefix = isPeriodicRefresh ? "[mDNS REFRESH]" : "[mDNS]";
+                log?.Invoke($"{prefix} ประกาศสัญญาณ AirPlay \"{cleanName}\" บน {string.Join(", ", ipv4Addresses)} พอร์ต {airPlayPort} แล้ว");
             }
             catch (Exception ex)
             {
@@ -128,10 +151,83 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
         }
     }
 
+    private void OnReannounceTimerTick(object? state)
+    {
+        bool needsRebuild = false;
+
+        lock (_lock)
+        {
+            if (_serviceDiscovery == null || _mdns == null || _profiles.Count == 0)
+                return;
+
+            var currentIps = GetPhysicalLanIpv4Addresses();
+            if (currentIps.Count == 0)
+                return;
+
+            // If real LAN/Wi-Fi IP addresses changed (e.g., Wi-Fi toggled or reconnected), rebuild cleanly
+            if (!AddressListsEqual(currentIps, _lastAddresses))
+            {
+                needsRebuild = true;
+            }
+            else
+            {
+                foreach (var profile in _profiles)
+                {
+                    try
+                    {
+                        _serviceDiscovery.Announce(profile);
+                    }
+                    catch
+                    {
+                        // Ignore transient multicast send errors
+                    }
+                }
+            }
+        }
+
+        if (needsRebuild)
+        {
+            StopInternal(stopTimer: false);
+            StartInternal(_lastDeviceName, _lastMacAddress, _lastAirPlayPort, _lastStreamMode, _lastLog, isPeriodicRefresh: true);
+        }
+    }
+
+    private static List<IPAddress> GetPhysicalLanIpv4Addresses()
+    {
+        return NetworkInterface.GetAllNetworkInterfaces()
+            .Where(ni => ni.OperationalStatus == OperationalStatus.Up
+                         && ni.NetworkInterfaceType is not NetworkInterfaceType.Loopback
+                         and not NetworkInterfaceType.Tunnel
+                         && !SystemCheckService.IsVirtualOrVpnAdapter(ni))
+            .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
+            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
+            .Select(a => a.Address)
+            .Distinct()
+            .ToList();
+    }
+
+    private static bool AddressListsEqual(List<IPAddress> a, List<IPAddress> b)
+    {
+        if (a.Count != b.Count) return false;
+        var setA = new HashSet<string>(a.Select(ip => ip.ToString()));
+        return b.All(ip => setA.Contains(ip.ToString()));
+    }
+
     public void Stop()
+    {
+        StopInternal(stopTimer: true);
+    }
+
+    private void StopInternal(bool stopTimer)
     {
         lock (_lock)
         {
+            if (stopTimer)
+            {
+                try { _reannounceTimer?.Dispose(); } catch { }
+                _reannounceTimer = null;
+            }
+
             if (_serviceDiscovery != null)
             {
                 foreach (var profile in _profiles)
