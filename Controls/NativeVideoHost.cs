@@ -58,7 +58,7 @@ public class NativeVideoHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
-        _embeddedVideoHwnd = IntPtr.Zero;
+        DetachVideoWindow();
         if (_containerHwnd != IntPtr.Zero)
         {
             DestroyWindow(_containerHwnd);
@@ -94,6 +94,13 @@ public class NativeVideoHost : HwndHost
 
     public void DetachVideoWindow()
     {
+        var oldHwnd = _embeddedVideoHwnd;
+        var containerHwnd = _containerHwnd;
         _embeddedVideoHwnd = IntPtr.Zero;
+
+        if (oldHwnd != IntPtr.Zero)
+        {
+            NativeWindowHelper.DetachWindowAsync(oldHwnd, containerHwnd);
+        }
     }
 }

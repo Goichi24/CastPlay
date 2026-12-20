@@ -3,8 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="AirPlay Receiver for Windows 11"
-    Icon="Assets/app.ico"
+    Title="CastPlay — Wireless Screen Mirroring for Windows 11"
+    Icon="pack://application:,,,/Assets/app.png"
     Width="980"
     Height="700"
     MinWidth="820"
@@ -98,11 +98,15 @@
         <!-- Native Windows 11 Title Bar -->
         <ui:TitleBar
             Grid.Row="0"
-            Title="AirPlay Receiver"
+            Title="CastPlay"
             Height="42"
             Padding="14,0,0,0">
             <ui:TitleBar.Icon>
-                <ui:SymbolIcon Symbol="Cast24" FontSize="18" Foreground="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                <ui:ImageIcon
+                    Source="pack://application:,,,/Assets/app.png"
+                    Width="16"
+                    Height="16"
+                    RenderOptions.BitmapScalingMode="HighQuality" />
             </ui:TitleBar.Icon>
         </ui:TitleBar>
 
@@ -289,9 +293,9 @@
                     <!-- ==================== VIEW 0: RECEIVER DASHBOARD ==================== -->
                     <StackPanel Visibility="{Binding SelectedNavIndex, Converter={StaticResource IntEqualsToVis}, ConverterParameter=0}">
 
-                        <TextBlock Text="AirPlay Receiver" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock Text="CastPlay" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,4" />
                         <TextBlock
-                            Text="เปลี่ยนคอมพิวเตอร์ Windows 11 ให้เป็นจอรับสัญญาณ AirPlay สำหรับ iPhone และ iPad"
+                            Text="Wireless Screen Mirroring for Windows 11 — เปลี่ยนคอมพิวเตอร์ให้เป็นจอรับสัญญาณ AirPlay สำหรับ iPhone และ iPad"
                             FontSize="13"
                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Margin="0,0,0,18" />
@@ -361,12 +365,12 @@
                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                         TextWrapping="Wrap"
                                         Margin="0,4,0,0" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <WrapPanel Margin="0,8,0,0">
                                         <Border
                                             Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                                             CornerRadius="4"
                                             Padding="8,3"
-                                            Margin="0,0,8,0">
+                                            Margin="0,0,8,4">
                                             <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                                                 <Run Text="ชื่อ AirPlay: " />
                                                 <Run Text="{Binding DeviceName}" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -375,13 +379,30 @@
                                         <Border
                                             Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                                             CornerRadius="4"
-                                            Padding="8,3">
+                                            Padding="8,3"
+                                            Margin="0,0,8,4">
                                             <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                                                 <Run Text="เครือข่าย: " />
                                                 <Run Text="{Binding NetworkInfoText}" />
                                             </TextBlock>
                                         </Border>
-                                    </StackPanel>
+                                        <Border
+                                            Visibility="{Binding EnablePinProtection, Converter={StaticResource BoolToVis}}"
+                                            Background="#25F59E0B"
+                                            BorderBrush="#F59E0B"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="8,2"
+                                            Margin="0,0,8,4">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <ui:SymbolIcon Symbol="LockClosed16" FontSize="12" Foreground="#F59E0B" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                <TextBlock FontSize="11.5" Foreground="#F59E0B" FontWeight="SemiBold" VerticalAlignment="Center">
+                                                    <Run Text="PIN: " />
+                                                    <Run Text="{Binding NormalizedAccessPin, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Border>
+                                    </WrapPanel>
                                 </StackPanel>
 
                                 <!-- Start / Stop Controls -->
@@ -442,6 +463,81 @@
                                             <TextBlock Text="เปิดหน้าต่างแสดงภาพ" FontSize="12" />
                                         </StackPanel>
                                     </ui:Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- FEAT-03: Now Playing Card (Visible when AirPlay Audio metadata is active) -->
+                        <Border
+                            Visibility="{Binding HasNowPlaying, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource SystemAccentColorPrimaryBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="18,14"
+                            Margin="0,0,0,20">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border
+                                    Width="64"
+                                    Height="64"
+                                    CornerRadius="8"
+                                    ClipToBounds="True"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    Margin="0,0,16,0"
+                                    VerticalAlignment="Center">
+                                    <Grid>
+                                        <ui:SymbolIcon
+                                            Symbol="MusicNote224"
+                                            FontSize="28"
+                                            Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding HasNowPlayingCoverArt, Converter={StaticResource InvBoolToVis}}" />
+                                        <Image
+                                            Source="{Binding NowPlayingCoverArt}"
+                                            Stretch="UniformToFill"
+                                            RenderOptions.BitmapScalingMode="HighQuality"
+                                            Visibility="{Binding HasNowPlayingCoverArt, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <Border
+                                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                        CornerRadius="4"
+                                        Padding="7,2"
+                                        HorizontalAlignment="Left"
+                                        Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="MusicNote216" FontSize="11" Foreground="{DynamicResource SystemAccentColorPrimaryBrush}" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="NOW PLAYING" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource SystemAccentColorPrimaryBrush}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock
+                                        Text="{Binding NowPlayingTitle}"
+                                        FontSize="15.5"
+                                        FontWeight="SemiBold"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        Text="{Binding NowPlayingArtist}"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        TextTrimming="CharacterEllipsis"
+                                        Margin="0,2,0,0" />
+                                    <TextBlock
+                                        Text="{Binding NowPlayingAlbum}"
+                                        Visibility="{Binding HasNowPlayingAlbum, Converter={StaticResource BoolToVis}}"
+                                        FontSize="11.5"
+                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                        TextTrimming="CharacterEllipsis"
+                                        Margin="0,2,0,0" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -771,11 +867,117 @@
                             <ui:ToggleSwitch IsChecked="{Binding EnableHevc}" />
                         </ui:CardControl>
 
+                        <!-- FEAT-04: GPU 90-degree Video Rotation -->
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon ArrowRotateClockwise24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="หมุนภาพหน้าจอด้วย GPU (Video Rotation)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="หมุนภาพบนการ์ดจอ Direct3D 11 100% และซิงก์เข้ากับการแคปภาพ (กด R บนหน้าต่างแสดงภาพได้ทันที)" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ComboBox Width="190" SelectedIndex="{Binding SelectedRotationIndex}">
+                                <ComboBoxItem Content="0° (ปกติ)" />
+                                <ComboBoxItem Content="90° (ตามเข็มนาฬิกา)" />
+                                <ComboBoxItem Content="180° (กลับหัว)" />
+                                <ComboBoxItem Content="270° (ทวนเข็มนาฬิกา)" />
+                            </ComboBox>
+                        </ui:CardControl>
+
+                        <!-- FEAT-01: Prevent Screen Sleep -->
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon WeatherSunny24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="ป้องกันหน้าจอคอมดับอัตโนมัติขณะสตรีมภาพ (Prevent Screen Sleep)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ป้องกันจอพักหน้าจอหรือสลีปขณะกำลังสตรีมวิดีโอ และคืนค่าอัตโนมัติทันทีเมื่อตัดการเชื่อมต่อ" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding PreventScreenSleep}" />
+                        </ui:CardControl>
+
+                        <!-- FEAT-02: 4-Digit Access PIN Protection -->
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon LockClosed24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="รหัส PIN 4 หลักป้องกันคนอื่นยิงจอแทรก (Access PIN)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="ต้องกรอกรหัส 4 หลักบน iPhone / iPad ก่อนเชื่อมต่อเข้ากับคอมพิวเตอร์เครื่องนี้" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <ui:ToggleSwitch IsChecked="{Binding EnablePinProtection}" />
+                        </ui:CardControl>
+
+                        <Border
+                            Visibility="{Binding EnablePinProtection, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16,12"
+                            Margin="0,0,0,10">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="ตั้งรหัส PIN (ตัวเลข 4 หลัก: 0001–9999)" FontWeight="SemiBold" FontSize="13.5" />
+                                        <TextBlock
+                                            Text="กรุณากรอกตัวเลข 4 หลักระหว่าง 0001 ถึง 9999 (ห้ามใช้ 0000)"
+                                            FontSize="11.5"
+                                            Foreground="#F59E0B"
+                                            Visibility="{Binding IsAccessPinInvalid, Converter={StaticResource BoolToVis}}"
+                                            Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <ui:TextBox
+                                        Grid.Column="1"
+                                        Width="120"
+                                        MaxLength="4"
+                                        Text="{Binding AccessPin, UpdateSourceTrigger=PropertyChanged}"
+                                        PlaceholderText="1234" />
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="จำอุปกรณ์ที่เคยอนุญาตแล้ว (Remember Trusted Devices)" FontWeight="SemiBold" FontSize="13.5" />
+                                        <TextBlock Text="เปิด = ใส่รหัส PIN แค่ครั้งแรกต่ออุปกรณ์ | ปิด = บังคับถามรหัสใหม่ทุกครั้งที่เชื่อมต่อ" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding RememberTrustedDevices}" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- FEAT-05: Zero-CPU Native MP4 Recording -->
+                        <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Record24}">
+                            <ui:CardControl.Header>
+                                <StackPanel>
+                                    <TextBlock Text="บันทึกวิดีโอสตรีมเป็นไฟล์ MP4 อัตโนมัติ (Zero-CPU Native Record)" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="บันทึกวิดีโอคุณภาพต้นฉบับลงโฟลเดอร์ Videos\CastPlay โดยไม่ใช้ CPU เข้ารหัสใหม่" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button
+                                    Appearance="Secondary"
+                                    Padding="10,6"
+                                    Margin="0,0,12,0"
+                                    Command="{Binding OpenRecordingsFolderCommand}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="FolderOpen20" Margin="0,0,6,0" />
+                                        <TextBlock Text="เปิดโฟลเดอร์วิดีโอ" FontSize="12" />
+                                    </StackPanel>
+                                </ui:Button>
+                                <ui:ToggleSwitch IsChecked="{Binding EnableMp4Recording}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </ui:CardControl>
+
                         <ui:CardControl Margin="0,0,0,10" Icon="{ui:SymbolIcon Pin24}">
                             <ui:CardControl.Header>
                                 <StackPanel>
                                     <TextBlock Text="หน้าต่างแสดงผลอยู่ด้านบนเสมอ (Always on Top)" FontWeight="SemiBold" FontSize="14" />
-                                    <TextBlock Text="ปักหมุดหน้าต่าง AirPlay Display ให้อยู่เหนือหน้าต่างอื่นตลอดเวลา" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="ปักหมุดหน้าต่าง CastPlay Display ให้อยู่เหนือหน้าต่างอื่นตลอดเวลา" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                             </ui:CardControl.Header>
                             <ui:ToggleSwitch IsChecked="{Binding AlwaysOnTop}" />
@@ -805,7 +1007,7 @@
                             <ui:CardControl.Header>
                                 <StackPanel>
                                     <TextBlock Text="เริ่มรับสัญญาณอัตโนมัติเมื่อเปิดโปรแกรม" FontWeight="SemiBold" FontSize="14" />
-                                    <TextBlock Text="เปิดใช้งาน AirPlay Receiver ทันทีเมื่อเปิดแอปนี้" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="เปิดใช้งาน CastPlay ทันทีเมื่อเปิดแอปนี้" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                             </ui:CardControl.Header>
                             <ui:ToggleSwitch IsChecked="{Binding AutoStartReceiver}" />
@@ -863,7 +1065,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="1. AirPlay Receiver Engine (UxPlay + GStreamer)" FontSize="14.5" FontWeight="SemiBold" />
+                                        <TextBlock Text="1. CastPlay Engine (UxPlay + GStreamer)" FontSize="14.5" FontWeight="SemiBold" />
                                         <TextBlock
                                             Text="{Binding EnginePathDisplay}"
                                             FontSize="12"
@@ -955,6 +1157,7 @@
                                 </Grid>
 
                                 <ListBox
+                                    x:Name="EngineLogsListBox"
                                     ItemsSource="{Binding Logs}"
                                     Height="190"
                                     FontFamily="Consolas"
@@ -973,7 +1176,7 @@
                     <StackPanel Visibility="{Binding SelectedNavIndex, Converter={StaticResource IntEqualsToVis}, ConverterParameter=3}">
                         <TextBlock Text="เกี่ยวกับ (About Me)" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,6" />
                         <TextBlock
-                            Text="ข้อมูลเวอร์ชัน ผู้พัฒนา และเทคโนโลยีเบื้องหลัง AirPlay Receiver for Windows 11"
+                            Text="ข้อมูลเวอร์ชัน ผู้พัฒนา เทคโนโลยีเบื้องหลัง และสัญญาอนุญาตโอเพนซอร์สของ CastPlay"
                             FontSize="13.5"
                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Margin="0,0,0,20" />
@@ -1003,18 +1206,19 @@
                                     Margin="0,0,20,0"
                                     VerticalAlignment="Center">
                                     <Image
-                                        Source="Assets/app.ico"
+                                        Source="pack://application:,,,/Assets/app.png"
                                         Width="54"
                                         Height="54"
+                                        RenderOptions.BitmapScalingMode="HighQuality"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center" />
                                 </Border>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
                                         <TextBlock
-                                            Text="AirPlay Receiver for Windows 11"
-                                            FontSize="20"
+                                            Text="CastPlay"
+                                            FontSize="22"
                                             FontWeight="SemiBold"
                                             VerticalAlignment="Center" />
                                         <Border
@@ -1024,12 +1228,19 @@
                                             Margin="12,0,0,0"
                                             VerticalAlignment="Center">
                                             <TextBlock
-                                                Text="v1.1.3"
+                                                Text="v1.4.1"
                                                 FontSize="12"
                                                 FontWeight="Bold"
                                                 Foreground="White" />
                                         </Border>
                                     </StackPanel>
+
+                                    <TextBlock
+                                        Text="Wireless Screen Mirroring for Windows 11"
+                                        FontSize="13"
+                                        FontWeight="Medium"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Margin="0,0,0,8" />
 
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                         <ui:SymbolIcon
@@ -1131,7 +1342,118 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Release Notes v1.1.0 Card -->
+                        <!-- Open Source Credits & Licenses Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="20,18"
+                            Margin="0,0,0,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <ui:SymbolIcon
+                                        Symbol="DocumentText24"
+                                        FontSize="18"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock Text="เครดิตโอเพนซอร์สและสัญญาอนุญาต (Open Source Licenses)" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="UxPlay — GNU General Public License v3.0 (GPLv3)" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock
+                                            Text="Open-Source AirPlay mirroring &amp; audio-streaming server (https://github.com/FDH2/UxPlay) ใช้งานเป็น Engine ภายนอกแยกโปรเซส"
+                                            FontSize="11.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="GStreamer — GNU Lesser General Public License v2.1+ (LGPL)" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock
+                                            Text="Open-Source Multimedia Framework (https://gstreamer.freedesktop.org) สำหรับถอดรหัสภาพ H.264/H.265 ผ่าน Direct3D 11 และระบบเสียง WASAPI2"
+                                            FontSize="11.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="14,11">
+                                    <StackPanel>
+                                        <TextBlock Text="WPF-UI, CommunityToolkit.Mvvm &amp; Makaretu.Dns.Multicast — MIT License" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock
+                                            Text="คอมโพเนนต์ส่วนติดต่อผู้ใช้ Fluent Design, MVVM และระบบประกาศเครือข่าย mDNS/DNS-SD"
+                                            FontSize="11.5"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap"
+                                            Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Release Notes v1.4.1 Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="20,18"
+                            Margin="0,0,0,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <ui:SymbolIcon
+                                        Symbol="Sparkle24"
+                                        FontSize="18"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock Text="อัปเดตใหม่ในเวอร์ชัน v1.4.1" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Text="• แก้ปัญหาแอพค้าง / กดปุ่มไม่ได้ (UI Deadlock): เปลี่ยนการอัปเดตสถานะและ Log จาก Dispatcher.Invoke เป็น BeginInvoke แบบ Non-blocking พร้อมระบบ Batch/Throttle Log ระดับ Background และย้าย Diagnostics, การเริ่ม/หยุด UxPlay, และระบบแคป/หยุดภาพ (Auto-Crop) ออกจาก UI Thread" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• ป้องกันการ Restart ซ้อนกันด้วย CancellationToken + Debounce เดียวกันทั้งระบบ, แก้ Double-Cleanup ตอนปิดแอป, เพิ่ม StopWithTimeout และใช้ SetWindowPos แบบ SWP_ASYNCWINDOWPOS เพื่อไม่ให้การฝัง/ย่อขยายหน้าต่างวิดีโอบล็อก UI" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• แก้ปัญหาเชื่อมต่อไม่ติด (mDNS Conflict): ใช้ระบบ DNS-SD ในตัวของ UxPlay 1.74 เป็นหลักและเปิด C# mDNS Broadcaster เฉพาะกรณี Fallback เท่านั้น พร้อมแก้ไข Feature Flags ให้ตรงสเปค UxPlay 1.74 (HEVC ใช้ ,0x400 และโหมด -pw ใช้ 0x527FFEE6)" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• ปรับปรุง GStreamer Video Pipeline ให้เสถียรยิ่งขึ้นด้วย decodebin + videoconvert (รองรับ GPU D3D11 พร้อม fallback อัตโนมัติ, หลีกเลี่ยง d3d11convert ชนกับ videoscale), ใช้ flag หมุนภาพมาตรฐาน (-r R / -f I / -r L), ส่ง -ca/-md เฉพาะโหมด Audio Only และแก้การจับ Log ป้องกัน False Positive" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Release Notes v1.4.0 Card -->
+                        <Border
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="20,18"
+                            Margin="0,0,0,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <ui:SymbolIcon
+                                        Symbol="Sparkle24"
+                                        FontSize="18"
+                                        Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.4.0" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Text="• แก้ไขอาการเสียงกระตุกในโหมด Realtime (ถอด -vsync no และใช้ WASAPI2 low-latency pre-buffer queue) พร้อมซิงก์ mDNS Feature Flags สำหรับโหมด PIN และ H.265/HEVC" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• ป้องกันหน้าจอคอมดับอัตโนมัติขณะสตรีมภาพ (Prevent Screen Sleep) ผ่าน Win32 SetThreadExecutionState และคืนค่าทันทีเมื่อตัดสายหรือปิดแอป" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• เพิ่มระบบล็อกรหัส PIN 4 หลัก (0001–9999) ป้องกันคนอื่นยิงจอแทรก พร้อมตัวเลือกจำอุปกรณ์ที่เคยอนุญาต (Trusted Devices) และป้ายแสดงรหัสบน Dashboard" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• เพิ่มการ์ด Now Playing แสดงปกอัลบั้ม ชื่อเพลง และศิลปินทั้งบนหน้า Dashboard และมินิการ์ดใน Tray Flyout เมื่อเล่นเสียงผ่าน AirPlay Audio" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• เพิ่มปุ่มหมุนภาพ 90° ด้วย GPU Direct3D 11 (คีย์ลัด R) รองรับการหมุนทันที 0ms ขณะหยุดภาพชั่วคราว และซิงก์มุมหมุนเข้ากับระบบแคปภาพอัตโนมัติ" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• เพิ่มโหมดบันทึกวิดีโอสตรีมเป็นไฟล์ MP4 คุณภาพต้นฉบับ (Zero-CPU Native Record) พร้อมป้าย ● REC นับเวลาบนหน้าต่างแสดงภาพ และเพิ่ม SemaphoreSlim ป้องกัน Race Condition" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Release Notes v1.3.0 Card -->
                         <Border
                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -1146,15 +1468,14 @@
                                         Foreground="{DynamicResource SystemAccentColorPrimaryBrush}"
                                         Margin="0,0,8,0"
                                         VerticalAlignment="Center" />
-                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.1.3" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Text="อัปเดตในเวอร์ชัน v1.3.0" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                                 </StackPanel>
 
-                                <TextBlock Text="• ปรับปรุงการแคปภาพหน้าจอให้ตัดขอบดำอัตโนมัติ (พอดีจอ iPhone/iPad) และคมชัดเต็มความละเอียดแม้เปิดหน้าต่างเล็ก" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-
-                                <TextBlock Text="• เพิ่มปุ่มหยุดภาพชั่วคราว (Pause / Space) โดยไม่หลุดการเชื่อมต่อ AirPlay" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-                                <TextBlock Text="• เพิ่มปุ่มแคปภาพหน้าจอ (Screenshot / S) พร้อมเลือกโฟลเดอร์บันทึก (เริ่มต้นที่ Downloads)" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-                                <TextBlock Text="• แก้ไขสีตัวอักษร Dark Mode บนการ์ดโหมดรับสัญญาณและโหมดหน้าต่างให้คมชัด" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
-                                <TextBlock Text="• Single-Instance, Windows Volume Mixer Branding, Periodic mDNS 25s และ Liquid Glass Tray Flyout" FontSize="12.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• บังคับใช้ GPU Hardware Decode (Direct3D 11) เต็มรูปแบบทั้งโหมด H.264 และ H.265/HEVC ลดภาระ CPU ขณะสตรีม 4K" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• ปรับจูน Native Snapshot Pipeline ลดการเขียน SSD และภาระ CPU ลง 75% โดยยังคงความคมชัดระดับ Native Resolution เมื่อย่อหน้าต่างเล็ก" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• ลดการทำงานเบื้องหลังขณะ Idle (ชะลอ Audio Branding Polling, หยุด Watcher เมื่อปิดรับสัญญาณ, Freeze Brushes) และปลดล็อกไม่ให้หน้าต่างหลักค้างขณะเริ่ม/หยุด หรือตั้งค่า Firewall" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• แก้ไข Auto-Crop ขอบดำแบบสมมาตร (ไม่หั่นเนื้อหาโหมดมืดแหว่งและไม่ครอปซ้ำตอนหยุดภาพ), ซิงก์ปุ่มปักหมุด Always on Top ลง Settings และรองรับ Multi-NIC / สลับ Wi-Fi อัตโนมัติ" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
+                                <TextBlock Text="• ปรับตำแหน่งเมนู Tray Flyout และป้ายบอกคีย์ลัด Full Screen ให้แม่นยำบนจอ Multi-Monitor / High-DPI, เลื่อน Engine Logs อัตโนมัติ, กวาดไฟล์ Temp ตกค้าง และลดขนาดแพ็กเกจติดตั้งลงอย่างมาก" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

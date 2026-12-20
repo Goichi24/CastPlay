@@ -144,7 +144,7 @@ public sealed class TrayIconService : IDisposable
 
     private static string TruncateTooltip(string tip)
     {
-        if (string.IsNullOrEmpty(tip)) return "AirPlay Receiver";
+        if (string.IsNullOrEmpty(tip)) return "CastPlay";
         return tip.Length > 120 ? tip[..120] : tip;
     }
 

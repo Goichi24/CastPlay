@@ -28,13 +28,30 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
     private string _lastMacAddress = string.Empty;
     private ushort _lastAirPlayPort = 7001;
     private StreamMode _lastStreamMode = StreamMode.VideoAndAudio;
+    private bool _lastEnableHevc;
+    private bool _lastEnablePin;
+    private bool _lastRememberTrustedDevices = true;
     private Action<string>? _lastLog;
+
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _mdns != null && _profiles.Count > 0;
+            }
+        }
+    }
 
     public void Start(
         string deviceName,
         string macAddress,
         ushort airPlayPort,
         StreamMode streamMode,
+        bool enableHevc = false,
+        bool enablePin = false,
+        bool rememberTrustedDevices = true,
         Action<string>? log = null)
     {
         Stop();
@@ -43,9 +60,23 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
         _lastMacAddress = macAddress;
         _lastAirPlayPort = airPlayPort;
         _lastStreamMode = streamMode;
+        _lastEnableHevc = enableHevc;
+        _lastEnablePin = enablePin;
+        _lastRememberTrustedDevices = rememberTrustedDevices;
         _lastLog = log;
 
-        StartInternal(deviceName, macAddress, airPlayPort, streamMode, log, isPeriodicRefresh: false);
+        StartInternal(deviceName, macAddress, airPlayPort, streamMode, enableHevc, enablePin, rememberTrustedDevices, log, isPeriodicRefresh: false);
+    }
+
+    private static string BuildVideoFeatureFlags(bool enablePin, bool rememberTrustedDevices, bool enableHevc)
+    {
+        // Per UxPlay 1.74 specification:
+        // -pin mode (EnablePinProtection && RememberTrustedDevices) uses 0x5A7FFEE6.
+        // -pw mode  (EnablePinProtection && !RememberTrustedDevices) and no-PIN mode use 0x527FFEE6.
+        // -h265 appends ,0x400 (high 32-bit HEVC feature flag, matching UxPlay's 0x4005A7FFEE6 / 0x400527FFEE6).
+        bool usePinRegistrationFlags = enablePin && rememberTrustedDevices;
+        var baseFlags = usePinRegistrationFlags ? "0x5A7FFEE6" : "0x527FFEE6";
+        return enableHevc ? $"{baseFlags},0x400" : baseFlags;
     }
 
     private void StartInternal(
@@ -53,6 +84,9 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
         string macAddress,
         ushort airPlayPort,
         StreamMode streamMode,
+        bool enableHevc,
+        bool enablePin,
+        bool rememberTrustedDevices,
         Action<string>? log,
         bool isPeriodicRefresh)
     {
@@ -82,6 +116,8 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
                 _serviceDiscovery = new ServiceDiscovery(_mdns);
                 _lastAddresses = ipv4Addresses;
 
+                var videoFeatureFlags = BuildVideoFeatureFlags(enablePin, rememberTrustedDevices, enableHevc);
+
                 // 1. Advertise _airplay._tcp (Screen Mirroring + Video/Audio TV)
                 if (streamMode == StreamMode.VideoAndAudio)
                 {
@@ -92,7 +128,7 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
                         addresses: ipv4Addresses);
 
                     airplayProfile.AddProperty("deviceid", cleanMac);
-                    airplayProfile.AddProperty("features", "0x527FFEE6");
+                    airplayProfile.AddProperty("features", videoFeatureFlags);
                     airplayProfile.AddProperty("flags", "0x4");
                     airplayProfile.AddProperty("model", "AppleTV3,2");
                     airplayProfile.AddProperty("pi", "b08f5a79-db29-4384-b456-a4784d9e6055");
@@ -116,7 +152,7 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
                 raopProfile.AddProperty("cn", "0,1,2,3");
                 raopProfile.AddProperty("da", "true");
                 raopProfile.AddProperty("et", "0,3,5");
-                raopProfile.AddProperty("ft", streamMode == StreamMode.AudioOnly ? "0x4A7FFFF7" : "0x527FFEE6");
+                raopProfile.AddProperty("ft", streamMode == StreamMode.AudioOnly ? "0x4A7FFFF7" : videoFeatureFlags);
                 raopProfile.AddProperty("md", "0,1,2");
                 raopProfile.AddProperty("am", "AppleTV3,2");
                 raopProfile.AddProperty("pk", "b07727d6f6cd6e08b58ede525ec3cdeaa252ad9f683feb212ef8a205246554e7");
@@ -188,7 +224,7 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
         if (needsRebuild)
         {
             StopInternal(stopTimer: false);
-            StartInternal(_lastDeviceName, _lastMacAddress, _lastAirPlayPort, _lastStreamMode, _lastLog, isPeriodicRefresh: true);
+            StartInternal(_lastDeviceName, _lastMacAddress, _lastAirPlayPort, _lastStreamMode, _lastEnableHevc, _lastEnablePin, _lastRememberTrustedDevices, _lastLog, isPeriodicRefresh: true);
         }
     }
 
@@ -200,7 +236,13 @@ public sealed class AirPlayMdnsBroadcaster : IDisposable
                          and not NetworkInterfaceType.Tunnel
                          && !SystemCheckService.IsVirtualOrVpnAdapter(ni))
             .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
-            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address))
+            .Where(a =>
+            {
+                if (a.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(a.Address))
+                    return false;
+                var b = a.Address.GetAddressBytes();
+                return !(b.Length == 4 && b[0] == 169 && b[1] == 254);
+            })
             .Select(a => a.Address)
             .Distinct()
             .ToList();

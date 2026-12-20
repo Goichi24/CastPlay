@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using AirPlayReceiver.Services;
 using Wpf.Ui.Appearance;
 
 namespace AirPlayReceiver.Views;
@@ -15,6 +16,23 @@ public partial class TrayFlyoutWindow : Window
 
     private const int DWMWCP_ROUND = 2;
     private const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic / Liquid Glass backdrop
+
+    private static readonly SolidColorBrush DarkGlassBgBrush = CreateFrozenBrush(Color.FromArgb(0x28, 0x1A, 0x1C, 0x22));
+    private static readonly SolidColorBrush DarkGlassBorderBrush = CreateFrozenBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush DarkCardBgBrush = CreateFrozenBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush DarkCardBorderBrush = CreateFrozenBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+
+    private static readonly SolidColorBrush LightGlassBgBrush = CreateFrozenBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush LightGlassBorderBrush = CreateFrozenBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
+    private static readonly SolidColorBrush LightCardBgBrush = CreateFrozenBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush LightCardBorderBrush = CreateFrozenBrush(Color.FromArgb(0x1E, 0x00, 0x00, 0x00));
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -42,7 +60,8 @@ public partial class TrayFlyoutWindow : Window
 
     private void OnApplicationThemeChanged(ApplicationTheme currentTheme, Color systemAccent)
     {
-        Dispatcher.Invoke(ApplyLiquidGlassBackdrop);
+        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            Dispatcher.BeginInvoke(ApplyLiquidGlassBackdrop);
     }
 
     private void ApplyLiquidGlassBackdrop()
@@ -52,17 +71,21 @@ public partial class TrayFlyoutWindow : Window
         // Subtle luminous glass surface & border (rgba(255,255,255,0.18) in Dark, frosted glass in Light)
         if (isDark)
         {
-            GlassRootBorder.Background = new SolidColorBrush(Color.FromArgb(0x28, 0x1A, 0x1C, 0x22));
-            GlassRootBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF)); // rgba(255,255,255,0.18)
-            StartupCardBorder.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-            StartupCardBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+            GlassRootBorder.Background = DarkGlassBgBrush;
+            GlassRootBorder.BorderBrush = DarkGlassBorderBrush;
+            StartupCardBorder.Background = DarkCardBgBrush;
+            StartupCardBorder.BorderBrush = DarkCardBorderBrush;
+            NowPlayingCardBorder.Background = DarkCardBgBrush;
+            NowPlayingCardBorder.BorderBrush = DarkCardBorderBrush;
         }
         else
         {
-            GlassRootBorder.Background = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
-            GlassRootBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
-            StartupCardBorder.Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
-            StartupCardBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x1E, 0x00, 0x00, 0x00));
+            GlassRootBorder.Background = LightGlassBgBrush;
+            GlassRootBorder.BorderBrush = LightGlassBorderBrush;
+            StartupCardBorder.Background = LightCardBgBrush;
+            StartupCardBorder.BorderBrush = LightCardBorderBrush;
+            NowPlayingCardBorder.Background = LightCardBgBrush;
+            NowPlayingCardBorder.BorderBrush = LightCardBorderBrush;
         }
 
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -97,21 +120,66 @@ public partial class TrayFlyoutWindow : Window
         if ((DateTime.UtcNow - _lastDeactivatedUtc).TotalMilliseconds < 250)
             return;
 
-        PositionBottomRight();
+        PositionNearCursorWorkArea();
         Show();
         ApplyLiquidGlassBackdrop();
-        PositionBottomRight();
+        PositionNearCursorWorkArea();
         Activate();
     }
 
-    private void PositionBottomRight()
+    private void PositionNearCursorWorkArea()
     {
-        var workArea = SystemParameters.WorkArea;
         UpdateLayout();
         double w = ActualWidth > 0 ? ActualWidth : Width;
         double h = ActualHeight > 0 ? ActualHeight : 330;
-        Left = workArea.Right - w - 12;
-        Top = workArea.Bottom - h - 12;
+
+        var source = PresentationSource.FromVisual(this);
+        double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+        var (cursor, workRect, monitorRect) = NativeWindowHelper.GetMonitorWorkAreaAtCursor();
+
+        double workLeft = workRect.Left / dpiX;
+        double workTop = workRect.Top / dpiY;
+        double workRight = workRect.Right / dpiX;
+        double workBottom = workRect.Bottom / dpiY;
+        double cursorX = cursor.X / dpiX;
+        double cursorY = cursor.Y / dpiY;
+
+        const double margin = 12;
+
+        // Detect taskbar edge on the target monitor so the flyout opens cleanly adjacent to it
+        bool taskbarTop = workRect.Top > monitorRect.Top;
+        bool taskbarLeft = workRect.Left > monitorRect.Left;
+        bool taskbarRight = workRect.Right < monitorRect.Right;
+
+        double targetLeft;
+        double targetTop;
+
+        if (taskbarLeft)
+        {
+            targetLeft = workLeft + margin;
+            targetTop = Math.Clamp(cursorY - (h / 2), workTop + margin, Math.Max(workTop + margin, workBottom - h - margin));
+        }
+        else if (taskbarRight)
+        {
+            targetLeft = workRight - w - margin;
+            targetTop = Math.Clamp(cursorY - (h / 2), workTop + margin, Math.Max(workTop + margin, workBottom - h - margin));
+        }
+        else if (taskbarTop)
+        {
+            targetLeft = Math.Clamp(cursorX - (w / 2), workLeft + margin, Math.Max(workLeft + margin, workRight - w - margin));
+            targetTop = workTop + margin;
+        }
+        else
+        {
+            // Standard bottom taskbar: anchor near the clicked tray icon horizontally, clamped inside work area
+            targetLeft = Math.Clamp(cursorX - (w / 2), workLeft + margin, Math.Max(workLeft + margin, workRight - w - margin));
+            targetTop = workBottom - h - margin;
+        }
+
+        Left = targetLeft;
+        Top = targetTop;
     }
 
     private void Window_Deactivated(object? sender, EventArgs e)

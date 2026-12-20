@@ -4,8 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:controls="clr-namespace:AirPlayReceiver.Controls"
-    Title="AirPlay Display"
-    Icon="../Assets/app.ico"
+    Title="CastPlay Display"
+    Icon="pack://application:,,,/Assets/app.png"
     Width="1120"
     Height="680"
     MinWidth="480"
@@ -39,7 +39,7 @@
                     <Ellipse x:Name="LiveStatusDot" Width="9" Height="9" Fill="#22C55E" Margin="0,0,10,0" />
                     <TextBlock
                         x:Name="HeaderTitleText"
-                        Text="AirPlay Display — กำลังเชื่อมต่อ"
+                        Text="CastPlay Display — กำลังเชื่อมต่อ"
                         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                         FontSize="13"
                         FontWeight="SemiBold"
@@ -58,6 +58,23 @@
                             Text="Windowed Mode"
                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             FontSize="11" />
+                    </Border>
+                    <Border
+                        x:Name="RecBadgeBorder"
+                        Visibility="Collapsed"
+                        Background="#28EF4444"
+                        BorderBrush="#EF4444"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="8,2"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="RecBadgeText"
+                            Text="● REC 00:00"
+                            Foreground="#EF4444"
+                            FontSize="11"
+                            FontWeight="Bold" />
                     </Border>
                     <Border
                         x:Name="ToastBadgeBorder"
@@ -104,6 +121,20 @@
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Symbol="Camera20" Margin="0,0,6,0" />
                             <TextBlock Text="แคปภาพ" FontSize="12" />
+                        </StackPanel>
+                    </ui:Button>
+
+                    <!-- GPU 90-Degree Rotate Button -->
+                    <ui:Button
+                        x:Name="RotateButton"
+                        Appearance="Secondary"
+                        Padding="10,5"
+                        Margin="0,0,8,0"
+                        ToolTip="หมุนภาพ 90° ด้วย GPU (R)"
+                        Click="RotateButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="ArrowRotateClockwise20" Margin="0,0,6,0" />
+                            <TextBlock x:Name="RotateButtonText" Text="หมุน 90°" FontSize="12" />
                         </StackPanel>
                     </ui:Button>
 
@@ -157,7 +188,7 @@
                     FontWeight="SemiBold"
                     HorizontalAlignment="Center" />
                 <TextBlock
-                    Text="ภาพจะปรากฏขึ้นอัตโนมัติทันทีที่เริ่ม Screen Mirroring — Space: หยุดภาพ | S: แคปภาพ | F11: เต็มหน้าจอ"
+                    Text="ภาพจะปรากฏขึ้นอัตโนมัติทันทีที่เริ่ม Screen Mirroring — Space: หยุดภาพ | S: แคปภาพ | R: หมุนภาพ | F11: เต็มหน้าจอ"
                     Foreground="#9CA3AF"
                     FontSize="13"
                     Margin="0,8,0,0"
@@ -179,6 +210,7 @@
                 <Image
                     x:Name="PausedFrameImage"
                     Stretch="Uniform"
+                    RenderOptions.BitmapScalingMode="HighQuality"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center" />
 

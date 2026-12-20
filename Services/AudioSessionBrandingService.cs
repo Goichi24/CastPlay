@@ -6,7 +6,7 @@ namespace AirPlayReceiver.Services;
 /// <summary>
 /// Uses Windows Core Audio API (IAudioSessionManager2 / IAudioSessionControl2)
 /// to brand uxplay.exe's audio session in Windows 11 Volume Mixer / Sound Output
-/// with the display name "AirPlay Receiver" and the app's blue icon (Assets\app.ico).
+/// with the display name "CastPlay" and the app's blue icon (Assets\app.ico).
 /// </summary>
 public static class AudioSessionBrandingService
 {
@@ -33,7 +33,7 @@ public static class AudioSessionBrandingService
     /// Finds any active render audio sessions owned by <paramref name="processId"/>
     /// and updates their DisplayName and IconPath if not already branded.
     /// </summary>
-    public static bool ApplyBrandingForProcess(int processId, string displayName = "AirPlay Receiver", string? iconPath = null)
+    public static bool ApplyBrandingForProcess(int processId, string displayName = "CastPlay", string? iconPath = null)
     {
         if (processId <= 0)
             return false;

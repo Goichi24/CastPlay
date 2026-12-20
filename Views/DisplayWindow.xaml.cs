@@ -19,6 +19,19 @@ public partial class DisplayWindow : Window
     private const int SRCCOPY = 0x00CC0020;
     private static readonly Guid FOLDERID_Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
 
+    private static readonly SolidColorBrush PausedDotBrush = CreateFrozenBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+    private static readonly SolidColorBrush LiveDotBrush = CreateFrozenBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+    private static readonly SolidColorBrush OverlayNormalBgBrush = CreateFrozenBrush(Color.FromArgb(225, 24, 24, 30));
+    private static readonly SolidColorBrush OverlayHoverBgBrush = CreateFrozenBrush(Color.FromArgb(245, 44, 44, 54));
+    private static readonly SolidColorBrush OverlayBorderBrush = CreateFrozenBrush(Color.FromArgb(95, 255, 255, 255));
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);
 
@@ -49,8 +62,12 @@ public partial class DisplayWindow : Window
 
     private readonly Func<int?> _getProcessId;
     private readonly Action<DisplayMode> _onDisplayModeChanged;
+    private readonly Action<bool>? _onAlwaysOnTopChanged;
+    private readonly Action<int, bool>? _onVideoRotationChanged;
+    private readonly Func<byte[]?>? _tryGetNativeFrame;
     private readonly DispatcherTimer _attachTimer;
     private readonly DispatcherTimer _toastTimer;
+    private readonly DispatcherTimer _recTimer;
 
     private DisplayMode _currentMode = DisplayMode.Windowed;
     private Rect _restoreBounds = new(120, 80, 1120, 680);
@@ -58,16 +75,31 @@ public partial class DisplayWindow : Window
     private bool _allowClose;
     private bool _everAttachedVideoThisSession;
     private bool _isPaused;
+    private BitmapSource? _pausedBaseFrame;
     private BitmapSource? _pausedFrame;
+    private int _currentRotation;
+    private int _activeStreamRotation;
+    private bool _isRecording;
+    private DateTime _recordingStartUtc;
     private Window? _fullScreenHintOverlay;
+    private DispatcherTimer? _fullScreenOverlayTimer;
+    private bool _isCapturingFrame;
 
     public bool HasHadVideoAndLostIt() => _everAttachedVideoThisSession && !VideoHost.HasEmbeddedVideo;
 
-    public DisplayWindow(Func<int?> getProcessId, Action<DisplayMode> onDisplayModeChanged)
+    public DisplayWindow(
+        Func<int?> getProcessId,
+        Action<DisplayMode> onDisplayModeChanged,
+        Action<bool>? onAlwaysOnTopChanged = null,
+        Action<int, bool>? onVideoRotationChanged = null,
+        Func<byte[]?>? tryGetNativeFrame = null)
     {
         InitializeComponent();
         _getProcessId = getProcessId;
         _onDisplayModeChanged = onDisplayModeChanged;
+        _onAlwaysOnTopChanged = onAlwaysOnTopChanged;
+        _onVideoRotationChanged = onVideoRotationChanged;
+        _tryGetNativeFrame = tryGetNativeFrame;
 
         _attachTimer = new DispatcherTimer
         {
@@ -84,15 +116,24 @@ public partial class DisplayWindow : Window
             _toastTimer.Stop();
             ToastBadgeBorder.Visibility = Visibility.Collapsed;
         };
+
+        _recTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _recTimer.Tick += RecTimer_Tick;
     }
 
-    public void ShowForStream(string deviceName, DisplayMode mode, bool alwaysOnTop)
+    public void ShowForStream(string deviceName, DisplayMode mode, bool alwaysOnTop, int videoRotation = 0, bool isRecording = false)
     {
         HeaderTitleText.Text = string.IsNullOrWhiteSpace(deviceName)
-            ? "AirPlay Display — กำลังรับสัญญาณภาพและเสียง"
-            : $"AirPlay Display — {deviceName}";
+            ? "CastPlay Display — กำลังรับสัญญาณภาพและเสียง"
+            : $"CastPlay Display — {deviceName}";
 
         SetAlwaysOnTop(alwaysOnTop);
+        SetVideoRotation(videoRotation);
+        _activeStreamRotation = _currentRotation;
+        SetRecordingIndicator(isRecording);
 
         if (!IsVisible)
             Show();
@@ -109,6 +150,7 @@ public partial class DisplayWindow : Window
     public void StopWatchingAndHide()
     {
         _attachTimer.Stop();
+        SetRecordingIndicator(false);
         CloseFullScreenOverlay();
         ResumeFromPause(restoreVideoVisibility: false);
         _everAttachedVideoThisSession = false;
@@ -128,6 +170,7 @@ public partial class DisplayWindow : Window
         _allowClose = true;
         _attachTimer.Stop();
         _toastTimer.Stop();
+        _recTimer.Stop();
         CloseFullScreenOverlay();
         Close();
     }
@@ -136,6 +179,53 @@ public partial class DisplayWindow : Window
     {
         Topmost = enabled;
         PinButtonText.Text = enabled ? "ปักหมุดอยู่" : "ปักหมุดด้านบน";
+    }
+
+    public void SetVideoRotation(int degrees)
+    {
+        _currentRotation = AirPlaySettings.NormalizeRotation(degrees);
+        RotateButtonText.Text = _currentRotation == 0 ? "หมุน 90°" : $"หมุน ({_currentRotation}°)";
+
+        if (_isPaused && _pausedBaseFrame != null)
+        {
+            _pausedFrame = ApplyRotation(_pausedBaseFrame, _currentRotation);
+            PausedFrameImage.Source = _pausedFrame;
+        }
+    }
+
+    private void SetRecordingIndicator(bool isRecording)
+    {
+        _isRecording = isRecording;
+        if (isRecording)
+        {
+            if (!_recTimer.IsEnabled)
+            {
+                _recordingStartUtc = DateTime.UtcNow;
+                RecBadgeText.Text = "● REC 00:00";
+                RecBadgeBorder.Visibility = Visibility.Visible;
+                _recTimer.Start();
+            }
+        }
+        else
+        {
+            _recTimer.Stop();
+            RecBadgeBorder.Visibility = Visibility.Collapsed;
+            RecBadgeText.Text = "● REC 00:00";
+        }
+    }
+
+    private void RecTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isRecording)
+        {
+            _recTimer.Stop();
+            return;
+        }
+
+        var elapsed = DateTime.UtcNow - _recordingStartUtc;
+        RecBadgeText.Text = elapsed.TotalHours >= 1
+            ? $"● REC {(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
+            : $"● REC {elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 
     public void ApplyDisplayMode(DisplayMode mode, bool notifyParent = true)
@@ -151,10 +241,15 @@ public partial class DisplayWindow : Window
 
         if (mode == DisplayMode.FullScreen)
         {
-            // Save windowed bounds before entering fullscreen
+            // Save windowed bounds before entering fullscreen (guard against NaN before initial layout)
             _restoreWindowState = WindowState;
-            if (WindowState == WindowState.Normal)
+            if (WindowState == WindowState.Normal &&
+                !double.IsNaN(Left) && !double.IsNaN(Top) &&
+                !double.IsNaN(Width) && !double.IsNaN(Height) &&
+                Width > 0 && Height > 0)
+            {
                 _restoreBounds = new Rect(Left, Top, Width, Height);
+            }
 
             TopBarRow.Height = new GridLength(0);
             TopControlBar.Visibility = Visibility.Collapsed;
@@ -170,12 +265,17 @@ public partial class DisplayWindow : Window
             double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
             double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
 
-            Left = bounds.Left / dpiX;
-            Top = bounds.Top / dpiY;
-            Width = bounds.Width / dpiX;
-            Height = bounds.Height / dpiY;
+            double targetLeft = bounds.Left / dpiX;
+            double targetTop = bounds.Top / dpiY;
+            double targetWidth = bounds.Width / dpiX;
+            double targetHeight = bounds.Height / dpiY;
 
-            ShowFullScreenOverlayHint();
+            Left = targetLeft;
+            Top = targetTop;
+            Width = targetWidth;
+            Height = targetHeight;
+
+            ShowFullScreenOverlayHint(targetLeft, targetTop, targetWidth);
         }
         else
         {
@@ -187,10 +287,14 @@ public partial class DisplayWindow : Window
             TopControlBar.Visibility = Visibility.Visible;
             ModeBadgeText.Text = _isPaused ? "Paused" : "Windowed Mode";
 
-            Left = _restoreBounds.Left;
-            Top = _restoreBounds.Top;
-            Width = _restoreBounds.Width;
-            Height = _restoreBounds.Height;
+            if (!double.IsNaN(_restoreBounds.Left) && !double.IsNaN(_restoreBounds.Top) &&
+                _restoreBounds.Width > 0 && _restoreBounds.Height > 0)
+            {
+                Left = _restoreBounds.Left;
+                Top = _restoreBounds.Top;
+                Width = _restoreBounds.Width;
+                Height = _restoreBounds.Height;
+            }
             WindowState = _restoreWindowState;
         }
 
@@ -233,35 +337,54 @@ public partial class DisplayWindow : Window
             return;
         }
 
-        // Hide FullScreen hint overlay momentarily so it is not captured in the frozen frame
-        CloseFullScreenOverlay();
-
-        // Capture at full high-res monitor quality + auto-crop black bars so both the frozen display
-        // AND any screenshot taken while paused are razor-sharp and match the exact iPhone/iPad screen!
-        var rawFrame = await CaptureHighResVideoBitmapAsync();
-        var frame = rawFrame != null ? AutoCropBlackBars(rawFrame) : null;
-        if (frame == null)
-        {
-            ShowToast("ไม่สามารถหยุดภาพได้ในขณะนี้");
+        if (_isCapturingFrame)
             return;
+
+        _isCapturingFrame = true;
+        try
+        {
+            // Hide FullScreen hint overlay momentarily so it is not captured in the frozen frame
+            CloseFullScreenOverlay();
+
+            // Capture and auto-crop off the UI thread so disk I/O, Thread.Sleep, and pixel loops never freeze the window
+            var (cropped, isNativeUnrotated) = await CaptureAndCropFrameAsync();
+            if (!IsVisible || !VideoHost.HasEmbeddedVideo || _isPaused)
+                return;
+
+            if (cropped == null)
+            {
+                ShowToast("ไม่สามารถหยุดภาพได้ในขณะนี้");
+                return;
+            }
+
+            // Store unrotated 0-degree base frame so pressing R while paused rotates smoothly from 0 deg
+            _pausedBaseFrame = isNativeUnrotated ? cropped : ApplyRotation(cropped, (360 - _currentRotation) % 360);
+            var displayFrame = isNativeUnrotated ? ApplyRotation(_pausedBaseFrame, _currentRotation) : cropped;
+
+            _isPaused = true;
+            _pausedFrame = displayFrame;
+            PausedFrameImage.Source = displayFrame;
+            VideoHost.Visibility = Visibility.Collapsed;
+            PausedOverlayContainer.Visibility = Visibility.Visible;
+
+            PauseButton.Appearance = ControlAppearance.Primary;
+            PauseButtonIcon.Symbol = SymbolRegular.Play20;
+            PauseButtonText.Text = "เล่นต่อ";
+            LiveStatusDot.Fill = PausedDotBrush;
+            ModeBadgeText.Text = _currentMode == DisplayMode.FullScreen ? "Paused (Full Screen)" : "Paused";
         }
-
-        _isPaused = true;
-        _pausedFrame = frame;
-        PausedFrameImage.Source = frame;
-        VideoHost.Visibility = Visibility.Collapsed;
-        PausedOverlayContainer.Visibility = Visibility.Visible;
-
-        PauseButton.Appearance = ControlAppearance.Primary;
-        PauseButtonIcon.Symbol = SymbolRegular.Play20;
-        PauseButtonText.Text = "เล่นต่อ";
-        LiveStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-        ModeBadgeText.Text = _currentMode == DisplayMode.FullScreen ? "Paused (Full Screen)" : "Paused";
+        finally
+        {
+            _isCapturingFrame = false;
+        }
     }
 
     private void ResumeFromPause(bool restoreVideoVisibility)
     {
+        bool needsRotationRestart = _isPaused && restoreVideoVisibility && _currentRotation != _activeStreamRotation;
+
         _isPaused = false;
+        _pausedBaseFrame = null;
         _pausedFrame = null;
         PausedFrameImage.Source = null;
         PausedOverlayContainer.Visibility = Visibility.Collapsed;
@@ -272,24 +395,75 @@ public partial class DisplayWindow : Window
         PauseButton.Appearance = ControlAppearance.Secondary;
         PauseButtonIcon.Symbol = SymbolRegular.Pause20;
         PauseButtonText.Text = "หยุดภาพ";
-        LiveStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+        LiveStatusDot.Fill = LiveDotBrush;
         ModeBadgeText.Text = _currentMode == DisplayMode.FullScreen ? "Full Screen" : "Windowed Mode";
+
+        if (needsRotationRestart)
+        {
+            _activeStreamRotation = _currentRotation;
+            _onVideoRotationChanged?.Invoke(_currentRotation, true);
+        }
+    }
+
+    private void RotateVideo90()
+    {
+        var nextRotation = (_currentRotation + 90) % 360;
+        _currentRotation = nextRotation;
+        RotateButtonText.Text = _currentRotation == 0 ? "หมุน 90°" : $"หมุน ({_currentRotation}°)";
+
+        if (_isPaused && _pausedBaseFrame != null)
+        {
+            // 0ms instant rotation while paused via TransformedBitmap without restarting stream
+            _pausedFrame = ApplyRotation(_pausedBaseFrame, _currentRotation);
+            PausedFrameImage.Source = _pausedFrame;
+            ShowToast($"หมุนภาพชั่วคราวเป็น {_currentRotation}°");
+            _onVideoRotationChanged?.Invoke(_currentRotation, false);
+            return;
+        }
+
+        _activeStreamRotation = _currentRotation;
+        ShowToast($"กำลังหมุนภาพ GPU เป็น {_currentRotation}°...");
+        _onVideoRotationChanged?.Invoke(_currentRotation, true);
+    }
+
+    private static BitmapSource ApplyRotation(BitmapSource source, int degrees)
+    {
+        var normalized = AirPlaySettings.NormalizeRotation(degrees);
+        if (normalized == 0)
+            return source;
+
+        var rotated = new TransformedBitmap(source, new RotateTransform(normalized));
+        rotated.Freeze();
+        return rotated;
     }
 
     private async Task CaptureAndSaveScreenshotAsync()
     {
+        if (_isCapturingFrame)
+            return;
+
         BitmapSource? captured;
 
         if (_isPaused && _pausedFrame != null)
         {
-            // Use the frozen frame and auto-crop black pillarbox/letterbox bars
-            captured = AutoCropBlackBars(_pausedFrame);
+            // Reuse the already-cropped and rotated frozen frame without running AutoCropBlackBars a second time
+            captured = _pausedFrame;
         }
         else if (VideoHost.HasEmbeddedVideo)
         {
-            CloseFullScreenOverlay();
-            var raw = await CaptureHighResVideoBitmapAsync();
-            captured = raw != null ? AutoCropBlackBars(raw) : null;
+            _isCapturingFrame = true;
+            try
+            {
+                CloseFullScreenOverlay();
+                var (cropped, isNativeUnrotated) = await CaptureAndCropFrameAsync();
+                captured = cropped != null
+                    ? (isNativeUnrotated ? ApplyRotation(cropped, _currentRotation) : cropped)
+                    : null;
+            }
+            finally
+            {
+                _isCapturingFrame = false;
+            }
         }
         else
         {
@@ -304,11 +478,11 @@ public partial class DisplayWindow : Window
         }
 
         var downloadsDir = GetDownloadsFolderPath();
-        var defaultFileName = $"AirPlay_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png";
+        var defaultFileName = $"CastPlay_{DateTime.Now:yyyyMMdd_HHmmss}.png";
 
         var dialog = new SaveFileDialog
         {
-            Title = "บันทึกภาพแคปหน้าจอ AirPlay",
+            Title = "บันทึกภาพแคปหน้าจอ CastPlay",
             InitialDirectory = downloadsDir,
             FileName = defaultFileName,
             DefaultExt = ".png",
@@ -318,17 +492,23 @@ public partial class DisplayWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
+        var targetPath = dialog.FileName;
+        var isJpeg = Path.GetExtension(targetPath).Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                     || Path.GetExtension(targetPath).Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
+
         try
         {
-            BitmapEncoder encoder = Path.GetExtension(dialog.FileName).Equals(".jpg", StringComparison.OrdinalIgnoreCase)
-                || Path.GetExtension(dialog.FileName).Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
-                ? new JpegBitmapEncoder { QualityLevel = 95 }
-                : new PngBitmapEncoder();
+            await Task.Run(() =>
+            {
+                BitmapEncoder encoder = isJpeg
+                    ? new JpegBitmapEncoder { QualityLevel = 95 }
+                    : new PngBitmapEncoder();
 
-            encoder.Frames.Add(BitmapFrame.Create(captured));
+                encoder.Frames.Add(BitmapFrame.Create(captured));
 
-            using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write);
-            encoder.Save(stream);
+                using var stream = new FileStream(targetPath, FileMode.Create, FileAccess.Write);
+                encoder.Save(stream);
+            });
 
             ShowToast($"บันทึกแล้ว ({captured.PixelWidth}×{captured.PixelHeight})");
         }
@@ -337,72 +517,85 @@ public partial class DisplayWindow : Window
             System.Windows.MessageBox.Show(
                 this,
                 $"ไม่สามารถบันทึกภาพได้:\n{ex.Message}",
-                "AirPlay Receiver",
+                "CastPlay",
                 System.Windows.MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
     }
 
     /// <summary>
-    /// If the display window is currently in a small windowed size, briefly expands it to full monitor
-    /// resolution for ~160ms so GStreamer D3D11 renders the iPhone/iPad frame at full crispness before capturing,
-    /// then immediately restores the previous window size and position.
+    /// Captures and auto-crops the current native-resolution frame (or canvas fallback)
+    /// completely off the UI thread so disk I/O and pixel scanning never stall WPF rendering.
     /// </summary>
-    private async Task<BitmapSource?> CaptureHighResVideoBitmapAsync()
+    private async Task<(BitmapSource? Frame, bool IsNativeUnrotated)> CaptureAndCropFrameAsync()
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        var bounds = NativeWindowHelper.GetCurrentMonitorBounds(hwnd);
-        var source = PresentationSource.FromVisual(this);
-        double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-        double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+        var canvasRect = TryGetVideoCanvasScreenRect();
 
-        double currentPixelW = VideoCanvasGrid.ActualWidth * dpiX;
-        double currentPixelH = VideoCanvasGrid.ActualHeight * dpiY;
+        return await Task.Run(() =>
+        {
+            var (raw, isNativeUnrotated) = CaptureNativeOrCanvasBitmap(canvasRect);
+            if (raw == null)
+                return ((BitmapSource?)null, isNativeUnrotated);
 
-        bool needsTemporaryExpand = _currentMode == DisplayMode.Windowed
-            && (currentPixelW < bounds.Width * 0.90 || currentPixelH < bounds.Height * 0.90);
+            var cropped = AutoCropBlackBars(raw);
+            return ((BitmapSource?)cropped, isNativeUnrotated);
+        });
+    }
 
-        if (!needsTemporaryExpand)
-            return CaptureVideoCanvasBitmap();
-
-        var savedState = WindowState;
-        var savedBounds = WindowState == WindowState.Normal
-            ? new Rect(Left, Top, Width, Height)
-            : _restoreBounds;
-
+    private (int X, int Y, int Width, int Height)? TryGetVideoCanvasScreenRect()
+    {
         try
         {
-            TopBarRow.Height = new GridLength(0);
-            TopControlBar.Visibility = Visibility.Collapsed;
-            WindowState = WindowState.Normal;
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
+            if (VideoCanvasGrid.ActualWidth <= 0 || VideoCanvasGrid.ActualHeight <= 0)
+                return null;
 
-            Left = bounds.Left / dpiX;
-            Top = bounds.Top / dpiY;
-            Width = bounds.Width / dpiX;
-            Height = bounds.Height / dpiY;
-            UpdateLayout();
+            var source = PresentationSource.FromVisual(VideoCanvasGrid);
+            double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
 
-            // Allow d3d11videosink a few frames to render at full monitor resolution
-            await Task.Delay(170);
-
-            return CaptureVideoCanvasBitmap();
+            var topLeft = VideoCanvasGrid.PointToScreen(new Point(0, 0));
+            int x = (int)Math.Round(topLeft.X);
+            int y = (int)Math.Round(topLeft.Y);
+            int width = Math.Max(1, (int)Math.Round(VideoCanvasGrid.ActualWidth * dpiX));
+            int height = Math.Max(1, (int)Math.Round(VideoCanvasGrid.ActualHeight * dpiY));
+            return (x, y, width, height);
         }
-        finally
+        catch
         {
-            WindowStyle = WindowStyle.SingleBorderWindow;
-            ResizeMode = ResizeMode.CanResize;
-            TopBarRow.Height = new GridLength(44);
-            TopControlBar.Visibility = Visibility.Visible;
-
-            Left = savedBounds.Left;
-            Top = savedBounds.Top;
-            Width = savedBounds.Width;
-            Height = savedBounds.Height;
-            WindowState = savedState;
-            UpdateLayout();
+            return null;
         }
+    }
+
+    /// <summary>
+    /// Captures the full native-resolution iPhone/iPad frame directly from the GStreamer tee snapshot branch
+    /// without ever resizing, moving, or flickering DisplayWindow. Falls back to the current canvas bitmap
+    /// (also without resizing) if the first native snapshot frame has not arrived yet.
+    /// </summary>
+    private (BitmapSource? Frame, bool IsNativeUnrotated) CaptureNativeOrCanvasBitmap((int X, int Y, int Width, int Height)? canvasRect)
+    {
+        try
+        {
+            var jpegBytes = _tryGetNativeFrame?.Invoke();
+            if (jpegBytes != null && jpegBytes.Length > 0)
+            {
+                using var ms = new MemoryStream(jpegBytes);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                // UxPlay 1.74 standard rotation flags (-r R / -f I / -r L) insert videoflip BEFORE snaptee,
+                // so the captured native JPEG already reflects the active stream rotation.
+                return (bmp, false);
+            }
+        }
+        catch
+        {
+            // Fall back to direct canvas capture below
+        }
+
+        return (canvasRect.HasValue ? CaptureScreenRegionBitmap(canvasRect.Value) : null, false);
     }
 
     /// <summary>
@@ -471,14 +664,21 @@ public partial class DisplayWindow : Window
             while (bottom > top && !IsRowNonBlack(bottom))
                 bottom--;
 
-            int cropWidth = right - left + 1;
-            int cropHeight = bottom - top + 1;
+            // Trim pillarbox / letterbox bars symmetrically (min of left/right and top/bottom)
+            // so pure-black Dark Mode content on one edge of an iPhone screen is never sliced off.
+            int rightMargin = width - 1 - right;
+            int bottomMargin = height - 1 - bottom;
+            int symX = Math.Min(left, rightMargin);
+            int symY = Math.Min(top, bottomMargin);
 
-            // Only apply crop if it meaningfully trims black bars and leaves a valid screen region
-            if (cropWidth < 100 || cropHeight < 100 || (cropWidth == width && cropHeight == height))
+            int cropWidth = width - (symX * 2);
+            int cropHeight = height - (symY * 2);
+
+            // Only apply crop if it meaningfully trims symmetric black bars and leaves a valid screen region
+            if (cropWidth < 100 || cropHeight < 100 || (symX == 0 && symY == 0))
                 return source;
 
-            var cropped = new CroppedBitmap(source, new Int32Rect(left, top, cropWidth, cropHeight));
+            var cropped = new CroppedBitmap(source, new Int32Rect(symX, symY, cropWidth, cropHeight));
             cropped.Freeze();
             return cropped;
         }
@@ -488,19 +688,14 @@ public partial class DisplayWindow : Window
         }
     }
 
-    private BitmapSource? CaptureVideoCanvasBitmap()
+    private static BitmapSource? CaptureScreenRegionBitmap((int X, int Y, int Width, int Height) rect)
     {
         try
         {
-            var source = PresentationSource.FromVisual(VideoCanvasGrid);
-            double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-            double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
-
-            var topLeft = VideoCanvasGrid.PointToScreen(new Point(0, 0));
-            int x = (int)Math.Round(topLeft.X);
-            int y = (int)Math.Round(topLeft.Y);
-            int width = Math.Max(1, (int)Math.Round(VideoCanvasGrid.ActualWidth * dpiX));
-            int height = Math.Max(1, (int)Math.Round(VideoCanvasGrid.ActualHeight * dpiY));
+            int x = rect.X;
+            int y = rect.Y;
+            int width = Math.Max(1, rect.Width);
+            int height = Math.Max(1, rect.Height);
 
             IntPtr screenDc = GetDC(IntPtr.Zero);
             if (screenDc == IntPtr.Zero)
@@ -580,14 +775,19 @@ public partial class DisplayWindow : Window
         _toastTimer.Start();
     }
 
-    private async void PauseButton_Click(object sender, RoutedEventArgs e)
+    private void PauseButton_Click(object sender, RoutedEventArgs e)
     {
-        await TogglePauseAsync();
+        _ = TogglePauseAsync();
     }
 
-    private async void ScreenshotButton_Click(object sender, RoutedEventArgs e)
+    private void ScreenshotButton_Click(object sender, RoutedEventArgs e)
     {
-        await CaptureAndSaveScreenshotAsync();
+        _ = CaptureAndSaveScreenshotAsync();
+    }
+
+    private void RotateButton_Click(object sender, RoutedEventArgs e)
+    {
+        RotateVideo90();
     }
 
     private void ToggleFullScreenButton_Click(object sender, RoutedEventArgs e)
@@ -600,7 +800,9 @@ public partial class DisplayWindow : Window
 
     private void PinButton_Click(object sender, RoutedEventArgs e)
     {
-        SetAlwaysOnTop(!Topmost);
+        bool next = !Topmost;
+        SetAlwaysOnTop(next);
+        _onAlwaysOnTopChanged?.Invoke(next);
     }
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -628,6 +830,11 @@ public partial class DisplayWindow : Window
             _ = CaptureAndSaveScreenshotAsync();
             e.Handled = true;
         }
+        else if (e.Key == Key.R)
+        {
+            RotateVideo90();
+            e.Handled = true;
+        }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -646,13 +853,9 @@ public partial class DisplayWindow : Window
     /// Displays a compact Windows 11 pill in the top-right corner for 3.5 seconds
     /// when entering Full Screen, with a clickable "สลับเป็น Windowed Mode" action.
     /// </summary>
-    private void ShowFullScreenOverlayHint()
+    private void ShowFullScreenOverlayHint(double? targetLeft = null, double? targetTop = null, double? targetWidth = null)
     {
         CloseFullScreenOverlay();
-
-        var normalBg = new SolidColorBrush(Color.FromArgb(225, 24, 24, 30));
-        var hoverBg = new SolidColorBrush(Color.FromArgb(245, 44, 44, 54));
-        var borderBrush = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
 
         var icon = new SymbolIcon
         {
@@ -665,7 +868,7 @@ public partial class DisplayWindow : Window
 
         var label = new System.Windows.Controls.TextBlock
         {
-            Text = "Space: หยุดภาพ • S: แคปภาพ • Esc/F11",
+            Text = "Space: หยุดภาพ • S: แคปภาพ • R: หมุนภาพ • Esc/F11",
             Foreground = Brushes.White,
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
@@ -684,19 +887,19 @@ public partial class DisplayWindow : Window
         var pillBorder = new System.Windows.Controls.Border
         {
             CornerRadius = new CornerRadius(17),
-            Background = normalBg,
-            BorderBrush = borderBrush,
+            Background = OverlayNormalBgBrush,
+            BorderBrush = OverlayBorderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 0, 12, 0),
             Cursor = Cursors.Hand,
             Child = contentPanel
         };
 
-        pillBorder.MouseEnter += (_, _) => pillBorder.Background = hoverBg;
-        pillBorder.MouseLeave += (_, _) => pillBorder.Background = normalBg;
+        pillBorder.MouseEnter += (_, _) => pillBorder.Background = OverlayHoverBgBrush;
+        pillBorder.MouseLeave += (_, _) => pillBorder.Background = OverlayNormalBgBrush;
         pillBorder.MouseLeftButtonUp += (_, _) => ApplyDisplayMode(DisplayMode.Windowed);
 
-        const double pillWidth = 286;
+        const double pillWidth = 344;
         const double pillHeight = 34;
 
         var overlay = new Window
@@ -720,8 +923,11 @@ public partial class DisplayWindow : Window
 
         void PositionTopRight()
         {
-            overlay.Left = Left + ActualWidth - pillWidth - 18;
-            overlay.Top = Top + 14;
+            double anchorLeft = targetLeft ?? Left;
+            double anchorTop = targetTop ?? Top;
+            double anchorWidth = targetWidth ?? (Width > 0 && !double.IsNaN(Width) ? Width : ActualWidth);
+            overlay.Left = anchorLeft + anchorWidth - pillWidth - 18;
+            overlay.Top = anchorTop + 14;
         }
 
         overlay.Loaded += (_, _) => PositionTopRight();
@@ -736,11 +942,18 @@ public partial class DisplayWindow : Window
             hideTimer.Stop();
             CloseFullScreenOverlay();
         };
+        _fullScreenOverlayTimer = hideTimer;
         hideTimer.Start();
     }
 
     private void CloseFullScreenOverlay()
     {
+        if (_fullScreenOverlayTimer != null)
+        {
+            try { _fullScreenOverlayTimer.Stop(); } catch { }
+            _fullScreenOverlayTimer = null;
+        }
+
         if (_fullScreenHintOverlay != null)
         {
             try { _fullScreenHintOverlay.Close(); } catch { }

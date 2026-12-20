@@ -158,7 +158,13 @@ public class SystemCheckService
             {
                 var props = ni.GetIPProperties();
                 var ipv4 = props.UnicastAddresses
-                    .FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address));
+                    .FirstOrDefault(a =>
+                    {
+                        if (a.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(a.Address))
+                            return false;
+                        var b = a.Address.GetAddressBytes();
+                        return !(b.Length == 4 && b[0] == 169 && b[1] == 254);
+                    });
 
                 if (ipv4 != null)
                 {
@@ -175,50 +181,73 @@ public class SystemCheckService
         return ("ไม่พบการเชื่อมต่อเครือข่าย", "-", string.Empty);
     }
 
-    public static bool ConfigureFirewallRules(string? uxplayExePath = null)
+    public static async Task<bool> ConfigureFirewallRulesAsync(string? uxplayExePath = null, CancellationToken cancellationToken = default)
     {
-        try
+        return await Task.Run(async () =>
         {
-            var commands = new List<string>
+            try
             {
-                "netsh advfirewall firewall delete rule name=\"AirPlay Receiver TCP\" >nul 2>&1",
-                "netsh advfirewall firewall delete rule name=\"AirPlay Receiver UDP\" >nul 2>&1",
-                "netsh advfirewall firewall delete rule name=\"AirPlay Receiver mDNS\" >nul 2>&1",
-                "netsh advfirewall firewall add rule name=\"AirPlay Receiver TCP\" dir=in action=allow protocol=TCP localport=7000-7005,7100 profile=any",
-                "netsh advfirewall firewall add rule name=\"AirPlay Receiver UDP\" dir=in action=allow protocol=UDP localport=6000-6005,7000-7005 profile=any",
-                "netsh advfirewall firewall add rule name=\"AirPlay Receiver mDNS\" dir=in action=allow protocol=UDP localport=5353 profile=any"
-            };
+                var commands = new List<string>
+                {
+                    // Clean up legacy v1.1.x firewall rules if present
+                    "netsh advfirewall firewall delete rule name=\"AirPlay Receiver TCP\" >nul 2>&1",
+                    "netsh advfirewall firewall delete rule name=\"AirPlay Receiver UDP\" >nul 2>&1",
+                    "netsh advfirewall firewall delete rule name=\"AirPlay Receiver mDNS\" >nul 2>&1",
+                    "netsh advfirewall firewall delete rule name=\"AirPlay Receiver UxPlay\" >nul 2>&1",
+                    "netsh advfirewall firewall delete rule name=\"AirPlay Receiver App\" >nul 2>&1",
+                    // Replace current CastPlay firewall rules cleanly
+                    "netsh advfirewall firewall delete rule name=\"CastPlay TCP\" >nul 2>&1",
+                    "netsh advfirewall firewall delete rule name=\"CastPlay UDP\" >nul 2>&1",
+                    "netsh advfirewall firewall delete rule name=\"CastPlay mDNS\" >nul 2>&1",
+                    "netsh advfirewall firewall add rule name=\"CastPlay TCP\" dir=in action=allow protocol=TCP localport=7000-7005,7100 profile=any",
+                    "netsh advfirewall firewall add rule name=\"CastPlay UDP\" dir=in action=allow protocol=UDP localport=6000-6005,7000-7005 profile=any",
+                    "netsh advfirewall firewall add rule name=\"CastPlay mDNS\" dir=in action=allow protocol=UDP localport=5353 profile=any"
+                };
 
-            if (!string.IsNullOrWhiteSpace(uxplayExePath) && File.Exists(uxplayExePath))
-            {
-                commands.Add("netsh advfirewall firewall delete rule name=\"AirPlay Receiver UxPlay\" >nul 2>&1");
-                commands.Add($"netsh advfirewall firewall add rule name=\"AirPlay Receiver UxPlay\" dir=in action=allow program=\"{uxplayExePath}\" profile=any enable=yes");
+                if (!string.IsNullOrWhiteSpace(uxplayExePath) && File.Exists(uxplayExePath))
+                {
+                    commands.Add("netsh advfirewall firewall delete rule name=\"CastPlay UxPlay\" >nul 2>&1");
+                    commands.Add($"netsh advfirewall firewall add rule name=\"CastPlay UxPlay\" dir=in action=allow program=\"{uxplayExePath}\" profile=any enable=yes");
+                }
+
+                var selfExe = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(selfExe) && File.Exists(selfExe))
+                {
+                    commands.Add("netsh advfirewall firewall delete rule name=\"CastPlay App\" >nul 2>&1");
+                    commands.Add($"netsh advfirewall firewall add rule name=\"CastPlay App\" dir=in action=allow program=\"{selfExe}\" profile=any enable=yes");
+                }
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c " + string.Join(" & ", commands),
+                    Verb = "runas",
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+
+                using var proc = Process.Start(psi);
+                if (proc == null)
+                    return false;
+
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+                try
+                {
+                    await proc.WaitForExitAsync(timeoutCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
+                }
+
+                return proc.ExitCode == 0;
             }
-
-            var selfExe = Environment.ProcessPath;
-            if (!string.IsNullOrWhiteSpace(selfExe) && File.Exists(selfExe))
+            catch
             {
-                commands.Add("netsh advfirewall firewall delete rule name=\"AirPlay Receiver App\" >nul 2>&1");
-                commands.Add($"netsh advfirewall firewall add rule name=\"AirPlay Receiver App\" dir=in action=allow program=\"{selfExe}\" profile=any enable=yes");
+                return false;
             }
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = "cmd.exe",
-                Arguments = "/c " + string.Join(" & ", commands),
-                Verb = "runas",
-                UseShellExecute = true,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit(15000);
-            return proc?.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
+        }, cancellationToken);
     }
 
     public static void OpenBonjourDownloadPage()

@@ -30,9 +30,18 @@ public static class NativeWindowHelper
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_FRAMECHANGED = 0x0020;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const uint SWP_ASYNCWINDOWPOS = 0x4000;
 
+    private const int SW_HIDE = 0;
     private const int SW_SHOW = 5;
     private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
@@ -87,7 +96,7 @@ public static class NativeWindowHelper
     public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int nWidth, int nHeight, bool bRepaint);
 
     [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
@@ -97,6 +106,12 @@ public static class NativeWindowHelper
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
@@ -160,9 +175,9 @@ public static class NativeWindowHelper
         SetWindowLongPtr(childHwnd, GWL_EXSTYLE, new IntPtr(exStyle));
 
         SetParent(childHwnd, parentHwnd);
-        ShowWindow(childHwnd, SW_SHOW);
+        ShowWindowAsync(childHwnd, SW_SHOW);
         SetWindowPos(childHwnd, IntPtr.Zero, 0, 0, Math.Max(1, width), Math.Max(1, height),
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
     }
 
     public static void ResizeEmbeddedWindow(IntPtr childHwnd, int width, int height)
@@ -170,7 +185,37 @@ public static class NativeWindowHelper
         if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd))
             return;
 
-        MoveWindow(childHwnd, 0, 0, Math.Max(1, width), Math.Max(1, height), true);
+        SetWindowPos(childHwnd, IntPtr.Zero, 0, 0, Math.Max(1, width), Math.Max(1, height),
+            SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /// <summary>
+    /// Safely detaches a reparented external HWND without blocking the WPF UI thread.
+    /// </summary>
+    public static void DetachWindowAsync(IntPtr childHwnd, IntPtr expectedParentHwnd)
+    {
+        if (childHwnd == IntPtr.Zero || !IsWindow(childHwnd))
+            return;
+
+        ShowWindowAsync(childHwnd, SW_HIDE);
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (!IsWindow(childHwnd))
+                    return;
+
+                if (expectedParentHwnd == IntPtr.Zero || GetParent(childHwnd) == expectedParentHwnd)
+                {
+                    SetParent(childHwnd, IntPtr.Zero);
+                }
+            }
+            catch
+            {
+                // Ignore cross-process teardown errors if uxplay.exe already exited
+            }
+        });
     }
 
     public static RECT GetCurrentMonitorBounds(IntPtr windowHwnd)
@@ -182,5 +227,19 @@ public static class NativeWindowHelper
             return info.rcMonitor;
         }
         return new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+    }
+
+    public static (POINT Cursor, RECT WorkArea, RECT MonitorBounds) GetMonitorWorkAreaAtCursor()
+    {
+        GetCursorPos(out var pt);
+        var monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (GetMonitorInfo(monitor, ref info))
+        {
+            return (pt, info.rcWork, info.rcMonitor);
+        }
+
+        var fallback = new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
+        return (pt, fallback, fallback);
     }
 }

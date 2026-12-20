@@ -1,7 +1,12 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using AirPlayReceiver.Models;
 using AirPlayReceiver.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -22,10 +27,16 @@ public class MainViewModel : ObservableObject, IDisposable
     private string _localIpAddress = string.Empty;
     private CancellationTokenSource? _downloadCts;
     private CancellationTokenSource? _settingsRestartCts;
+    private readonly object _restartCtsLock = new();
+    private readonly SemaphoreSlim _receiverOpLock = new(1, 1);
+    private readonly ConcurrentQueue<string> _pendingLogs = new();
+    private int _logFlushScheduled;
     private bool _isInitialized;
+    private bool _isDisposed;
 
     public event Action<DisplayMode>? DisplayModeChangeRequested;
     public event Action<bool>? AlwaysOnTopChangeRequested;
+    public event Action<int>? VideoRotationChangeRequested;
     public event Action? OpenDisplayWindowRequested;
     public event Action? CloseDisplayWindowRequested;
 
@@ -256,6 +267,177 @@ public class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    // FEAT-01: Prevent Screen Sleep
+    private bool _preventScreenSleep = true;
+    public bool PreventScreenSleep
+    {
+        get => _preventScreenSleep;
+        set
+        {
+            if (SetProperty(ref _preventScreenSleep, value))
+            {
+                SaveSettings();
+                UpdateScreenSleepPrevention();
+            }
+        }
+    }
+
+    // FEAT-02: 4-Digit Access PIN Protection
+    private bool _enablePinProtection;
+    public bool EnablePinProtection
+    {
+        get => _enablePinProtection;
+        set
+        {
+            if (SetProperty(ref _enablePinProtection, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
+    }
+
+    private string _accessPin = "1234";
+    public string AccessPin
+    {
+        get => _accessPin;
+        set
+        {
+            var digitsOnly = new string((value ?? string.Empty).Where(char.IsDigit).Take(4).ToArray());
+            if (SetProperty(ref _accessPin, digitsOnly))
+            {
+                OnPropertyChanged(nameof(IsAccessPinValid));
+                OnPropertyChanged(nameof(IsAccessPinInvalid));
+                OnPropertyChanged(nameof(NormalizedAccessPin));
+
+                if (AirPlaySettings.IsValidPin(digitsOnly))
+                {
+                    SaveSettings();
+                    if (EnablePinProtection)
+                        ScheduleSettingsRestart(delayMs: 900);
+                }
+            }
+        }
+    }
+
+    public bool IsAccessPinValid => AirPlaySettings.IsValidPin(_accessPin);
+    public bool IsAccessPinInvalid => !IsAccessPinValid;
+    public string NormalizedAccessPin => AirPlaySettings.NormalizePin(_accessPin);
+
+    private bool _rememberTrustedDevices = true;
+    public bool RememberTrustedDevices
+    {
+        get => _rememberTrustedDevices;
+        set
+        {
+            if (SetProperty(ref _rememberTrustedDevices, value))
+            {
+                SaveSettings();
+                if (EnablePinProtection)
+                    ScheduleSettingsRestart();
+            }
+        }
+    }
+
+    // FEAT-03: Now Playing Metadata (AirPlay Audio Mode)
+    private string _nowPlayingTitle = string.Empty;
+    public string NowPlayingTitle
+    {
+        get => _nowPlayingTitle;
+        set => SetProperty(ref _nowPlayingTitle, value);
+    }
+
+    private string _nowPlayingArtist = string.Empty;
+    public string NowPlayingArtist
+    {
+        get => _nowPlayingArtist;
+        set => SetProperty(ref _nowPlayingArtist, value);
+    }
+
+    private string _nowPlayingAlbum = string.Empty;
+    public string NowPlayingAlbum
+    {
+        get => _nowPlayingAlbum;
+        set
+        {
+            if (SetProperty(ref _nowPlayingAlbum, value))
+                OnPropertyChanged(nameof(HasNowPlayingAlbum));
+        }
+    }
+
+    public bool HasNowPlayingAlbum => !string.IsNullOrWhiteSpace(_nowPlayingAlbum);
+
+    private ImageSource? _nowPlayingCoverArt;
+    public ImageSource? NowPlayingCoverArt
+    {
+        get => _nowPlayingCoverArt;
+        set
+        {
+            if (SetProperty(ref _nowPlayingCoverArt, value))
+                OnPropertyChanged(nameof(HasNowPlayingCoverArt));
+        }
+    }
+
+    public bool HasNowPlayingCoverArt => _nowPlayingCoverArt != null;
+
+    private bool _hasNowPlaying;
+    public bool HasNowPlaying
+    {
+        get => _hasNowPlaying;
+        set => SetProperty(ref _hasNowPlaying, value);
+    }
+
+    // FEAT-04: GPU 90-degree Video Rotation
+    private int _videoRotation;
+    public int VideoRotation
+    {
+        get => _videoRotation;
+        set
+        {
+            var normalized = AirPlaySettings.NormalizeRotation(value);
+            if (SetProperty(ref _videoRotation, normalized))
+            {
+                OnPropertyChanged(nameof(SelectedRotationIndex));
+                SaveSettings();
+                VideoRotationChangeRequested?.Invoke(normalized);
+                ScheduleSettingsRestart();
+            }
+        }
+    }
+
+    public int SelectedRotationIndex
+    {
+        get => _videoRotation switch
+        {
+            90 => 1,
+            180 => 2,
+            270 => 3,
+            _ => 0
+        };
+        set => VideoRotation = value switch
+        {
+            1 => 90,
+            2 => 180,
+            3 => 270,
+            _ => 0
+        };
+    }
+
+    // FEAT-05: Zero-CPU Native MP4 Recording
+    private bool _enableMp4Recording;
+    public bool EnableMp4Recording
+    {
+        get => _enableMp4Recording;
+        set
+        {
+            if (SetProperty(ref _enableMp4Recording, value))
+            {
+                SaveSettings();
+                ScheduleSettingsRestart();
+            }
+        }
+    }
+
     private bool _isEngineReady;
     public bool IsEngineReady
     {
@@ -353,6 +535,7 @@ public class MainViewModel : ObservableObject, IDisposable
     public ICommand ClearLogsCommand { get; }
     public ICommand CopyLogsCommand { get; }
     public ICommand DismissBannerCommand { get; }
+    public ICommand OpenRecordingsFolderCommand { get; }
 
     public MainViewModel()
     {
@@ -365,17 +548,18 @@ public class MainViewModel : ObservableObject, IDisposable
         SelectAudioOnlyModeCommand = new RelayCommand(SelectAudioOnlyMode);
         SelectWindowedModeCommand = new RelayCommand(SelectWindowedMode);
         SelectFullScreenModeCommand = new RelayCommand(SelectFullScreenMode);
-        ToggleReceiverCommand = new RelayCommand(ToggleReceiver);
-        RestartReceiverCommand = new RelayCommand(RestartReceiver);
+        ToggleReceiverCommand = new AsyncRelayCommand(ToggleReceiverAsync);
+        RestartReceiverCommand = new AsyncRelayCommand(RestartReceiverAsync);
         OpenDisplayWindowCommand = new RelayCommand(OpenDisplayWindow);
-        RefreshDiagnosticsCommand = new RelayCommand(RefreshDiagnostics);
+        RefreshDiagnosticsCommand = new AsyncRelayCommand(RefreshDiagnosticsAsync);
         DownloadEngineCommand = new AsyncRelayCommand(DownloadEngineAsync);
-        BrowseEngineExeCommand = new RelayCommand(BrowseEngineExe);
+        BrowseEngineExeCommand = new AsyncRelayCommand(BrowseEngineExeAsync);
         OpenBonjourInstallCommand = new RelayCommand(OpenBonjourInstall);
-        ConfigureFirewallCommand = new RelayCommand(ConfigureFirewall);
-        ClearLogsCommand = new RelayCommand(() => Logs.Clear());
+        ConfigureFirewallCommand = new AsyncRelayCommand(ConfigureFirewallAsync);
+        ClearLogsCommand = new RelayCommand(ClearLogs);
         CopyLogsCommand = new RelayCommand(CopyLogs);
         DismissBannerCommand = new RelayCommand(() => IsInfoBannerVisible = false);
+        OpenRecordingsFolderCommand = new RelayCommand(OpenRecordingsFolder);
 
         _settings = _settingsService.Load();
         LoadFromSettings();
@@ -383,8 +567,8 @@ public class MainViewModel : ObservableObject, IDisposable
         _uxPlayService.StateChanged += OnEngineStateChanged;
         _uxPlayService.LogReceived += OnEngineLogReceived;
         _uxPlayService.ConnectedDeviceChanged += OnConnectedDeviceChanged;
+        _uxPlayService.NowPlayingChanged += OnNowPlayingChanged;
 
-        RefreshDiagnostics();
         _isInitialized = true;
     }
 
@@ -404,6 +588,12 @@ public class MainViewModel : ObservableObject, IDisposable
         _autoStartReceiver = _settings.AutoStartReceiver;
         _runAtWindowsStartup = StartupService.IsStartupEnabled();
         _selectedThemeIndex = (int)_settings.Theme;
+        _preventScreenSleep = _settings.PreventScreenSleep;
+        _enablePinProtection = _settings.EnablePinProtection;
+        _accessPin = AirPlaySettings.NormalizePin(_settings.AccessPin);
+        _rememberTrustedDevices = _settings.RememberTrustedDevices;
+        _videoRotation = AirPlaySettings.NormalizeRotation(_settings.VideoRotation);
+        _enableMp4Recording = _settings.EnableMp4Recording;
     }
 
     public void SaveSettings()
@@ -419,6 +609,12 @@ public class MainViewModel : ObservableObject, IDisposable
         _settings.UseFixedPorts = UseFixedPorts;
         _settings.AutoStartReceiver = AutoStartReceiver;
         _settings.Theme = (AppThemeMode)SelectedThemeIndex;
+        _settings.PreventScreenSleep = PreventScreenSleep;
+        _settings.EnablePinProtection = EnablePinProtection;
+        _settings.AccessPin = AirPlaySettings.NormalizePin(AccessPin);
+        _settings.RememberTrustedDevices = RememberTrustedDevices;
+        _settings.VideoRotation = AirPlaySettings.NormalizeRotation(VideoRotation);
+        _settings.EnableMp4Recording = EnableMp4Recording;
         _settingsService.Save(_settings);
     }
 
@@ -448,8 +644,7 @@ public class MainViewModel : ObservableObject, IDisposable
 
         if (IsReceiverRunning)
         {
-            ShowBanner("กำลังสลับเป็นโหมด ภาพและเสียง (Video + Audio)...");
-            RestartReceiver();
+            ScheduleSettingsRestart(delayMs: 120, bannerMessage: "กำลังสลับเป็นโหมด ภาพและเสียง (Video + Audio)...");
         }
     }
 
@@ -464,8 +659,7 @@ public class MainViewModel : ObservableObject, IDisposable
 
         if (IsReceiverRunning)
         {
-            ShowBanner("กำลังสลับเป็นโหมด เสียงอย่างเดียว (Audio Only)...");
-            RestartReceiver();
+            ScheduleSettingsRestart(delayMs: 120, bannerMessage: "กำลังสลับเป็นโหมด เสียงอย่างเดียว (Audio Only)...");
         }
     }
 
@@ -492,18 +686,125 @@ public class MainViewModel : ObservableObject, IDisposable
         SaveSettings();
     }
 
-    private void ToggleReceiver()
+    public void SyncAlwaysOnTopFromWindow(bool enabled)
     {
-        if (IsReceiverRunning)
-            StopReceiver();
-        else
-            StartReceiver();
+        if (SetProperty(ref _alwaysOnTop, enabled, nameof(AlwaysOnTop)))
+        {
+            SaveSettings();
+        }
     }
 
-    public void StartReceiver()
+    public void SyncVideoRotationFromWindow(int degrees, bool restartEngine)
     {
+        var normalized = AirPlaySettings.NormalizeRotation(degrees);
+        if (SetProperty(ref _videoRotation, normalized, nameof(VideoRotation)))
+        {
+            OnPropertyChanged(nameof(SelectedRotationIndex));
+            SaveSettings();
+        }
+
+        if (restartEngine && IsReceiverRunning)
+        {
+            ScheduleSettingsRestart(delayMs: 150, bannerMessage: $"กำลังปรับมุมหมุนภาพเป็น {normalized}°...");
+        }
+    }
+
+    private void UpdateScreenSleepPrevention()
+    {
+        bool shouldPrevent = ReceiverState == ReceiverState.ConnectedVideo && PreventScreenSleep;
+        PowerSleepService.SetPreventSleep(shouldPrevent);
+    }
+
+    private void OpenRecordingsFolder()
+    {
+        try
+        {
+            var folder = UxPlayService.GetRecordingsFolderPath();
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"ไม่สามารถเปิดโฟลเดอร์วิดีโอได้: {ex.Message}");
+        }
+    }
+
+    private CancellationToken ResetRestartCancellationToken()
+    {
+        lock (_restartCtsLock)
+        {
+            _settingsRestartCts?.Cancel();
+            _settingsRestartCts?.Dispose();
+            _settingsRestartCts = new CancellationTokenSource();
+            return _settingsRestartCts.Token;
+        }
+    }
+
+    private void CancelPendingRestart()
+    {
+        lock (_restartCtsLock)
+        {
+            _settingsRestartCts?.Cancel();
+            _settingsRestartCts?.Dispose();
+            _settingsRestartCts = null;
+        }
+    }
+
+    private async Task ToggleReceiverAsync()
+    {
+        try
+        {
+            if (IsReceiverRunning)
+                await StopReceiverAsync();
+            else
+                await StartReceiverAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by another receiver operation
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"เกิดข้อผิดพลาดในการสลับสถานะตัวรับสัญญาณ: {ex.Message}");
+        }
+    }
+
+    public async Task StartReceiverAsync()
+    {
+        if (_isDisposed) return;
+
+        CancelPendingRestart();
+        await _receiverOpLock.WaitAsync();
+        try
+        {
+            await StartReceiverCoreAsync(CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"ไม่สามารถเริ่มรับสัญญาณได้: {ex.Message}");
+        }
+        finally
+        {
+            ReleaseReceiverOpLockSafely();
+        }
+    }
+
+    private async Task StartReceiverCoreAsync(CancellationToken cancellationToken)
+    {
+        if (_isDisposed || cancellationToken.IsCancellationRequested)
+            return;
+
         SaveSettings();
-        RefreshDiagnostics();
+        await RefreshDiagnosticsAsync();
+
+        if (cancellationToken.IsCancellationRequested)
+            return;
 
         if (!IsEngineReady)
         {
@@ -514,60 +815,136 @@ public class MainViewModel : ObservableObject, IDisposable
 
         IsInfoBannerVisible = false;
 
-        var exePath = _systemCheckService.FindUxPlayExecutable(_settings.CustomEnginePath)!;
-        _uxPlayService.Start(exePath, _settings, _physicalMacAddress, _localIpAddress);
+        var customPath = _settings.CustomEnginePath;
+        var exePath = await Task.Run(() => _systemCheckService.FindUxPlayExecutable(customPath), cancellationToken);
+        if (string.IsNullOrEmpty(exePath) || cancellationToken.IsCancellationRequested)
+            return;
+
+        await _uxPlayService.StartAsync(exePath, _settings, _physicalMacAddress, _localIpAddress, _settingsService.AppDataFolder);
+    }
+
+    public async Task StopReceiverAsync()
+    {
+        if (_isDisposed) return;
+
+        CancelPendingRestart();
+        await _receiverOpLock.WaitAsync();
+        try
+        {
+            await StopReceiverCoreAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"ไม่สามารถหยุดรับสัญญาณได้: {ex.Message}");
+        }
+        finally
+        {
+            ReleaseReceiverOpLockSafely();
+        }
+    }
+
+    private async Task StopReceiverCoreAsync()
+    {
+        PowerSleepService.RestoreDefault();
+        await _uxPlayService.StopAsync();
+        CloseDisplayWindowRequested?.Invoke();
     }
 
     public void StopReceiver()
     {
-        _uxPlayService.Stop();
+        CancelPendingRestart();
+        PowerSleepService.RestoreDefault();
+        _uxPlayService.StopWithTimeout(1500);
         CloseDisplayWindowRequested?.Invoke();
-    }
-
-    private void RestartReceiver()
-    {
-        _ = RestartReceiverAsync();
     }
 
     private async Task RestartReceiverAsync()
     {
-        StopReceiver();
-        await Task.Delay(350);
-        StartReceiver();
+        if (_isDisposed) return;
+
+        var token = ResetRestartCancellationToken();
+        try
+        {
+            await RestartReceiverCoreAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer setting change or stop command
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"ไม่สามารถรีสตาร์ทตัวรับสัญญาณได้: {ex.Message}");
+        }
     }
 
-    private void ScheduleSettingsRestart(int delayMs = 450)
+    private async Task RestartReceiverCoreAsync(CancellationToken token)
     {
-        if (!_isInitialized || !IsReceiverRunning)
+        await _receiverOpLock.WaitAsync(token);
+        try
+        {
+            if (token.IsCancellationRequested || _isDisposed)
+                return;
+
+            await StopReceiverCoreAsync();
+            await Task.Delay(300, token);
+
+            if (token.IsCancellationRequested || _isDisposed)
+                return;
+
+            await StartReceiverCoreAsync(token);
+        }
+        finally
+        {
+            ReleaseReceiverOpLockSafely();
+        }
+    }
+
+    private void ScheduleSettingsRestart(int delayMs = 450, string? bannerMessage = null)
+    {
+        if (!_isInitialized || !IsReceiverRunning || _isDisposed)
             return;
 
-        _settingsRestartCts?.Cancel();
-        _settingsRestartCts?.Dispose();
-        _settingsRestartCts = new CancellationTokenSource();
-        var token = _settingsRestartCts.Token;
+        var token = ResetRestartCancellationToken();
+        _ = ExecuteDebouncedRestartAsync(delayMs, bannerMessage, token);
+    }
 
-        _ = Task.Run(async () =>
+    private async Task ExecuteDebouncedRestartAsync(int delayMs, string? bannerMessage, CancellationToken token)
+    {
+        try
         {
-            try
-            {
+            if (delayMs > 0)
                 await Task.Delay(delayMs, token);
-                if (token.IsCancellationRequested)
-                    return;
 
-                await Application.Current.Dispatcher.InvokeAsync(async () =>
-                {
-                    if (token.IsCancellationRequested || !IsReceiverRunning)
-                        return;
+            if (token.IsCancellationRequested || !IsReceiverRunning || _isDisposed)
+                return;
 
-                    ShowBanner("กำลังนำการตั้งค่าใหม่ไปใช้และประกาศสัญญาณ AirPlay ใหม่...");
-                    await RestartReceiverAsync();
-                });
-            }
-            catch (OperationCanceledException)
-            {
-                // Debounced by a newer setting change
-            }
-        }, token);
+            ShowBanner(bannerMessage ?? "กำลังนำการตั้งค่าใหม่ไปใช้และประกาศสัญญาณ AirPlay ใหม่...");
+            await RestartReceiverCoreAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Debounced by a newer setting change
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"ไม่สามารถนำการตั้งค่าใหม่ไปใช้ได้: {ex.Message}");
+        }
+    }
+
+    private void ReleaseReceiverOpLockSafely()
+    {
+        try
+        {
+            _receiverOpLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed during shutdown
+        }
     }
 
     private void OpenDisplayWindow()
@@ -580,21 +957,43 @@ public class MainViewModel : ObservableObject, IDisposable
         OpenDisplayWindowRequested?.Invoke();
     }
 
+    public async Task RefreshDiagnosticsAsync()
+    {
+        try
+        {
+            var customPath = _settings.CustomEnginePath;
+            var diag = await Task.Run(() => _systemCheckService.RunDiagnostics(customPath));
+            ApplyDiagnostics(diag);
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"ไม่สามารถตรวจสอบสถานะระบบได้: {ex.Message}");
+        }
+    }
+
     public void RefreshDiagnostics()
     {
         var diag = _systemCheckService.RunDiagnostics(_settings.CustomEnginePath);
-        IsEngineReady = diag.EngineFound;
-        EnginePathDisplay = diag.EngineFound ? diag.EnginePath : "ยังไม่พบไฟล์ uxplay.exe";
+        ApplyDiagnostics(diag);
+    }
 
-        // UxPlay 1.74+ uses built-in Windows DNS-SD/mDNS natively (no separate Bonjour install required)
-        IsBonjourReady = true;
-        BonjourStatusText = diag.BonjourRunning
-            ? "พร้อมใช้งาน (Apple Bonjour Service กำลังทำงาน)"
-            : "พร้อมใช้งานในตัว (Windows Built-in mDNS — ไม่ต้องติดตั้ง Bonjour เพิ่ม)";
+    private void ApplyDiagnostics(SystemDiagnostics diag)
+    {
+        RunOnUiIfNeeded(() =>
+        {
+            IsEngineReady = diag.EngineFound;
+            EnginePathDisplay = diag.EngineFound ? diag.EnginePath : "ยังไม่พบไฟล์ uxplay.exe";
 
-        NetworkInfoText = $"{diag.LocalIpAddress} ({diag.NetworkInterfaceName})";
-        _physicalMacAddress = diag.PhysicalMacAddress;
-        _localIpAddress = diag.LocalIpAddress;
+            // UxPlay 1.74+ uses built-in Windows DNS-SD/mDNS natively (no separate Bonjour install required)
+            IsBonjourReady = true;
+            BonjourStatusText = diag.BonjourRunning
+                ? "พร้อมใช้งาน (Apple Bonjour Service กำลังทำงาน)"
+                : "พร้อมใช้งานในตัว (Windows Built-in mDNS — ไม่ต้องติดตั้ง Bonjour เพิ่ม)";
+
+            NetworkInfoText = $"{diag.LocalIpAddress} ({diag.NetworkInterfaceName})";
+            _physicalMacAddress = diag.PhysicalMacAddress;
+            _localIpAddress = diag.LocalIpAddress;
+        });
     }
 
     private async Task DownloadEngineAsync()
@@ -617,7 +1016,7 @@ public class MainViewModel : ObservableObject, IDisposable
             var exePath = await _engineInstallerService.DownloadAndInstallAsync(progress, _downloadCts.Token);
             _settings.CustomEnginePath = exePath;
             SaveSettings();
-            RefreshDiagnostics();
+            await RefreshDiagnosticsAsync();
             ShowBanner("ติดตั้ง AirPlay Engine (UxPlay) เรียบร้อยแล้ว! พร้อมเริ่มรับสัญญาณทันที");
         }
         catch (OperationCanceledException)
@@ -637,7 +1036,7 @@ public class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void BrowseEngineExe()
+    private async Task BrowseEngineExeAsync()
     {
         var dialog = new OpenFileDialog
         {
@@ -649,7 +1048,7 @@ public class MainViewModel : ObservableObject, IDisposable
         {
             _settings.CustomEnginePath = dialog.FileName;
             SaveSettings();
-            RefreshDiagnostics();
+            await RefreshDiagnosticsAsync();
             ShowBanner("เลือกไฟล์ uxplay.exe เรียบร้อยแล้ว");
         }
     }
@@ -660,12 +1059,28 @@ public class MainViewModel : ObservableObject, IDisposable
         ShowBanner("เปิดหน้าดาวน์โหลด Apple Bonjour Print Services แล้ว — หลังติดตั้งเสร็จให้กด \"ตรวจสอบระบบอีกครั้ง\"");
     }
 
-    private void ConfigureFirewall()
+    private async Task ConfigureFirewallAsync()
     {
-        var ok = SystemCheckService.ConfigureFirewallRules(_systemCheckService.FindUxPlayExecutable(_settings.CustomEnginePath));
-        ShowBanner(ok
-            ? "เพิ่มกฎ Windows Firewall สำหรับ AirPlay (TCP/UDP 7000-7100, mDNS 5353) เรียบร้อยแล้ว"
-            : "ไม่สามารถเพิ่มกฎ Firewall ได้ (อาจมีการยกเลิกสิทธิ์ผู้ดูแลระบบ UAC)");
+        try
+        {
+            ShowBanner("กำลังขอสิทธิ์ผู้ดูแลระบบ (UAC) เพื่อตั้งค่า Windows Firewall...");
+            var customPath = _settings.CustomEnginePath;
+            var exePath = await Task.Run(() => _systemCheckService.FindUxPlayExecutable(customPath));
+            var ok = await SystemCheckService.ConfigureFirewallRulesAsync(exePath);
+            ShowBanner(ok
+                ? "เพิ่มกฎ Windows Firewall สำหรับ AirPlay (TCP/UDP 7000-7100, mDNS 5353) เรียบร้อยแล้ว"
+                : "ไม่สามารถเพิ่มกฎ Firewall ได้ (อาจมีการยกเลิกสิทธิ์ผู้ดูแลระบบ UAC)");
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"เกิดข้อผิดพลาดในการตั้งค่า Firewall: {ex.Message}");
+        }
+    }
+
+    private void ClearLogs()
+    {
+        while (_pendingLogs.TryDequeue(out _)) { }
+        Logs.Clear();
     }
 
     private void CopyLogs()
@@ -683,13 +1098,37 @@ public class MainViewModel : ObservableObject, IDisposable
 
     private void ShowBanner(string message)
     {
-        InfoBannerMessage = message;
-        IsInfoBannerVisible = true;
+        RunOnUiIfNeeded(() =>
+        {
+            InfoBannerMessage = message;
+            IsInfoBannerVisible = true;
+        });
+    }
+
+    private static void RunOnUiNonBlocking(Action action, DispatcherPriority priority = DispatcherPriority.Normal)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            return;
+
+        dispatcher.BeginInvoke(priority, action);
+    }
+
+    private static void RunOnUiIfNeeded(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            return;
+
+        if (dispatcher.CheckAccess())
+            action();
+        else
+            dispatcher.BeginInvoke(DispatcherPriority.Normal, action);
     }
 
     private void OnEngineStateChanged(ReceiverState state)
     {
-        Application.Current?.Dispatcher.Invoke(() =>
+        RunOnUiNonBlocking(() =>
         {
             ReceiverState = state;
             IsReceiverRunning = state is ReceiverState.Starting
@@ -701,6 +1140,13 @@ public class MainViewModel : ObservableObject, IDisposable
             IsVideoConnected = state == ReceiverState.ConnectedVideo;
             IsAudioConnected = state == ReceiverState.ConnectedAudio;
 
+            UpdateScreenSleepPrevention();
+
+            if (state is ReceiverState.Stopped or ReceiverState.WaitingForDevice or ReceiverState.Error or ReceiverState.ConnectedVideo)
+            {
+                ClearNowPlaying();
+            }
+
             switch (state)
             {
                 case ReceiverState.Stopped:
@@ -710,7 +1156,7 @@ public class MainViewModel : ObservableObject, IDisposable
                     break;
 
                 case ReceiverState.Starting:
-                    StatusTitle = "กำลังเริ่มต้น AirPlay Receiver...";
+                    StatusTitle = "กำลังเริ่มต้น CastPlay...";
                     StatusSubtitle = $"กำลังประกาศชื่ออุปกรณ์ \"{DeviceName}\" บนเครือข่าย Wi-Fi";
                     break;
 
@@ -747,30 +1193,119 @@ public class MainViewModel : ObservableObject, IDisposable
 
     private void OnConnectedDeviceChanged(string name)
     {
-        Application.Current?.Dispatcher.Invoke(() =>
+        RunOnUiNonBlocking(() =>
         {
             ConnectedDeviceName = name;
         });
     }
 
+    private void OnNowPlayingChanged(NowPlayingInfo? info)
+    {
+        ImageSource? decodedCover = null;
+        if (info?.CoverArtBytes is { Length: > 0 } bytes)
+        {
+            try
+            {
+                using var ms = new MemoryStream(bytes);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                decodedCover = bmp;
+            }
+            catch
+            {
+                // Ignore corrupt/partial artwork
+            }
+        }
+
+        RunOnUiNonBlocking(() =>
+        {
+            if (info == null || !info.HasAnyMetadata)
+            {
+                ClearNowPlaying();
+                return;
+            }
+
+            NowPlayingTitle = string.IsNullOrWhiteSpace(info.Title) ? "กำลังเล่นเสียงผ่าน AirPlay" : info.Title;
+            NowPlayingArtist = string.IsNullOrWhiteSpace(info.Artist) ? ConnectedDeviceName : info.Artist;
+            NowPlayingAlbum = info.Album;
+            NowPlayingCoverArt = decodedCover;
+            HasNowPlaying = true;
+        });
+    }
+
+    private void ClearNowPlaying()
+    {
+        NowPlayingTitle = string.Empty;
+        NowPlayingArtist = string.Empty;
+        NowPlayingAlbum = string.Empty;
+        NowPlayingCoverArt = null;
+        HasNowPlaying = false;
+    }
+
     private void OnEngineLogReceived(string line)
     {
-        Application.Current?.Dispatcher.Invoke(() =>
+        _pendingLogs.Enqueue(line);
+
+        if (Interlocked.CompareExchange(ref _logFlushScheduled, 1, 0) == 0)
         {
-            Logs.Add(line);
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            {
+                Interlocked.Exchange(ref _logFlushScheduled, 0);
+                return;
+            }
+
+            dispatcher.BeginInvoke(DispatcherPriority.Background, FlushPendingLogs);
+        }
+    }
+
+    private void FlushPendingLogs()
+    {
+        try
+        {
+            const int maxPerBatch = 60;
+            int processed = 0;
+            while (processed < maxPerBatch && _pendingLogs.TryDequeue(out var line))
+            {
+                Logs.Add(line);
+                processed++;
+            }
+
             while (Logs.Count > 400)
                 Logs.RemoveAt(0);
-        });
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _logFlushScheduled, 0);
+
+            if (!_pendingLogs.IsEmpty && !_isDisposed && Interlocked.CompareExchange(ref _logFlushScheduled, 1, 0) == 0)
+            {
+                var dispatcher = Application.Current?.Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                    Interlocked.Exchange(ref _logFlushScheduled, 0);
+                else
+                    dispatcher.BeginInvoke(DispatcherPriority.Background, FlushPendingLogs);
+            }
+        }
     }
 
     public DisplayMode CurrentDisplayMode => IsFullScreenMode ? DisplayMode.FullScreen : DisplayMode.Windowed;
 
     public void Dispose()
     {
-        _settingsRestartCts?.Cancel();
-        _settingsRestartCts?.Dispose();
+        if (_isDisposed) return;
+        _isDisposed = true;
+
+        PowerSleepService.RestoreDefault();
+        CancelPendingRestart();
         _downloadCts?.Cancel();
+        _downloadCts?.Dispose();
         _uxPlayService.Dispose();
+        _receiverOpLock.Dispose();
         GC.SuppressFinalize(this);
     }
 }

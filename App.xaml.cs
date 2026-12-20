@@ -1,13 +1,14 @@
 ﻿using System.IO;
 using System.IO.Pipes;
 using System.Windows;
+using AirPlayReceiver.Services;
 
 namespace AirPlayReceiver;
 
 public partial class App : Application
 {
-    private const string SingleInstanceMutexName = "AirPlayReceiver_SingleInstance_Mutex";
-    private const string SingleInstancePipeName = "AirPlayReceiver_SingleInstance_Pipe";
+    private const string SingleInstanceMutexName = @"Local\AirPlayReceiver_SingleInstance_Mutex";
+    private const string SingleInstancePipeName = @"Local\AirPlayReceiver_SingleInstance_Pipe";
 
     private Mutex? _singleInstanceMutex;
     private CancellationTokenSource? _pipeCts;
@@ -26,6 +27,13 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+
+        // Clean up any orphaned %TEMP%\CastPlay_Snapshots and %TEMP%\CastPlay_Metadata folders left behind by previous crashes/force-kills
+        _ = Task.Run(() =>
+        {
+            UxPlayService.CleanupOrphanedSnapshotDirectories();
+            UxPlayService.CleanupOrphanedMetadataDirectories();
+        });
 
         _pipeCts = new CancellationTokenSource();
         StartSingleInstancePipeServer(_pipeCts.Token);
@@ -72,11 +80,14 @@ public partial class App : Application
 
                     if (string.Equals(command, "SHOW", StringComparison.OrdinalIgnoreCase))
                     {
-                        Dispatcher.Invoke(() =>
+                        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
                         {
-                            if (MainWindow is MainWindow mw)
-                                mw.RestoreMainWindow();
-                        });
+                            _ = Dispatcher.BeginInvoke(() =>
+                            {
+                                if (MainWindow is MainWindow mw)
+                                    mw.RestoreMainWindow();
+                            });
+                        }
                     }
                 }
                 catch (OperationCanceledException)
