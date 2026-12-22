@@ -19,6 +19,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             // Clean up any orphaned temp snapshot/metadata folders left behind by previous crashes
             std::thread::spawn(uxplay::cleanup_orphaned_temp_directories);
@@ -143,6 +144,7 @@ pub fn run() {
             commands::set_accent_color_live,
             commands::set_stream_volume,
             commands::toggle_stream_mute,
+            commands::clear_recent_devices,
         ])
         .build(tauri::generate_context!())
         .expect("error while building CastPlay application")

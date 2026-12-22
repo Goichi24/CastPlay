@@ -18,6 +18,8 @@ export function TrayFlyoutApp() {
   const [appState, setAppState] = useState<AppStateSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [liveVolume, setLiveVolume] = useState<number>(100);
+  const [sessionText, setSessionText] = useState<string>("");
+  const [recText, setRecText] = useState<string>("● REC 00:00");
 
   useEffect(() => {
     let disposed = false;
@@ -82,6 +84,31 @@ export function TrayFlyoutApp() {
   const receiverState = appState?.receiverState ?? "Stopped";
   const isMuted = appState?.streamMuted ?? false;
 
+  useEffect(() => {
+    const connStart = appState?.connectedStartedAtMs ?? null;
+    const recStart = appState?.isRecording ? appState?.recordingStartedAtMs ?? null : null;
+    if (!connStart && !recStart) {
+      setSessionText("");
+      setRecText("● REC 00:00");
+      return;
+    }
+    const fmt = (ms: number) => {
+      const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    };
+    const update = () => {
+      setSessionText(connStart ? fmt(connStart) : "");
+      setRecText(recStart ? `● REC ${fmt(recStart)}` : "● REC 00:00");
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [appState?.connectedStartedAtMs, appState?.isRecording, appState?.recordingStartedAtMs]);
+
   const handleToggleMute = async () => {
     try {
       await invoke<boolean>("toggle_stream_mute");
@@ -136,8 +163,18 @@ export function TrayFlyoutApp() {
             <span className={`tray-dot ${dotClass}`} />
           </div>
           <div className="tray-device-name">
-            {appState?.settings.DeviceName || "CastPlay TV"}
+            {appState?.isConnected && appState.connectedDeviceName
+              ? appState.connectedDeviceName
+              : appState?.settings.DeviceName || "CastPlay TV"}
           </div>
+          {(sessionText || (appState?.isRecording && appState?.recordingStartedAtMs)) && (
+            <div className="tray-live-badges">
+              {sessionText && <span className="tray-timer-pill">{sessionText}</span>}
+              {appState?.isRecording && appState?.recordingStartedAtMs && (
+                <span className="rec-badge tray-rec-badge">{recText}</span>
+              )}
+            </div>
+          )}
         </div>
         <span className={`tray-mini-badge ${isRunning ? "is-on" : "is-off"}`}>
           {isRunning ? "ON" : "OFF"}

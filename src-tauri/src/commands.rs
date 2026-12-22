@@ -218,3 +218,10 @@ pub fn set_stream_volume(coord: State<'_, Arc<AppCoordinator>>, volume: u8, pers
 pub fn toggle_stream_mute(coord: State<'_, Arc<AppCoordinator>>) -> bool {
     coord.toggle_stream_mute()
 }
+
+#[tauri::command]
+pub fn clear_recent_devices(
+    coord: State<'_, Arc<AppCoordinator>>,
+) -> Result<AppStateSnapshot, String> {
+    coord.clear_recent_devices()
+}

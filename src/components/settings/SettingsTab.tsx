@@ -8,8 +8,10 @@ import {
   Droplet,
   FolderOpen,
   Pipette,
+  Smartphone,
   Square,
   SunMedium,
+  Trash2,
 } from "lucide-react";
 import { GlassSelect } from "../GlassSelect";
 import { UIStrings } from "../../i18n";
@@ -199,6 +201,28 @@ export function SettingsTab({
 
   const activePresetValue =
     opacityDraft <= 10 ? 0 : opacityDraft <= 50 ? 33 : opacityDraft <= 88 ? 66 : 100;
+
+  const handleClearRecentDevices = async () => {
+    try {
+      await invoke("clear_recent_devices");
+      onShowToast({ message: t.recentDevicesClearedToast, kind: "info", actionTab: null });
+    } catch {
+      // Ignore
+    }
+  };
+
+  const formatLastConnected = (ms: number) => {
+    try {
+      return new Date(ms).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return "";
+    }
+  };
 
   return (
     <>
@@ -689,6 +713,82 @@ export function SettingsTab({
             onClick={() => patch({ AutoStartReceiver: !settings.AutoStartReceiver })}
           />
         </div>
+      </div>
+
+      {/* Connection Notifications & Sound */}
+      <div className="glass-card">
+        <div className="setting-row">
+          <div className="setting-meta">
+            <span className="setting-title">{t.notifTitle}</span>
+            <span className="setting-desc">{t.notifDesc}</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.EnableConnectionNotifications}
+            className={`toggle-switch ${settings.EnableConnectionNotifications ? "checked" : ""}`}
+            onClick={() =>
+              patch({ EnableConnectionNotifications: !settings.EnableConnectionNotifications })
+            }
+          />
+        </div>
+
+        <div className="setting-row">
+          <div className="setting-meta">
+            <span className="setting-title">{t.notifSoundTitle}</span>
+            <span className="setting-desc">{t.notifSoundDesc}</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.EnableConnectionSound}
+            className={`toggle-switch ${settings.EnableConnectionSound ? "checked" : ""}`}
+            onClick={() => patch({ EnableConnectionSound: !settings.EnableConnectionSound })}
+          />
+        </div>
+      </div>
+
+      {/* Recent Devices History */}
+      <div className="glass-card">
+        <div className="setting-row">
+          <div className="setting-meta">
+            <span className="setting-title">{t.recentDevicesTitle}</span>
+            <span className="setting-desc">{t.recentDevicesDesc}</span>
+          </div>
+          {(settings.RecentDevices?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              className="glass-btn"
+              onClick={() => void handleClearRecentDevices()}
+            >
+              <Trash2 size={13} />
+              {t.recentDevicesClear}
+            </button>
+          )}
+        </div>
+
+        {(settings.RecentDevices?.length ?? 0) === 0 ? (
+          <div className="recent-empty">{t.recentDevicesEmpty}</div>
+        ) : (
+          <div className="recent-devices-list">
+            {settings.RecentDevices.map((dev, idx) => (
+              <div key={`${dev.Name}-${idx}`} className="recent-device-row">
+                <div className="recent-device-left">
+                  <Smartphone size={14} className="recent-device-icon" />
+                  <span className="recent-device-name">{dev.Name}</span>
+                </div>
+                <div className="recent-device-right">
+                  <span className="recent-device-count">
+                    {t.recentDevicesTimes(dev.ConnectionCount || 1)}
+                  </span>
+                  <span className="recent-device-time">
+                    {formatLastConnected(dev.LastConnectedAtMs)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );

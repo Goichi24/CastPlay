@@ -67,6 +67,7 @@ export function MainApp() {
   const [liveAccent, setLiveAccent] = useState<string>(DEFAULT_ACCENT_HEX);
   const [liveVolume, setLiveVolume] = useState<number>(100);
   const [recText, setRecText] = useState("● REC 00:00");
+  const [sessionText, setSessionText] = useState("00:00");
   const [showFsHint, setShowFsHint] = useState(false);
   const canvasRef = useRef<HTMLElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -215,6 +216,26 @@ export function MainApp() {
     const id = window.setInterval(update, 1000);
     return () => window.clearInterval(id);
   }, [displayState?.isRecording, displayState?.recordingStartedAtMs]);
+
+  // Live connected duration timer
+  useEffect(() => {
+    const startMs = displayState?.connectedStartedAtMs ?? appState?.connectedStartedAtMs ?? null;
+    if (!startMs) {
+      setSessionText("00:00");
+      return;
+    }
+    const update = () => {
+      const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = (n: number) => String(n).padStart(2, "0");
+      setSessionText(h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`);
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [displayState?.connectedStartedAtMs, appState?.connectedStartedAtMs]);
 
   useEffect(() => {
     if (isFullScreen) {
@@ -524,6 +545,9 @@ export function MainApp() {
                 <span className="stream-device-label">
                   {displayState?.deviceName || appState?.settings.DeviceName || "AirPlay"}
                 </span>
+                {(displayState?.connectedStartedAtMs ?? appState?.connectedStartedAtMs) && (
+                  <span className="session-timer-pill">{sessionText}</span>
+                )}
                 {displayState?.isRecording && <span className="rec-badge">{recText}</span>}
               </div>
             )}

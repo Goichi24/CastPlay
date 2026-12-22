@@ -146,6 +146,32 @@ mod tests {
         assert_eq!(loaded.main_window_bounds, None);
         assert_eq!(loaded.display_window_bounds, None);
         assert_eq!(loaded.target_monitor, "");
+        assert!(loaded.enable_connection_notifications);
+        assert!(loaded.enable_connection_sound);
+        assert!(loaded.recent_devices.is_empty());
+    }
+
+    #[test]
+    fn recent_devices_dedups_increments_and_caps_at_ten() {
+        use crate::models::{record_recent_device, RecentDeviceEntry};
+
+        let mut list: Vec<RecentDeviceEntry> = Vec::new();
+        for i in 1..=12 {
+            assert!(record_recent_device(&mut list, &format!("iPhone {i}"), i * 1000, 10));
+        }
+        assert_eq!(list.len(), 10);
+        assert_eq!(list[0].name, "iPhone 12");
+        assert_eq!(list[9].name, "iPhone 3");
+
+        // Reconnecting existing device moves to top and increments count
+        assert!(record_recent_device(&mut list, "iphone 5", 99_000, 10));
+        assert_eq!(list.len(), 10);
+        assert_eq!(list[0].name, "iphone 5");
+        assert_eq!(list[0].connection_count, 2);
+        assert_eq!(list[0].last_connected_at_ms, 99_000);
+
+        // Blank names are ignored
+        assert!(!record_recent_device(&mut list, "   ", 100_000, 10));
     }
 
     #[test]

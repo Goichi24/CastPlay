@@ -9,8 +9,9 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio_util::sync::CancellationToken;
 
 use crate::models::{
-    AirPlaySettings, AppLanguage, AppStateSnapshot, AppThemeMode, DisplayMode, DisplayStatePayload,
-    DownloadProgressEvent, ReceiverState, SystemDiagnostics, ToastEvent, WindowBounds,
+    record_recent_device, AirPlaySettings, AppLanguage, AppStateSnapshot, AppThemeMode,
+    DisplayMode, DisplayStatePayload, DownloadProgressEvent, ReceiverState, SystemDiagnostics,
+    ToastEvent, WindowBounds,
 };
 use crate::services::{
     audio_branding,
@@ -40,6 +41,7 @@ struct SharedState {
     was_hidden_before_stream: bool,
     paused_base_frame: Option<DynamicImage>,
     paused_frame_data_url: Option<String>,
+    connected_started_at_ms: Option<i64>,
     recording_started_at_ms: Option<i64>,
     stream_muted: bool,
 }
@@ -83,6 +85,7 @@ impl AppCoordinator {
             was_hidden_before_stream: false,
             paused_base_frame: None,
             paused_frame_data_url: None,
+            connected_started_at_ms: None,
             recording_started_at_ms: None,
             stream_muted: false,
         };
@@ -404,6 +407,9 @@ impl AppCoordinator {
             effective_accent_color: eff_accent,
             stream_volume: guard.settings.stream_volume,
             stream_muted: guard.stream_muted,
+            connected_started_at_ms: guard.connected_started_at_ms,
+            is_recording: guard.settings.enable_mp4_recording && guard.receiver_state.is_running(),
+            recording_started_at_ms: guard.recording_started_at_ms,
         }
     }
 
@@ -430,6 +436,7 @@ impl AppCoordinator {
             effective_language: eff_lang,
             stream_volume: guard.settings.stream_volume,
             stream_muted: guard.stream_muted,
+            connected_started_at_ms: guard.connected_started_at_ms,
         }
     }
 
@@ -765,25 +772,96 @@ impl AppCoordinator {
         });
     }
 
-    fn handle_engine_state_changed(self: &Arc<Self>, new_state: ReceiverState) {
-        let (should_open_display, should_close_display) = {
+    pub fn clear_recent_devices(&self) -> Result<AppStateSnapshot, String> {
+        let updated = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.recent_devices.clear();
+            guard.settings.clone()
+        };
+        self.settings_service.save(&updated)?;
+        self.emit_state();
+        Ok(self.snapshot())
+    }
+
+    fn notify_connection_event(&self, connected: bool, device_name: &str) {
+        let (enable_notif, enable_sound, lang) = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            (
+                guard.settings.enable_connection_notifications,
+                guard.settings.enable_connection_sound,
+                self.effective_language(),
+            )
+        };
+
+        if enable_sound {
+            play_connection_sound(connected);
+        }
+
+        if !enable_notif {
+            return;
+        }
+
+        let is_en = lang == "en";
+        let label = if device_name.trim().is_empty() {
+            if is_en { "Apple Device" } else { "อุปกรณ์ Apple" }
+        } else {
+            device_name.trim()
+        };
+
+        let (title, body) = if connected {
+            if is_en {
+                ("CastPlay — Connected", format!("{label} is now mirroring"))
+            } else {
+                ("CastPlay — เชื่อมต่อแล้ว", format!("{label} เริ่มสะท้อนหน้าจอแล้ว"))
+            }
+        } else if is_en {
+            ("CastPlay — Disconnected", format!("{label} disconnected"))
+        } else {
+            ("CastPlay — ตัดการเชื่อมต่อแล้ว", format!("{label} หยุดการสะท้อนหน้าจอแล้ว"))
+        };
+
+        self.emit_toast(body.clone(), if connected { "success" } else { "info" }, None);
+
+        // Also send a native Windows notification so the user is alerted even when hidden in Tray
+        use tauri_plugin_notification::NotificationExt;
+        let _ = self.app.notification().builder().title(title).body(&body).show();
+    }
+
+    fn handle_engine_state_changed(self: &Arc<Self>, new_state: ReceiverState) {
+        let (should_open_display, should_close_display, just_connected, just_disconnected, dev_snapshot) = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let prev_state = guard.receiver_state;
+            let prev_dev = guard.connected_device_name.clone();
             guard.receiver_state = new_state;
-            if new_state == ReceiverState::Connected && guard.settings.enable_mp4_recording {
-                if guard.recording_started_at_ms.is_none() {
-                    guard.recording_started_at_ms = Some(Utc::now().timestamp_millis());
+            let now_ms = Utc::now().timestamp_millis();
+            if new_state == ReceiverState::Connected {
+                if guard.connected_started_at_ms.is_none() {
+                    guard.connected_started_at_ms = Some(now_ms);
                 }
-            } else if new_state != ReceiverState::Connected {
+                if guard.settings.enable_mp4_recording && guard.recording_started_at_ms.is_none() {
+                    guard.recording_started_at_ms = Some(now_ms);
+                }
+            } else {
+                guard.connected_started_at_ms = None;
                 guard.recording_started_at_ms = None;
             }
             (
                 new_state == ReceiverState::Connected,
                 matches!(new_state, ReceiverState::Stopped | ReceiverState::Error),
+                prev_state != ReceiverState::Connected && new_state == ReceiverState::Connected,
+                prev_state == ReceiverState::Connected && new_state != ReceiverState::Connected,
+                prev_dev,
             )
         };
 
         self.log_event("APP", &format!("Receiver state -> {new_state:?}"));
         self.update_screen_sleep_prevention();
+
+        if just_connected {
+            self.notify_connection_event(true, &dev_snapshot);
+        } else if just_disconnected {
+            self.notify_connection_event(false, &dev_snapshot);
+        }
 
         if should_open_display {
             self.video_wake.notify_one();
@@ -806,9 +884,24 @@ impl AppCoordinator {
     }
 
     fn handle_connected_device_changed(&self, device_name: String) {
-        {
+        let settings_to_save = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.connected_device_name = device_name;
+            guard.connected_device_name = device_name.clone();
+            if !device_name.trim().is_empty()
+                && record_recent_device(
+                    &mut guard.settings.recent_devices,
+                    &device_name,
+                    Utc::now().timestamp_millis(),
+                    10,
+                )
+            {
+                Some(guard.settings.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(s) = settings_to_save {
+            let _ = self.settings_service.save(&s);
         }
         self.emit_state();
         self.emit_display_state();
@@ -1574,3 +1667,17 @@ impl AppCoordinator {
         self.app.exit(0);
     }
 }
+
+
+#[cfg(windows)]
+fn play_connection_sound(connected: bool) {
+    std::thread::spawn(move || unsafe {
+        use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONASTERISK, MB_OK};
+        let kind = if connected { MB_ICONASTERISK } else { MB_OK };
+        let _ = MessageBeep(kind);
+    });
+}
+
+#[cfg(not(windows))]
+fn play_connection_sound(_connected: bool) {}

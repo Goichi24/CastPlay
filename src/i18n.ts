@@ -84,6 +84,16 @@ export interface UIStrings {
   mp4Title: string;
   mp4Desc: string;
   openFolder: string;
+  notifTitle: string;
+  notifDesc: string;
+  notifSoundTitle: string;
+  notifSoundDesc: string;
+  recentDevicesTitle: string;
+  recentDevicesDesc: string;
+  recentDevicesEmpty: string;
+  recentDevicesClear: string;
+  recentDevicesClearedToast: string;
+  recentDevicesTimes: (n: number) => string;
   alwaysOnTopTitle: string;
   alwaysOnTopDesc: string;
   fixedPortsTitle: string;
@@ -245,6 +255,16 @@ const TH: UIStrings = {
   mp4Title: "บันทึกวิดีโอ MP4 อัตโนมัติ (Zero-CPU Native Record)",
   mp4Desc: "บันทึกคุณภาพต้นฉบับลงโฟลเดอร์ Videos\\CastPlay โดยไม่ใช้ CPU เข้ารหัสใหม่",
   openFolder: "เปิดโฟลเดอร์",
+  notifTitle: "แจ้งเตือนเมื่ออุปกรณ์เชื่อมต่อ / ตัดการเชื่อมต่อ",
+  notifDesc: "แสดงการแจ้งเตือนบน Windows แม้พับแอปเก็บไว้ใน System Tray",
+  notifSoundTitle: "เสียงแจ้งเตือนการเชื่อมต่อ",
+  notifSoundDesc: "เล่นเสียงเบาๆ เมื่อมี iPhone / iPad เชื่อมต่อเข้ามาหรือตัดการเชื่อมต่อ",
+  recentDevicesTitle: "ประวัติอุปกรณ์ที่เคยเชื่อมต่อล่าสุด (Recent Devices)",
+  recentDevicesDesc: "แสดงรายการอุปกรณ์ Apple สูงสุด 10 เครื่องล่าสุดที่เคยสะท้อนหน้าจอเข้ามา",
+  recentDevicesEmpty: "ยังไม่มีประวัติการเชื่อมต่ออุปกรณ์",
+  recentDevicesClear: "ล้างประวัติ",
+  recentDevicesClearedToast: "ล้างประวัติอุปกรณ์ล่าสุดเรียบร้อยแล้ว",
+  recentDevicesTimes: (n) => `${n} ครั้ง`,
   alwaysOnTopTitle: "อยู่ด้านบนเสมอ (Always on Top)",
   alwaysOnTopDesc: "ปักหมุดหน้าต่างสตรีมให้อยู่เหนือหน้าต่างอื่นตลอดเวลา",
   fixedPortsTitle: "ใช้พอร์ตมาตรฐานคงที่ (Fixed Ports 7000)",
@@ -433,6 +453,16 @@ const EN: UIStrings = {
   mp4Title: "Zero-CPU Native MP4 Recording",
   mp4Desc: "Saves original stream to Videos\\CastPlay without CPU re-encoding",
   openFolder: "Open Folder",
+  notifTitle: "Connection Notifications",
+  notifDesc: "Show Windows toast notifications on connect/disconnect even when minimized to System Tray",
+  notifSoundTitle: "Connection Alert Sound",
+  notifSoundDesc: "Play a subtle system chime when an Apple device connects or disconnects",
+  recentDevicesTitle: "Recent Devices",
+  recentDevicesDesc: "Up to 10 recently connected Apple devices with last connected time",
+  recentDevicesEmpty: "No devices connected yet",
+  recentDevicesClear: "Clear History",
+  recentDevicesClearedToast: "Recent devices history cleared",
+  recentDevicesTimes: (n) => (n === 1 ? "1 time" : `${n} times`),
   alwaysOnTopTitle: "Always on Top",
   alwaysOnTopDesc: "Keep the stream window pinned above other windows",
   fixedPortsTitle: "Fixed Standard Ports (7000)",

@@ -30,6 +30,12 @@ export interface MonitorOption {
   isPrimary: boolean;
 }
 
+export interface RecentDeviceEntry {
+  Name: string;
+  LastConnectedAtMs: number;
+  ConnectionCount: number;
+}
+
 export interface AirPlaySettings {
   DeviceName: string;
   DisplayMode: DisplayMode;
@@ -55,6 +61,9 @@ export interface AirPlaySettings {
   MainWindowBounds?: WindowBounds | null;
   DisplayWindowBounds?: WindowBounds | null;
   TargetMonitor: string;
+  EnableConnectionNotifications: boolean;
+  EnableConnectionSound: boolean;
+  RecentDevices: RecentDeviceEntry[];
 }
 
 export interface NetworkAdapterOption {
@@ -94,6 +103,9 @@ export interface AppStateSnapshot {
   effectiveAccentColor: string;
   streamVolume: number;
   streamMuted: boolean;
+  connectedStartedAtMs: number | null;
+  isRecording: boolean;
+  recordingStartedAtMs: number | null;
 }
 
 export interface DisplayStatePayload {
@@ -110,6 +122,7 @@ export interface DisplayStatePayload {
   effectiveLanguage: EffectiveLang;
   streamVolume: number;
   streamMuted: boolean;
+  connectedStartedAtMs: number | null;
 }
 
 export interface ToastEvent {

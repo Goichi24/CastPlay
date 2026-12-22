@@ -172,6 +172,59 @@ fn default_stream_volume() -> u8 {
     100
 }
 
+fn default_one() -> u32 {
+    1
+}
+
+/// Entry in the persisted Recent Devices history list (capped at 10).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub struct RecentDeviceEntry {
+    pub name: String,
+    pub last_connected_at_ms: i64,
+    #[serde(default = "default_one")]
+    pub connection_count: u32,
+}
+
+/// Records or updates a connected Apple device in `list`, sorting newest-first and capping at `max_entries`.
+/// Returns `true` if the list was modified.
+pub fn record_recent_device(
+    list: &mut Vec<RecentDeviceEntry>,
+    name: &str,
+    now_ms: i64,
+    max_entries: usize,
+) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || max_entries == 0 {
+        return false;
+    }
+
+    if let Some(idx) = list
+        .iter()
+        .position(|e| e.name.eq_ignore_ascii_case(trimmed))
+    {
+        let mut existing = list.remove(idx);
+        existing.name = trimmed.to_string();
+        existing.last_connected_at_ms = now_ms;
+        existing.connection_count = existing.connection_count.saturating_add(1);
+        list.insert(0, existing);
+    } else {
+        list.insert(
+            0,
+            RecentDeviceEntry {
+                name: trimmed.to_string(),
+                last_connected_at_ms: now_ms,
+                connection_count: 1,
+            },
+        );
+    }
+
+    if list.len() > max_entries {
+        list.truncate(max_entries);
+    }
+    true
+}
+
 /// Persisted physical window rectangle (position + size) in screen pixels.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
@@ -262,6 +315,15 @@ pub struct AirPlaySettings {
     /// Empty string "" = Auto (Primary monitor); otherwise Windows display device ID (e.g. `\\.\DISPLAY1`).
     #[serde(default)]
     pub target_monitor: String,
+    /// Show notification toast / Windows notification when an Apple device connects or disconnects.
+    #[serde(default = "default_true")]
+    pub enable_connection_notifications: bool,
+    /// Play a subtle Windows system sound when an Apple device connects or disconnects.
+    #[serde(default = "default_true")]
+    pub enable_connection_sound: bool,
+    /// Persisted list of recently connected Apple devices (max 10, newest first).
+    #[serde(default)]
+    pub recent_devices: Vec<RecentDeviceEntry>,
 }
 
 impl Default for AirPlaySettings {
@@ -291,6 +353,9 @@ impl Default for AirPlaySettings {
             main_window_bounds: None,
             display_window_bounds: None,
             target_monitor: String::new(),
+            enable_connection_notifications: true,
+            enable_connection_sound: true,
+            recent_devices: Vec::new(),
         }
     }
 }
@@ -362,6 +427,9 @@ impl AirPlaySettings {
         self.accent_color = Self::normalize_hex_color(&self.accent_color).unwrap_or_default();
         self.stream_volume = self.stream_volume.min(100);
         self.target_monitor = self.target_monitor.trim().to_string();
+        if self.recent_devices.len() > 10 {
+            self.recent_devices.truncate(10);
+        }
     }
 }
 
@@ -425,6 +493,9 @@ pub struct AppStateSnapshot {
     pub effective_accent_color: String,
     pub stream_volume: u8,
     pub stream_muted: bool,
+    pub connected_started_at_ms: Option<i64>,
+    pub is_recording: bool,
+    pub recording_started_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -443,6 +514,7 @@ pub struct DisplayStatePayload {
     pub effective_language: String,
     pub stream_volume: u8,
     pub stream_muted: bool,
+    pub connected_started_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
