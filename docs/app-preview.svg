@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540">
+  <defs>
+    <linearGradient id="deskBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#091124"/>
+      <stop offset="48%" stop-color="#0e1b38"/>
+      <stop offset="100%" stop-color="#071321"/>
+    </linearGradient>
+    <radialGradient id="a1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="a2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="a3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="winGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="55%" stop-color="#0f172a" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="winRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.52"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.44"/>
+    </linearGradient>
+    <radialGradient id="powerOrb" cx="32%" cy="24%" r="72%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="38%" stop-color="#22c55e" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.42"/>
+    </radialGradient>
+    <radialGradient id="powerGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22c55e" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sliderFill" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <filter id="bigBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="56"/>
+    </filter>
+    <clipPath id="clipDesk">
+      <rect width="1200" height="540" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#clipDesk)" font-family="Segoe UI Variable, Segoe UI, system-ui, -apple-system, sans-serif">
+    <!-- Wallpaper Base -->
+    <rect width="1200" height="540" fill="url(#deskBg)"/>
+    <circle cx="310" cy="230" r="260" fill="url(#a1)" filter="url(#bigBlur)"/>
+    <circle cx="880" cy="180" r="240" fill="url(#a2)" filter="url(#bigBlur)"/>
+    <circle cx="640" cy="460" r="220" fill="url(#a3)" filter="url(#bigBlur)"/>
+
+    <!-- Subtle caption badge top left -->
+    <rect x="44" y="28" width="236" height="30" rx="15" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.22"/>
+    <text x="64" y="48" fill="#cbd5e1" font-size="12.5" font-weight="600" letter-spacing="0.4">UI CONCEPT  •  LIQUID GLASS</text>
+
+    <!-- ================= MAIN WINDOW (LEFT) ================= -->
+    <g transform="translate(150, 74)">
+      <!-- Drop Shadow -->
+      <rect x="6" y="18" width="440" height="416" rx="16" fill="#000000" fill-opacity="0.38"/>
+      <!-- Frosted Window Shell -->
+      <rect x="0" y="0" width="440" height="416" rx="16" fill="url(#winGlass)" stroke="url(#winRim)" stroke-width="1.3"/>
+      <line x1="22" y1="1" x2="418" y2="1" stroke="#ffffff" stroke-opacity="0.58" stroke-width="1.2"/>
+
+      <!-- Title Bar -->
+      <rect x="20" y="16" width="26" height="26" rx="8" fill="#0ea5e9" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.9"/>
+      <polygon points="33,26 27,36 39,36" fill="#ffffff"/>
+      <text x="56" y="34" fill="#ffffff" font-size="14" font-weight="650">CastPlay</text>
+      <rect x="122" y="20" width="44" height="19" rx="9.5" fill="#38bdf8" fill-opacity="0.22" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="0.9"/>
+      <text x="131" y="33.5" fill="#bae6fd" font-size="10.5" font-weight="700">1.5.0</text>
+      <!-- Window Controls -->
+      <circle cx="384" cy="29" r="5.5" fill="#ffffff" fill-opacity="0.26"/>
+      <circle cx="404" cy="29" r="5.5" fill="#ef4444" fill-opacity="0.72"/>
+
+      <!-- Center Power Orb -->
+      <circle cx="220" cy="142" r="88" fill="url(#powerGlow)"/>
+      <circle cx="220" cy="142" r="66" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+      <circle cx="220" cy="142" r="54" fill="url(#powerOrb)" stroke="#ffffff" stroke-opacity="0.58" stroke-width="1.6"/>
+      <!-- Power Symbol -->
+      <path d="M 220 116 L 220 136" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M 205 126 A 21 21 0 1 0 235 126" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
+
+      <!-- ON Status Badge -->
+      <rect x="172" y="218" width="96" height="24" rx="12" fill="#22c55e" fill-opacity="0.22" stroke="#22c55e" stroke-opacity="0.62" stroke-width="1"/>
+      <circle cx="190" cy="230" r="4" fill="#4ade80"/>
+      <text x="201" y="234.5" fill="#dcfce7" font-size="11.5" font-weight="700">ON • Ready</text>
+
+      <!-- Glass Control Card: Network Adapter -->
+      <rect x="24" y="258" width="392" height="46" rx="12" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+      <text x="42" y="280" fill="#f1f5f9" font-size="12.5" font-weight="600">Network Interface</text>
+      <text x="42" y="295" fill="#94a3b8" font-size="10.5">Adapter-bound Rust mDNS</text>
+      <rect x="272" y="268" width="128" height="26" rx="8" fill="#0f172a" fill-opacity="0.45" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.9"/>
+      <text x="286" y="285" fill="#e0f2fe" font-size="11.5" font-weight="600">Wi-Fi (192.168…)</text>
+
+      <!-- Glass Control Card: Opacity Slider -->
+      <rect x="24" y="314" width="392" height="46" rx="12" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+      <text x="42" y="336" fill="#f1f5f9" font-size="12.5" font-weight="600">Glass Transparency</text>
+      <text x="42" y="351" fill="#94a3b8" font-size="10.5">4-level Win32 Acrylic opacity</text>
+      <rect x="248" y="334" width="150" height="6" rx="3" fill="#ffffff" fill-opacity="0.18"/>
+      <rect x="248" y="334" width="108" height="6" rx="3" fill="url(#sliderFill)"/>
+      <circle cx="356" cy="337" r="7.5" fill="#ffffff" stroke="#38bdf8" stroke-width="2"/>
+
+      <!-- Bottom Tab Pill Bar -->
+      <rect x="76" y="372" width="288" height="30" rx="15" fill="#0f172a" fill-opacity="0.42" stroke="#ffffff" stroke-opacity="0.18" stroke-width="0.9"/>
+      <rect x="81" y="376" width="68" height="22" rx="11" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="0.8"/>
+      <text x="99" y="391" fill="#ffffff" font-size="11" font-weight="600">Home</text>
+      <text x="163" y="391" fill="#cbd5e1" font-size="11" font-weight="500">Settings</text>
+      <text x="234" y="391" fill="#cbd5e1" font-size="11" font-weight="500">Guide</text>
+      <text x="298" y="391" fill="#cbd5e1" font-size="11" font-weight="500">About</text>
+    </g>
+
+    <!-- ================= TRAY FLYOUT (RIGHT) ================= -->
+    <g transform="translate(690, 146)">
+      <!-- Drop Shadow -->
+      <rect x="6" y="18" width="276" height="266" rx="16" fill="#000000" fill-opacity="0.38"/>
+      <!-- Frosted Shell -->
+      <rect x="0" y="0" width="276" height="266" rx="16" fill="url(#winGlass)" stroke="url(#winRim)" stroke-width="1.3"/>
+      <line x1="20" y1="1" x2="256" y2="1" stroke="#ffffff" stroke-opacity="0.58" stroke-width="1.2"/>
+
+      <text x="22" y="32" fill="#ffffff" font-size="14" font-weight="700">Quick Control</text>
+      <circle cx="246" cy="27" r="4.5" fill="#4ade80"/>
+
+      <!-- Active Receiver Card -->
+      <rect x="18" y="48" width="240" height="58" rx="12" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.18"/>
+      <text x="34" y="72" fill="#e2e8f0" font-size="12.5" font-weight="600">CastPlay • Ready</text>
+      <text x="34" y="92" fill="#7dd3fc" font-size="11">Waiting for AirPlay device…</text>
+
+      <!-- Action Buttons -->
+      <rect x="18" y="120" width="240" height="36" rx="10" fill="#38bdf8" fill-opacity="0.28" stroke="#7dd3fc" stroke-opacity="0.52"/>
+      <text x="94" y="143" fill="#ffffff" font-size="12.5" font-weight="650">Stop AirPlay</text>
+
+      <rect x="18" y="166" width="240" height="36" rx="10" fill="#ffffff" fill-opacity="0.10" stroke="#ffffff" stroke-opacity="0.20"/>
+      <text x="88" y="189" fill="#f1f5f9" font-size="12.5" font-weight="600">Open CastPlay</text>
+
+      <rect x="18" y="212" width="240" height="36" rx="10" fill="#ef4444" fill-opacity="0.18" stroke="#f87171" stroke-opacity="0.38"/>
+      <text x="122" y="235" fill="#fee2e2" font-size="12.5" font-weight="600">Exit</text>
+    </g>
+
+    <!-- Floating Feature Tag Pill Bottom Right -->
+    <g transform="translate(690, 444)">
+      <rect x="0" y="0" width="276" height="44" rx="14" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.20"/>
+      <text x="20" y="27" fill="#e0f2fe" font-size="12" font-weight="600">Win32 Acrylic  •  Zero-CPU MP4  •  PIN</text>
+    </g>
+
+    <!-- Labels beneath windows -->
+    <text x="370" y="514" text-anchor="middle" fill="#94a3b8" font-size="12.5" font-weight="500">Unified Morphing Main Window (index.html)</text>
+    <text x="828" y="514" text-anchor="middle" fill="#94a3b8" font-size="12.5" font-weight="500">System Tray Flyout (tray.html)</text>
+  </g>
+</svg>

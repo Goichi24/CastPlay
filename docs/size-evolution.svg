@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 230" width="1200" height="230">
+  <defs>
+    <linearGradient id="evBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070d1a"/>
+      <stop offset="100%" stop-color="#0b1629"/>
+    </linearGradient>
+    <linearGradient id="barOld" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#64748b" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#94a3b8" stop-opacity="0.80"/>
+    </linearGradient>
+    <linearGradient id="barMid" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="barNew" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <clipPath id="evClip">
+      <rect width="1200" height="230" rx="24"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#evClip)" font-family="Segoe UI Variable, Segoe UI, system-ui, -apple-system, sans-serif">
+    <rect width="1200" height="230" fill="url(#evBg)"/>
+    <rect x="1" y="1" width="1198" height="228" rx="23" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.2"/>
+
+    <text x="54" y="46" fill="#e2e8f0" font-size="18" font-weight="700">Installer Size Evolution</text>
+    <text x="1146" y="46" text-anchor="end" fill="#4ade80" font-size="14" font-weight="700">−61% smaller in v1.5.0</text>
+
+    <!-- Row 1: v1.0.0 -->
+    <text x="54" y="96" fill="#cbd5e1" font-size="14" font-weight="600">v1.0.0  (.NET 9 / WPF)</text>
+    <rect x="300" y="79" width="760" height="22" rx="11" fill="#ffffff" fill-opacity="0.07"/>
+    <rect x="300" y="79" width="740" height="22" rx="11" fill="url(#barOld)"/>
+    <text x="1080" y="96" fill="#cbd5e1" font-size="14" font-weight="700">~142 MB</text>
+
+    <!-- Row 2: v1.4.1 -->
+    <text x="54" y="142" fill="#cbd5e1" font-size="14" font-weight="600">v1.4.1  (.NET 9 / WPF)</text>
+    <rect x="300" y="125" width="760" height="22" rx="11" fill="#ffffff" fill-opacity="0.07"/>
+    <rect x="300" y="125" width="620" height="22" rx="11" fill="url(#barMid)"/>
+    <text x="1080" y="142" fill="#c7d2fe" font-size="14" font-weight="700">~119 MB</text>
+
+    <!-- Row 3: v1.5.0 -->
+    <text x="54" y="188" fill="#ffffff" font-size="14" font-weight="700">v1.5.0  (Rust + Tauri v2)</text>
+    <rect x="300" y="171" width="760" height="22" rx="11" fill="#ffffff" fill-opacity="0.07"/>
+    <rect x="300" y="171" width="286" height="22" rx="11" fill="url(#barNew)"/>
+    <text x="1080" y="188" fill="#4ade80" font-size="14" font-weight="700">~55 MB</text>
+  </g>
+</svg>
