@@ -1,8 +1,19 @@
+# Legacy .NET
 bin/
 obj/
 publish/
 installer/output/
 releases/
+legacy/
 .vs/
 *.user
 *.suo
+
+# Node / Frontend
+node_modules/
+dist/
+*.local
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/

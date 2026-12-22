@@ -1,0 +1,104 @@
+export type DisplayMode = "Windowed" | "FullScreen";
+export type AppThemeMode = "System" | "Dark" | "Light";
+export type AppLanguage = "Auto" | "th" | "en";
+export type EffectiveLang = "th" | "en";
+export type ReceiverState =
+  | "Stopped"
+  | "Starting"
+  | "WaitingForDevice"
+  | "Connected"
+  | "Error";
+
+export interface AirPlaySettings {
+  DeviceName: string;
+  DisplayMode: DisplayMode;
+  Resolution: string;
+  Fps: number;
+  EnableHevc: boolean;
+  SmoothBufferMode: boolean;
+  AlwaysOnTop: boolean;
+  UseFixedPorts: boolean;
+  AutoStartReceiver: boolean;
+  Theme: AppThemeMode;
+  CustomEnginePath: string;
+  PreventScreenSleep: boolean;
+  EnablePinProtection: boolean;
+  AccessPin: string;
+  RememberTrustedDevices: boolean;
+  EnableMp4Recording: boolean;
+  PreferredNetworkInterface: string;
+  GlassOpacity: number;
+  Language: AppLanguage;
+  AccentColor: string;
+}
+
+export interface NetworkAdapterOption {
+  name: string;
+  ipAddress: string;
+  macAddress: string;
+  isVirtual: boolean;
+}
+
+export interface SystemDiagnostics {
+  engineFound: boolean;
+  enginePath: string;
+  bonjourInstalled: boolean;
+  bonjourRunning: boolean;
+  localIpAddress: string;
+  networkInterfaceName: string;
+  physicalMacAddress: string;
+  availableNetworks: NetworkAdapterOption[];
+}
+
+export interface AppStateSnapshot {
+  receiverState: ReceiverState;
+  isRunning: boolean;
+  isConnected: boolean;
+  connectedDeviceName: string;
+  settings: AirPlaySettings;
+  runAtWindowsStartup: boolean;
+  diagnostics: SystemDiagnostics;
+  isDownloadingEngine: boolean;
+  downloadProgress: number;
+  downloadStatus: string;
+  effectiveDarkMode: boolean;
+  windowsTransparencyEnabled: boolean;
+  effectiveLanguage: EffectiveLang;
+  systemAccentColor: string;
+  effectiveAccentColor: string;
+}
+
+export interface DisplayStatePayload {
+  visible: boolean;
+  deviceName: string;
+  displayMode: DisplayMode;
+  alwaysOnTop: boolean;
+  isRecording: boolean;
+  recordingStartedAtMs: number | null;
+  hasVideo: boolean;
+  isPaused: boolean;
+  pausedFrameDataUrl: string | null;
+  effectiveDarkMode: boolean;
+  effectiveLanguage: EffectiveLang;
+}
+
+export interface ToastEvent {
+  message: string;
+  kind: "info" | "success" | "error";
+  actionTab: GearTabId | null;
+}
+
+export interface DownloadProgressEvent {
+  isDownloading: boolean;
+  percent: number;
+  status: string;
+}
+
+export type GearTabId = "settings" | "guide" | "system" | "about" | "licenses";
+
+export function isValidPin(pin: string): boolean {
+  const trimmed = pin.trim();
+  if (!/^\d{4}$/.test(trimmed)) return false;
+  const num = Number(trimmed);
+  return num >= 1 && num <= 9999;
+}

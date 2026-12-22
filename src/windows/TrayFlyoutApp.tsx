@@ -1,0 +1,170 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { ExternalLink, Power } from "lucide-react";
+import castplayLogo from "../assets/castplay-logo.png";
+import { getStrings } from "../i18n";
+import { AppStateSnapshot } from "../types";
+import { applyAccentCssVariables, DEFAULT_ACCENT_HEX } from "../utils/accent";
+
+function opacityModeFromValue(opacity: number): "clear" | "normal" | "frosted" | "solid" {
+  if (opacity <= 5) return "clear";
+  if (opacity >= 96) return "solid";
+  if (opacity >= 55) return "frosted";
+  return "normal";
+}
+
+export function TrayFlyoutApp() {
+  const [appState, setAppState] = useState<AppStateSnapshot | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let disposed = false;
+
+    void invoke<AppStateSnapshot>("get_app_state")
+      .then((snap) => {
+        if (!disposed) setAppState(snap);
+      })
+      .catch(() => {});
+
+    const unlistenPromise = listen<AppStateSnapshot>("app-state-changed", (e) => {
+      if (!disposed) setAppState(e.payload);
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        void invoke("hide_tray_flyout");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      disposed = true;
+      window.removeEventListener("keydown", onKeyDown);
+      void unlistenPromise.then((un) => un());
+    };
+  }, []);
+
+  const isDark = appState?.effectiveDarkMode ?? true;
+  const transparencyOn = appState?.windowsTransparencyEnabled ?? true;
+  const glassOpacity = appState?.settings.GlassOpacity ?? 33;
+  const effectiveAccent = appState?.effectiveAccentColor || DEFAULT_ACCENT_HEX;
+  const t = getStrings(appState?.effectiveLanguage ?? "th");
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+    document.documentElement.setAttribute("data-transparency", transparencyOn ? "on" : "off");
+    document.documentElement.setAttribute("data-opacity-mode", opacityModeFromValue(glassOpacity));
+  }, [isDark, transparencyOn, glassOpacity]);
+
+  useEffect(() => {
+    applyAccentCssVariables(effectiveAccent);
+  }, [effectiveAccent]);
+
+  // Pause idle CSS animations when Tray Flyout is hidden so WebView2 uses 0% GPU
+  useEffect(() => {
+    const syncVisibility = () => {
+      document.documentElement.setAttribute("data-hidden", document.hidden ? "true" : "false");
+    };
+    syncVisibility();
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => document.removeEventListener("visibilitychange", syncVisibility);
+  }, []);
+
+  const isRunning = appState?.isRunning ?? false;
+  const receiverState = appState?.receiverState ?? "Stopped";
+
+  const dotClass =
+    receiverState === "Connected"
+      ? "connected"
+      : receiverState === "Starting" || receiverState === "WaitingForDevice"
+        ? "waiting"
+        : receiverState === "Error"
+          ? "error"
+          : "stopped";
+
+  const orbStateClass =
+    receiverState === "Connected"
+      ? "orb-state-connected"
+      : receiverState === "Starting" || receiverState === "WaitingForDevice"
+        ? "orb-state-waiting"
+        : receiverState === "Error"
+          ? "orb-state-error"
+          : "orb-state-stopped";
+
+  const handleToggle = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await invoke("toggle_receiver");
+    } catch {
+      // Handled via Rust event toast
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="tray-shell">
+      <div className="tray-header">
+        <img src={castplayLogo} alt="CastPlay" className="tray-logo" />
+        <div className="tray-identity">
+          <div className="tray-title-row">
+            <span className="tray-app-name">CastPlay</span>
+            <span className={`tray-dot ${dotClass}`} />
+          </div>
+          <div className="tray-device-name">
+            {appState?.settings.DeviceName || "CastPlay TV"}
+          </div>
+        </div>
+        <span className={`tray-mini-badge ${isRunning ? "is-on" : "is-off"}`}>
+          {isRunning ? "ON" : "OFF"}
+        </span>
+      </div>
+
+      {/* Mini Liquid Glass Power Orb (matches Main Window 1:1) */}
+      <div className="tray-orb-stage">
+        <div className={`orb-container tray-orb ${orbStateClass}`}>
+          <div className="power-orb-halo">
+            <span className="power-orb-pulse" />
+            <button
+              type="button"
+              className="power-orb-btn"
+              aria-label={isRunning ? t.trayStop : t.trayStart}
+              title={isRunning ? t.trayStop : t.trayStart}
+              disabled={busy}
+              onClick={() => void handleToggle()}
+            >
+              <Power size={28} strokeWidth={2.2} className="power-orb-icon" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="tray-footer">
+        <div className="tray-tip-wrap">
+          <button
+            type="button"
+            className="glass-btn tray-icon-only-btn"
+            aria-label={t.trayOpenMain}
+            onClick={() => void invoke("open_main_window")}
+          >
+            <ExternalLink size={15} />
+          </button>
+          <span className="tray-hover-tooltip" role="tooltip">
+            {t.trayOpenMain}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="glass-btn danger tray-exit-btn"
+          onClick={() => void invoke("exit_application")}
+        >
+          <Power size={13} />
+          <span>{t.trayExit}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
