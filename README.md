@@ -26,8 +26,36 @@
 ## Preview
 
 <div align="center">
-  <img src="docs/app-preview.svg" alt="CastPlay Liquid Glass UI Preview" width="100%" />
+  <img src="docs/screenshots/home-on-clear.jpg" alt="CastPlay Clear Glass ON" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/home-on-dark.jpg" alt="CastPlay Dark Glass ON" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/home-off-th.jpg" alt="CastPlay Thai UI OFF" width="260" />
 </div>
+
+<p align="center">
+  <sub>Real screenshots of CastPlay v1.5.0 on Windows 11 — <b>Clear Glass (ON)</b> · <b>Dark Glass (ON)</b> · <b>Thai Locale (OFF)</b></sub>
+</p>
+
+<br/>
+
+<div align="center">
+  <img src="docs/screenshots/settings.jpg" alt="CastPlay Settings Tab" width="420" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/about.jpg" alt="CastPlay About Tab" width="420" />
+</div>
+
+<p align="center">
+  <sub><b>Settings</b> (4-level opacity, theme, accent picker, language, adapter selector) · <b>About</b> (Tech Stack & Release Notes)</sub>
+</p>
+
+<details>
+<summary><b>View Open Source Licenses screen</b></summary>
+<br/>
+<div align="center">
+  <img src="docs/screenshots/licenses.jpg" alt="CastPlay Open Source Credits & Licenses" width="680" />
+</div>
+</details>
 
 <br/>
 

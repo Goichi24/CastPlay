@@ -26,8 +26,36 @@
 ## หน้าตาโปรแกรม
 
 <div align="center">
-  <img src="docs/app-preview.svg" alt="ตัวอย่างหน้าตาโปรแกรม CastPlay แนว Liquid Glass" width="100%" />
+  <img src="docs/screenshots/home-on-clear.jpg" alt="CastPlay กระจกใส ON" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/home-on-dark.jpg" alt="CastPlay กระจกเข้ม ON" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/home-off-th.jpg" alt="CastPlay ภาษาไทย OFF" width="260" />
 </div>
+
+<p align="center">
+  <sub>ภาพจริงจาก CastPlay v1.5.0 บน Windows 11 — <b>กระจกใส (ON)</b> · <b>กระจกเข้ม (ON)</b> · <b>ภาษาไทย (OFF)</b></sub>
+</p>
+
+<br/>
+
+<div align="center">
+  <img src="docs/screenshots/settings.jpg" alt="หน้าตั้งค่า CastPlay" width="420" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/about.jpg" alt="หน้า About CastPlay" width="420" />
+</div>
+
+<p align="center">
+  <sub><b>หน้า Settings</b> (ปรับความใส 4 ระดับ, ธีมกระจก, สี Accent, ภาษา, เลือกการ์ดเน็ต) · <b>หน้า About</b> (Tech Stack & Release Notes)</sub>
+</p>
+
+<details>
+<summary><b>ดูหน้าเครดิตโอเพนซอร์ส (Licenses)</b></summary>
+<br/>
+<div align="center">
+  <img src="docs/screenshots/licenses.jpg" alt="หน้า Open Source Credits & Licenses" width="680" />
+</div>
+</details>
 
 <br/>
 
