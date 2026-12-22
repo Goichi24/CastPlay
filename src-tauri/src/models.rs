@@ -172,6 +172,33 @@ fn default_stream_volume() -> u8 {
     100
 }
 
+/// Persisted physical window rectangle (position + size) in screen pixels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Connected Windows display monitor descriptor for multi-monitor selection & bounds clamping.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorOption {
+    pub id: String,
+    pub name: String,
+    pub width: i32,
+    pub height: i32,
+    pub x: i32,
+    pub y: i32,
+    pub work_x: i32,
+    pub work_y: i32,
+    pub work_width: i32,
+    pub work_height: i32,
+    pub is_primary: bool,
+}
+
 /// Persistent settings stored at `%LocalAppData%\AirPlayReceiver\settings.json`.
 /// Uses PascalCase keys for 100% backward compatibility with CastPlay v1.4.1.
 /// Unknown legacy fields such as `StreamMode` are intentionally ignored on load.
@@ -226,6 +253,15 @@ pub struct AirPlaySettings {
     /// Persistent CastPlay stream volume (0..=100) applied to uxplay.exe WASAPI session.
     #[serde(default = "default_stream_volume")]
     pub stream_volume: u8,
+    /// Persisted bounds of the main Home window (physical pixels).
+    #[serde(default)]
+    pub main_window_bounds: Option<WindowBounds>,
+    /// Persisted bounds of the Mirror / Display window in Windowed mode (physical pixels).
+    #[serde(default)]
+    pub display_window_bounds: Option<WindowBounds>,
+    /// Empty string "" = Auto (Primary monitor); otherwise Windows display device ID (e.g. `\\.\DISPLAY1`).
+    #[serde(default)]
+    pub target_monitor: String,
 }
 
 impl Default for AirPlaySettings {
@@ -252,6 +288,9 @@ impl Default for AirPlaySettings {
             language: AppLanguage::Auto,
             accent_color: String::new(),
             stream_volume: default_stream_volume(),
+            main_window_bounds: None,
+            display_window_bounds: None,
+            target_monitor: String::new(),
         }
     }
 }
@@ -322,6 +361,7 @@ impl AirPlaySettings {
         self.preferred_network_interface = self.preferred_network_interface.trim().to_string();
         self.accent_color = Self::normalize_hex_color(&self.accent_color).unwrap_or_default();
         self.stream_volume = self.stream_volume.min(100);
+        self.target_monitor = self.target_monitor.trim().to_string();
     }
 }
 
@@ -345,6 +385,8 @@ pub struct SystemDiagnostics {
     pub network_interface_name: String,
     pub physical_mac_address: String,
     pub available_networks: Vec<NetworkAdapterOption>,
+    #[serde(default)]
+    pub available_monitors: Vec<MonitorOption>,
 }
 
 impl Default for SystemDiagnostics {
@@ -358,6 +400,7 @@ impl Default for SystemDiagnostics {
             network_interface_name: "-".to_string(),
             physical_mac_address: String::new(),
             available_networks: Vec::new(),
+            available_monitors: Vec::new(),
         }
     }
 }

@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::models::{
     AirPlaySettings, AppLanguage, AppStateSnapshot, AppThemeMode, DisplayMode, DisplayStatePayload,
-    DownloadProgressEvent, ReceiverState, SystemDiagnostics, ToastEvent,
+    DownloadProgressEvent, ReceiverState, SystemDiagnostics, ToastEvent, WindowBounds,
 };
 use crate::services::{
     audio_branding,
@@ -58,6 +58,7 @@ pub struct AppCoordinator {
     restart_cancel: StdMutex<Option<CancellationToken>>,
     download_cancel: StdMutex<Option<CancellationToken>>,
     watcher_cancel: StdMutex<Option<CancellationToken>>,
+    bounds_save_cancel: StdMutex<Option<CancellationToken>>,
 }
 
 impl AppCoordinator {
@@ -130,6 +131,7 @@ impl AppCoordinator {
                 restart_cancel: StdMutex::new(None),
                 download_cancel: StdMutex::new(None),
                 watcher_cancel: StdMutex::new(None),
+                bounds_save_cancel: StdMutex::new(None),
             }
         });
 
@@ -539,13 +541,14 @@ impl AppCoordinator {
             let vis_changed = old.theme != new_settings.theme
                 || old.glass_opacity != new_settings.glass_opacity;
             let s_changed = old.prevent_screen_sleep != new_settings.prevent_screen_sleep;
+            let mon_changed = old.target_monitor != new_settings.target_monitor;
 
             guard.settings = new_settings.clone();
             let running = guard.receiver_state.is_running();
             (
                 running && engine_args_changed,
                 delay,
-                dm_changed,
+                dm_changed || mon_changed,
                 aot_changed,
                 vis_changed,
                 s_changed,
@@ -964,8 +967,100 @@ impl AppCoordinator {
         }
     }
 
+    /// Restores the main Home window bounds from `settings.json`, verifying it is visible on
+    /// currently connected monitors (auto-centers on primary if the previous monitor was unplugged).
+    pub fn restore_main_window_bounds(&self, main_win: &tauri::WebviewWindow) {
+        let saved = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.main_window_bounds.clone()
+        };
+        let monitors = native_window::enumerate_monitors();
+        if let Some(bounds) =
+            native_window::validate_or_center_bounds(saved.as_ref(), &monitors, "", 440, 540)
+        {
+            if saved.is_some() {
+                let _ = main_win.set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
+            }
+            let _ = main_win.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+        }
+    }
+
+    /// Debounced persistence of the main or display window bounds (500ms) when moved or resized.
+    pub fn schedule_persist_window_bounds(self: &Arc<Self>, win: &tauri::WebviewWindow) {
+        if win.is_minimized().unwrap_or(false)
+            || win.is_maximized().unwrap_or(false)
+            || win.is_fullscreen().unwrap_or(false)
+            || !win.is_visible().unwrap_or(false)
+        {
+            return;
+        }
+        let (in_display, overlay_open) = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            (guard.display_visible, guard.display_overlay_open)
+        };
+        // Skip saving temporary Gear Settings expanded window size
+        if overlay_open {
+            return;
+        }
+
+        let Ok(pos) = win.outer_position() else {
+            return;
+        };
+        let Ok(size) = win.outer_size() else {
+            return;
+        };
+        if size.width < 320 || size.height < 240 {
+            return;
+        }
+
+        let bounds = WindowBounds {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        };
+
+        let token = CancellationToken::new();
+        {
+            let mut guard = self
+                .bounds_save_cancel
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(prev) = guard.replace(token.clone()) {
+                prev.cancel();
+            }
+        }
+
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::select! {
+                _ = token.cancelled() => return,
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+            }
+            if token.is_cancelled() {
+                return;
+            }
+            let settings_to_save = {
+                let mut guard = this.state.lock().unwrap_or_else(|e| e.into_inner());
+                if in_display {
+                    if guard.settings.display_window_bounds.as_ref() == Some(&bounds) {
+                        return;
+                    }
+                    guard.settings.display_window_bounds = Some(bounds);
+                } else {
+                    if guard.settings.main_window_bounds.as_ref() == Some(&bounds) {
+                        return;
+                    }
+                    guard.settings.main_window_bounds = Some(bounds);
+                }
+                guard.settings.clone()
+            };
+            let _ = this.settings_service.save(&settings_to_save);
+        });
+    }
+
     pub fn show_display_window(&self) {
-        let (already_visible, mode, always_on_top) = {
+        let (already_visible, mode, always_on_top, saved_display_bounds, target_monitor) = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let already = guard.display_visible;
             guard.display_visible = true;
@@ -974,6 +1069,8 @@ impl AppCoordinator {
                 already,
                 guard.settings.display_mode,
                 guard.settings.always_on_top,
+                guard.settings.display_window_bounds.clone(),
+                guard.settings.target_monitor.clone(),
             )
         };
 
@@ -990,18 +1087,41 @@ impl AppCoordinator {
 
             let is_dark = self.is_effective_dark_mode();
             let opacity = self.glass_opacity();
+            let monitors = native_window::enumerate_monitors();
             let _ = self.app.run_on_main_thread(move || {
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.set_skip_taskbar(false);
                     let _ = main_win.show();
                     let _ = main_win.unminimize();
                     if mode == DisplayMode::FullScreen {
+                        if let Some(mon) =
+                            native_window::resolve_preferred_monitor(&monitors, &target_monitor)
+                        {
+                            let _ = main_win.set_fullscreen(false);
+                            let _ = main_win
+                                .set_position(tauri::PhysicalPosition::new(mon.work_x + 40, mon.work_y + 40));
+                        }
                         let _ = main_win.set_fullscreen(true);
                     } else {
                         let _ = main_win.set_fullscreen(false);
                         if !main_win.is_maximized().unwrap_or(false) {
-                            let _ = main_win.set_size(tauri::LogicalSize::new(1120.0, 680.0));
-                            let _ = main_win.center();
+                            if let Some(bounds) = native_window::validate_or_center_bounds(
+                                saved_display_bounds.as_ref(),
+                                &monitors,
+                                &target_monitor,
+                                1120,
+                                680,
+                            ) {
+                                let _ = main_win.set_size(tauri::PhysicalSize::new(
+                                    bounds.width,
+                                    bounds.height,
+                                ));
+                                let _ = main_win
+                                    .set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+                            } else {
+                                let _ = main_win.set_size(tauri::LogicalSize::new(1120.0, 680.0));
+                                let _ = main_win.center();
+                            }
                         }
                     }
                     let _ = main_win.set_always_on_top(always_on_top);
@@ -1015,11 +1135,12 @@ impl AppCoordinator {
 
     pub fn hide_display_window(&self) {
         self.video_host.reset_session();
-        let (was_visible, was_hidden_before, overlay_open) = {
+        let (was_visible, was_hidden_before, overlay_open, saved_main_bounds) = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let prev = guard.display_visible;
             let hidden_before = guard.was_hidden_before_stream;
             let ov = guard.display_overlay_open;
+            let main_b = guard.settings.main_window_bounds.clone();
             guard.display_visible = false;
             guard.display_has_video = false;
             guard.display_is_paused = false;
@@ -1027,13 +1148,14 @@ impl AppCoordinator {
             guard.paused_base_frame = None;
             guard.paused_frame_data_url = None;
             guard.recording_started_at_ms = None;
-            (prev, hidden_before, ov)
+            (prev, hidden_before, ov, main_b)
         };
 
         if was_visible {
             let app = self.app.clone();
             let is_dark = self.is_effective_dark_mode();
             let opacity = self.glass_opacity();
+            let monitors = native_window::enumerate_monitors();
             let _ = self.app.run_on_main_thread(move || {
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.set_fullscreen(false);
@@ -1042,13 +1164,24 @@ impl AppCoordinator {
                         let _ = main_win.set_skip_taskbar(true);
                         let _ = main_win.hide();
                     } else if !main_win.is_maximized().unwrap_or(false) {
-                        let (w, h) = if overlay_open {
-                            (780.0, 610.0)
+                        if overlay_open {
+                            let _ = main_win.set_size(tauri::LogicalSize::new(820.0, 620.0));
+                            let _ = main_win.center();
+                        } else if let Some(bounds) = native_window::validate_or_center_bounds(
+                            saved_main_bounds.as_ref(),
+                            &monitors,
+                            "",
+                            440,
+                            540,
+                        ) {
+                            let _ = main_win
+                                .set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
+                            let _ = main_win
+                                .set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
                         } else {
-                            (440.0, 540.0)
-                        };
-                        let _ = main_win.set_size(tauri::LogicalSize::new(w, h));
-                        let _ = main_win.center();
+                            let _ = main_win.set_size(tauri::LogicalSize::new(440.0, 540.0));
+                            let _ = main_win.center();
+                        }
                     }
                     tray::apply_backdrop_to_window(&main_win, is_dark, opacity);
                 }
@@ -1066,9 +1199,13 @@ impl AppCoordinator {
     }
 
     pub fn apply_display_mode_to_window(&self, mode: DisplayMode) {
-        let in_display = {
+        let (in_display, saved_display_bounds, target_monitor) = {
             let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.display_visible
+            (
+                guard.display_visible,
+                guard.settings.display_window_bounds.clone(),
+                guard.settings.target_monitor.clone(),
+            )
         };
         if !in_display {
             return;
@@ -1079,11 +1216,38 @@ impl AppCoordinator {
         let vh = self.video_host.clone();
         let is_dark = self.is_effective_dark_mode();
         let opacity = self.glass_opacity();
+        let monitors = native_window::enumerate_monitors();
         let _ = self.app.run_on_main_thread(move || {
             if let Some(main_win) = app.get_webview_window("main") {
-                let _ = main_win.set_fullscreen(is_fullscreen);
-                if !is_fullscreen && !main_win.is_maximized().unwrap_or(false) {
-                    let _ = main_win.set_size(tauri::LogicalSize::new(1120.0, 680.0));
+                if is_fullscreen {
+                    let _ = main_win.set_fullscreen(false);
+                    if let Some(mon) =
+                        native_window::resolve_preferred_monitor(&monitors, &target_monitor)
+                    {
+                        let _ = main_win.set_position(tauri::PhysicalPosition::new(
+                            mon.work_x + 40,
+                            mon.work_y + 40,
+                        ));
+                    }
+                    let _ = main_win.set_fullscreen(true);
+                } else {
+                    let _ = main_win.set_fullscreen(false);
+                    if !main_win.is_maximized().unwrap_or(false) {
+                        if let Some(bounds) = native_window::validate_or_center_bounds(
+                            saved_display_bounds.as_ref(),
+                            &monitors,
+                            &target_monitor,
+                            1120,
+                            680,
+                        ) {
+                            let _ = main_win
+                                .set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
+                            let _ = main_win
+                                .set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+                        } else {
+                            let _ = main_win.set_size(tauri::LogicalSize::new(1120.0, 680.0));
+                        }
+                    }
                 }
                 tray::apply_backdrop_to_window(&main_win, is_dark, opacity);
                 #[cfg(windows)]

@@ -723,6 +723,7 @@ export function MainApp() {
                 t={t}
                 settings={appState.settings}
                 availableNetworks={appState.diagnostics.availableNetworks}
+                availableMonitors={appState.diagnostics.availableMonitors ?? []}
                 runAtWindowsStartup={appState.runAtWindowsStartup}
                 systemAccentColor={appState.systemAccentColor || DEFAULT_ACCENT_HEX}
                 effectiveAccentColor={liveAccent}

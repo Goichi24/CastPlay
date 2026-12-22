@@ -388,6 +388,7 @@ pub fn run_diagnostics(
     let pref = preferred_network_interface.unwrap_or("");
     let (local_ip, nic_name, mac) = get_primary_network_info(pref);
     let available_networks = list_available_network_adapters();
+    let available_monitors = crate::services::native_window::enumerate_monitors();
 
     SystemDiagnostics {
         engine_found: engine.is_some(),
@@ -400,6 +401,7 @@ pub fn run_diagnostics(
         network_interface_name: nic_name,
         physical_mac_address: mac,
         available_networks,
+        available_monitors,
     }
 }
 

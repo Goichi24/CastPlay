@@ -60,6 +60,10 @@ export interface UIStrings {
   networkAuto: string;
   displayModeTitle: string;
   displayModeDesc: string;
+  targetMonitorTitle: string;
+  targetMonitorDesc: string;
+  targetMonitorAuto: string;
+  targetMonitorPrimaryTag: string;
   resolutionTitle: string;
   resolutionDesc: string;
   fpsTitle: string;
@@ -217,6 +221,10 @@ const TH: UIStrings = {
   networkAuto: "อัตโนมัติ (แนะนำ: LAN / Wi-Fi จริง)",
   displayModeTitle: "รูปแบบหน้าต่างแสดงภาพ (Display Mode)",
   displayModeDesc: "สลับได้ทันทีขณะเชื่อมต่อ หรือกด F11 / Esc",
+  targetMonitorTitle: "หน้าจอมอนิเตอร์แสดงผล (Target Monitor)",
+  targetMonitorDesc: "เลือกจอที่จะเปิดหน้าต่าง Mirror หรือ Fullscreen (ค่าเริ่มต้นใช้จอหลัก)",
+  targetMonitorAuto: "อัตโนมัติ (จอหลัก)",
+  targetMonitorPrimaryTag: "จอหลัก",
   resolutionTitle: "ความละเอียดภาพ (Resolution)",
   resolutionDesc: "ความละเอียดสูงสุดที่แจ้งให้ iPhone / iPad ส่งภาพเข้ามา",
   fpsTitle: "เฟรมเรต (FPS)",
@@ -401,6 +409,10 @@ const EN: UIStrings = {
   networkAuto: "Auto (Recommended: Physical LAN / Wi-Fi)",
   displayModeTitle: "Display Mode",
   displayModeDesc: "Switch anytime during mirroring or press F11 / Esc",
+  targetMonitorTitle: "Target Display Monitor",
+  targetMonitorDesc: "Choose which monitor opens the Mirror / Full Screen window (defaults to Primary)",
+  targetMonitorAuto: "Auto (Primary Display)",
+  targetMonitorPrimaryTag: "Primary",
   resolutionTitle: "Resolution",
   resolutionDesc: "Maximum mirroring resolution advertised to iPhone / iPad",
   fpsTitle: "Frame Rate (FPS)",

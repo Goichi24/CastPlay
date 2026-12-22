@@ -19,6 +19,7 @@ import {
   AppThemeMode,
   DisplayMode,
   isValidPin,
+  MonitorOption,
   NetworkAdapterOption,
   ToastEvent,
 } from "../../types";
@@ -28,6 +29,7 @@ interface SettingsTabProps {
   t: UIStrings;
   settings: AirPlaySettings;
   availableNetworks: NetworkAdapterOption[];
+  availableMonitors: MonitorOption[];
   runAtWindowsStartup: boolean;
   systemAccentColor: string;
   effectiveAccentColor: string;
@@ -44,6 +46,7 @@ export function SettingsTab({
   t,
   settings,
   availableNetworks,
+  availableMonitors,
   runAtWindowsStartup,
   systemAccentColor,
   effectiveAccentColor,
@@ -450,6 +453,25 @@ export function SettingsTab({
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="setting-row">
+          <div className="setting-meta">
+            <span className="setting-title">{t.targetMonitorTitle}</span>
+            <span className="setting-desc">{t.targetMonitorDesc}</span>
+          </div>
+          <GlassSelect
+            width={235}
+            value={settings.TargetMonitor || ""}
+            options={[
+              { value: "", label: t.targetMonitorAuto },
+              ...availableMonitors.map((mon) => ({
+                value: mon.id,
+                label: `${mon.name}${mon.isPrimary ? ` • ${t.targetMonitorPrimaryTag}` : ""}`,
+              })),
+            ]}
+            onChange={(val) => patch({ TargetMonitor: val })}
+          />
         </div>
 
         <div className="setting-row">

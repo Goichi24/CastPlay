@@ -1,5 +1,7 @@
 use std::sync::{Arc, Mutex};
 
+use crate::models::{MonitorOption, WindowBounds};
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WinRect {
     pub left: i32,
@@ -27,8 +29,8 @@ use windows::{
         DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     },
     Win32::Graphics::Gdi::{
-        ClientToScreen, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO,
-        MONITOR_DEFAULTTONEAREST,
+        ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
+        HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
     },
     Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
     Win32::UI::HiDpi::GetDpiForWindow,
@@ -762,4 +764,251 @@ fn compute_canvas_client_rect(
     let width = (rc.right - rc.left).max(1);
     let height = (rc.bottom - rc.top - top_px).max(1);
     (top_px, width, height)
+}
+
+
+/// Enumerates all active Windows display monitors with physical bounds, work area, and primary flag.
+#[cfg(windows)]
+pub fn enumerate_monitors() -> Vec<MonitorOption> {
+    const MONITORINFOF_PRIMARY: u32 = 1;
+
+    unsafe extern "system" fn enum_proc(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let list = &mut *(lparam.0 as *mut Vec<MonitorOption>);
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmon, &mut info.monitorInfo as *mut MONITORINFO).as_bool() {
+            let end = info
+                .szDevice
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(info.szDevice.len());
+            let device_id = String::from_utf16_lossy(&info.szDevice[..end]);
+            let rc = info.monitorInfo.rcMonitor;
+            let work = info.monitorInfo.rcWork;
+            let is_primary = (info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY) != 0;
+            let w = (rc.right - rc.left).max(1);
+            let h = (rc.bottom - rc.top).max(1);
+            let idx = list.len() + 1;
+            list.push(MonitorOption {
+                id: device_id,
+                name: format!("Display {idx} ({w}×{h})"),
+                width: w,
+                height: h,
+                x: rc.left,
+                y: rc.top,
+                work_x: work.left,
+                work_y: work.top,
+                work_width: (work.right - work.left).max(1),
+                work_height: (work.bottom - work.top).max(1),
+                is_primary,
+            });
+        }
+        BOOL(1)
+    }
+
+    let mut monitors: Vec<MonitorOption> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            HDC::default(),
+            None,
+            Some(enum_proc),
+            LPARAM(&mut monitors as *mut _ as isize),
+        );
+    }
+
+    // Sort primary monitor first, then left-to-right
+    monitors.sort_by_key(|m| (!m.is_primary, m.x, m.y));
+    for (idx, m) in monitors.iter_mut().enumerate() {
+        m.name = format!("Display {} ({}×{})", idx + 1, m.width, m.height);
+    }
+    monitors
+}
+
+#[cfg(not(windows))]
+pub fn enumerate_monitors() -> Vec<MonitorOption> {
+    Vec::new()
+}
+
+/// Selects the preferred monitor: exact `target_monitor_id` match if connected,
+/// otherwise the primary monitor, otherwise the first available monitor.
+pub fn resolve_preferred_monitor<'a>(
+    monitors: &'a [MonitorOption],
+    target_monitor_id: &str,
+) -> Option<&'a MonitorOption> {
+    let trimmed = target_monitor_id.trim();
+    if !trimmed.is_empty() {
+        if let Some(m) = monitors.iter().find(|m| m.id.eq_ignore_ascii_case(trimmed)) {
+            return Some(m);
+        }
+    }
+    monitors
+        .iter()
+        .find(|m| m.is_primary)
+        .or_else(|| monitors.first())
+}
+
+fn rect_intersects_monitor_work_area(bounds: &WindowBounds, mon: &MonitorOption) -> bool {
+    let left = bounds.x;
+    let top = bounds.y;
+    let right = bounds.x.saturating_add(bounds.width as i32);
+    let bottom = bounds.y.saturating_add(bounds.height as i32);
+
+    let mon_right = mon.work_x.saturating_add(mon.work_width);
+    let mon_bottom = mon.work_y.saturating_add(mon.work_height);
+
+    let overlap_w = right.min(mon_right) - left.max(mon.work_x);
+    let overlap_h = bottom.min(mon_bottom) - top.max(mon.work_y);
+
+    // Require at least 100×60 px visible inside the monitor's work area so the titlebar is reachable
+    overlap_w >= 100 && overlap_h >= 60
+}
+
+fn center_on_monitor(mon: &MonitorOption, width: u32, height: u32) -> WindowBounds {
+    let clamped_w = (width as i32).min(mon.work_width).max(320) as u32;
+    let clamped_h = (height as i32).min(mon.work_height).max(240) as u32;
+    let x = mon.work_x + ((mon.work_width - clamped_w as i32) / 2).max(0);
+    let y = mon.work_y + ((mon.work_height - clamped_h as i32) / 2).max(0);
+    WindowBounds {
+        x,
+        y,
+        width: clamped_w,
+        height: clamped_h,
+    }
+}
+
+/// Validates saved window bounds against currently connected monitors.
+/// If the saved bounds are missing or would appear off-screen (e.g. a secondary monitor was unplugged),
+/// automatically recovers by centering `(default_w, default_h)` on the target or primary monitor.
+pub fn validate_or_center_bounds(
+    saved: Option<&WindowBounds>,
+    monitors: &[MonitorOption],
+    target_monitor_id: &str,
+    default_w: u32,
+    default_h: u32,
+) -> Option<WindowBounds> {
+    let preferred = resolve_preferred_monitor(monitors, target_monitor_id)?;
+
+    if let Some(b) = saved {
+        if b.width >= 320 && b.height >= 240 {
+            let explicit_target = !target_monitor_id.trim().is_empty();
+            let valid_on_screen = if explicit_target {
+                rect_intersects_monitor_work_area(b, preferred)
+            } else {
+                monitors
+                    .iter()
+                    .any(|m| rect_intersects_monitor_work_area(b, m))
+            };
+
+            if valid_on_screen {
+                // Clamp dimensions if larger than monitor work area
+                let host = monitors
+                    .iter()
+                    .find(|m| rect_intersects_monitor_work_area(b, m))
+                    .unwrap_or(preferred);
+                let w = (b.width as i32).min(host.work_width).max(320) as u32;
+                let h = (b.height as i32).min(host.work_height).max(240) as u32;
+                return Some(WindowBounds {
+                    x: b.x,
+                    y: b.y,
+                    width: w,
+                    height: h,
+                });
+            }
+        }
+    }
+
+    Some(center_on_monitor(preferred, default_w, default_h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_monitors() -> Vec<MonitorOption> {
+        vec![
+            MonitorOption {
+                id: r"\\.\DISPLAY1".to_string(),
+                name: "Display 1 (1920×1080)".to_string(),
+                width: 1920,
+                height: 1080,
+                x: 0,
+                y: 0,
+                work_x: 0,
+                work_y: 0,
+                work_width: 1920,
+                work_height: 1040,
+                is_primary: true,
+            },
+            MonitorOption {
+                id: r"\\.\DISPLAY2".to_string(),
+                name: "Display 2 (2560×1440)".to_string(),
+                width: 2560,
+                height: 1440,
+                x: 1920,
+                y: 0,
+                work_x: 1920,
+                work_y: 0,
+                work_width: 2560,
+                work_height: 1400,
+                is_primary: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn preserves_valid_bounds_on_secondary_monitor() {
+        let monitors = sample_monitors();
+        let saved = WindowBounds {
+            x: 2100,
+            y: 120,
+            width: 1120,
+            height: 680,
+        };
+        let resolved = validate_or_center_bounds(Some(&saved), &monitors, "", 1120, 680).unwrap();
+        assert_eq!(resolved, saved);
+    }
+
+    #[test]
+    fn recovers_offscreen_window_when_monitor_unplugged() {
+        let single_primary = vec![sample_monitors().remove(0)];
+        let unplugged_saved = WindowBounds {
+            x: 2200,
+            y: 120,
+            width: 1120,
+            height: 680,
+        };
+        let resolved =
+            validate_or_center_bounds(Some(&unplugged_saved), &single_primary, "", 1120, 680)
+                .unwrap();
+        assert_eq!(resolved.width, 1120);
+        assert_eq!(resolved.height, 680);
+        assert_eq!(resolved.x, (1920 - 1120) / 2);
+        assert_eq!(resolved.y, (1040 - 680) / 2);
+    }
+
+    #[test]
+    fn moves_to_explicit_target_monitor_when_saved_bounds_are_on_other_screen() {
+        let monitors = sample_monitors();
+        let saved_on_primary = WindowBounds {
+            x: 200,
+            y: 100,
+            width: 1120,
+            height: 680,
+        };
+        let resolved = validate_or_center_bounds(
+            Some(&saved_on_primary),
+            &monitors,
+            r"\\.\DISPLAY2",
+            1120,
+            680,
+        )
+        .unwrap();
+        assert_eq!(resolved.x, 1920 + (2560 - 1120) / 2);
+        assert_eq!(resolved.y, (1400 - 680) / 2);
+    }
 }

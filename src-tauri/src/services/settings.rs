@@ -143,6 +143,9 @@ mod tests {
         assert!(!loaded.remember_trusted_devices);
         assert!(loaded.enable_mp4_recording);
         assert_eq!(loaded.stream_volume, 100);
+        assert_eq!(loaded.main_window_bounds, None);
+        assert_eq!(loaded.display_window_bounds, None);
+        assert_eq!(loaded.target_monitor, "");
     }
 
     #[test]

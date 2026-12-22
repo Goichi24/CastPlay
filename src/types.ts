@@ -9,6 +9,27 @@ export type ReceiverState =
   | "Connected"
   | "Error";
 
+export interface WindowBounds {
+  X: number;
+  Y: number;
+  Width: number;
+  Height: number;
+}
+
+export interface MonitorOption {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  workX: number;
+  workY: number;
+  workWidth: number;
+  workHeight: number;
+  isPrimary: boolean;
+}
+
 export interface AirPlaySettings {
   DeviceName: string;
   DisplayMode: DisplayMode;
@@ -31,6 +52,9 @@ export interface AirPlaySettings {
   Language: AppLanguage;
   AccentColor: string;
   StreamVolume: number;
+  MainWindowBounds?: WindowBounds | null;
+  DisplayWindowBounds?: WindowBounds | null;
+  TargetMonitor: string;
 }
 
 export interface NetworkAdapterOption {
@@ -49,6 +73,7 @@ export interface SystemDiagnostics {
   networkInterfaceName: string;
   physicalMacAddress: string;
   availableNetworks: NetworkAdapterOption[];
+  availableMonitors: MonitorOption[];
 }
 
 export interface AppStateSnapshot {

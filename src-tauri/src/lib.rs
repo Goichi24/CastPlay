@@ -41,6 +41,14 @@ pub fn run() {
                 main_win.on_window_event(move |event| match event {
                     WindowEvent::Resized(_) => {
                         main_coord.sync_display_window_layout();
+                        if let Some(w) = main_app.get_webview_window("main") {
+                            main_coord.schedule_persist_window_bounds(&w);
+                        }
+                    }
+                    WindowEvent::Moved(_) => {
+                        if let Some(w) = main_app.get_webview_window("main") {
+                            main_coord.schedule_persist_window_bounds(&w);
+                        }
                     }
                     WindowEvent::CloseRequested { api, .. } => {
                         // Pressing X hides to System Tray instead of quitting
@@ -81,6 +89,7 @@ pub fn run() {
             // Show main window unless launched with --minimized
             if !start_minimized {
                 if let Some(main_win) = app.get_webview_window("main") {
+                    coordinator.restore_main_window_bounds(&main_win);
                     let _ = main_win.show();
                     let _ = main_win.set_focus();
                 }
