@@ -19,6 +19,10 @@ AirPlay-compatible receiver built with **Rust + Tauri v2 + React** and an extern
 </p>
 
 <p>
+  <b>🇺🇸 English</b> &nbsp;|&nbsp; <a href="README.th.md">🇹🇭 ภาษาไทย</a>
+</p>
+
+<p>
   <a href="#-features">Features</a> •
   <a href="#-download--install">Download</a> •
   <a href="#-how-to-use">How to Use</a> •
@@ -81,19 +85,13 @@ AirPlay-compatible receiver built with **Rust + Tauri v2 + React** and an extern
 
 ## 📖 How to Use
 
-### English
 1. Make sure your **iPhone / iPad / Mac** and **Windows PC** are on the **same Wi-Fi / LAN** network.
 2. Launch **CastPlay** and select your network adapter if needed (`Wi-Fi`, `LAN`, or `VPN`).
 3. Toggle the receiver **ON** (or click **Start AirPlay** from the System Tray flyout).
 4. On your Apple device, open **Control Center → Screen Mirroring** and select your PC's CastPlay name.
 5. *(Optional)* Enter the **4-digit PIN** shown in CastPlay if PIN protection is enabled.
 
-### ภาษาไทย
-1. เชื่อมต่อ **iPhone / iPad / Mac** และ **PC Windows** ให้อยู่ในวง **Wi-Fi / LAN เดียวกัน**
-2. เปิดโปรแกรม **CastPlay** (และเลือกการ์ดเครือข่ายให้ตรงหากใช้ LAN / Radmin VPN)
-3. กดเปิดรับสัญญาณให้สถานะเป็น **ON** (หรือเปิดจากไอคอนมุมขวาล่าง **System Tray**)
-4. บนอุปกรณ์ Apple เปิด **Control Center → Screen Mirroring (การสะท้อนหน้าจอ)** แล้วเลือกชื่อ CastPlay ของเครื่องคุณ
-5. *(ถ้าตั้งค่าไว้)* กรอกรหัส **PIN 4 หลัก** ที่แสดงบนหน้าจอเพื่อเริ่มสะท้อนหน้าจอ
+> For a full Thai guide, see **[README.th.md](README.th.md)**.
 
 ---
 
