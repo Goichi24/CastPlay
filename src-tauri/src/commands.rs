@@ -26,6 +26,11 @@ pub fn get_logs(coord: State<'_, Arc<AppCoordinator>>) -> Vec<String> {
 }
 
 #[tauri::command]
+pub fn get_diagnostic_report(coord: State<'_, Arc<AppCoordinator>>) -> String {
+    coord.build_diagnostic_report()
+}
+
+#[tauri::command]
 pub fn clear_logs(coord: State<'_, Arc<AppCoordinator>>) {
     coord.clear_logs();
 }

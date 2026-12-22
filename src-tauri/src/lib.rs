@@ -105,6 +105,7 @@ pub fn run() {
             commands::get_app_state,
             commands::get_display_state,
             commands::get_logs,
+            commands::get_diagnostic_report,
             commands::clear_logs,
             commands::update_settings,
             commands::set_run_at_startup,

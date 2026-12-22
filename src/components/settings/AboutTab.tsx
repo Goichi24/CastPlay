@@ -1,11 +1,18 @@
+import { useState } from "react";
+import { ChevronDown, ChevronUp, Copy, Terminal, Trash2 } from "lucide-react";
 import castplayLogo from "../../assets/castplay-logo.png";
 import { UIStrings } from "../../i18n";
 
 interface AboutTabProps {
   t: UIStrings;
+  logs: string[];
+  onCopyDiagnosticReport: () => void;
+  onClearLogs: () => void;
 }
 
-export function AboutTab({ t }: AboutTabProps) {
+export function AboutTab({ t, logs, onCopyDiagnosticReport, onClearLogs }: AboutTabProps) {
+  const [showLogs, setShowLogs] = useState(false);
+
   return (
     <>
       <div className="glass-card">
@@ -27,6 +34,59 @@ export function AboutTab({ t }: AboutTabProps) {
             <span className="setting-desc">{t.aboutDesc}</span>
           </div>
         </div>
+      </div>
+
+      {/* Diagnostic Logs Card */}
+      <div className="glass-card">
+        <div className="setting-row">
+          <div className="setting-meta">
+            <span className="setting-title">{t.diagTitle}</span>
+            <span className="setting-desc">{t.diagDesc}</span>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="glass-btn primary"
+              onClick={onCopyDiagnosticReport}
+            >
+              <Copy size={13} />
+              {t.diagCopyBtn}
+            </button>
+            <button
+              type="button"
+              className="glass-btn"
+              onClick={() => setShowLogs((v) => !v)}
+            >
+              <Terminal size={13} />
+              {showLogs ? t.diagHideLogs : t.diagShowLogs}
+              {showLogs ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
+          </div>
+        </div>
+
+        {showLogs && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+            <div className="log-viewer" style={{ maxHeight: 180 }}>
+              {logs.length === 0 ? (
+                <div className="log-line" style={{ opacity: 0.6 }}>
+                  {t.sysLogsEmpty}
+                </div>
+              ) : (
+                logs.map((line, i) => (
+                  <div key={i} className="log-line">
+                    {line}
+                  </div>
+                ))
+              )}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button type="button" className="glass-btn" onClick={onClearLogs}>
+                <Trash2 size={13} />
+                {t.sysClear}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="glass-card">

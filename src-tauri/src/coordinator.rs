@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -14,6 +13,7 @@ use crate::models::{
     DownloadProgressEvent, ReceiverState, SystemDiagnostics, ToastEvent,
 };
 use crate::services::{
+    diag_log::{self, DiagnosticLogBuffer, DEFAULT_DIAG_LOG_CAPACITY},
     engine_installer,
     native_window::{self, VideoLayerMode},
     power_sleep, screenshot,
@@ -21,8 +21,6 @@ use crate::services::{
     startup, system_check, tray,
     uxplay::{UxPlayCallbacks, UxPlayService},
 };
-
-const MAX_LOG_LINES: usize = 400;
 
 struct SharedState {
     settings: AirPlaySettings,
@@ -48,7 +46,7 @@ pub struct AppCoordinator {
     app: AppHandle,
     pub settings_service: SettingsService,
     state: StdMutex<SharedState>,
-    logs: StdMutex<VecDeque<String>>,
+    diag_log: DiagnosticLogBuffer,
     pending_logs: StdMutex<Vec<String>>,
     log_notify: Arc<Notify>,
     video_wake: Arc<Notify>,
@@ -113,7 +111,7 @@ impl AppCoordinator {
                 app,
                 settings_service,
                 state: StdMutex::new(shared),
-                logs: StdMutex::new(VecDeque::with_capacity(MAX_LOG_LINES)),
+                diag_log: DiagnosticLogBuffer::new(DEFAULT_DIAG_LOG_CAPACITY),
                 pending_logs: StdMutex::new(Vec::new()),
                 log_notify: Arc::new(Notify::new()),
                 video_wake: Arc::new(Notify::new()),
@@ -128,6 +126,10 @@ impl AppCoordinator {
 
         // Start throttled log batch flusher (100ms cadence, max 60 lines per emit)
         coord.spawn_log_flusher();
+        coord.log_event(
+            "APP",
+            &format!("CastPlay v{} initialized", env!("CARGO_PKG_VERSION")),
+        );
         coord
     }
 
@@ -152,20 +154,21 @@ impl AppCoordinator {
                         pend.drain(..take_n).collect()
                     };
 
-                    {
-                        let mut ring = coord.logs.lock().unwrap_or_else(|e| e.into_inner());
-                        for line in &batch {
-                            ring.push_back(line.clone());
-                            while ring.len() > MAX_LOG_LINES {
-                                ring.pop_front();
-                            }
-                        }
+                    let mut sanitized_batch = Vec::with_capacity(batch.len());
+                    for line in batch {
+                        let clean = coord.diag_log.push_raw(&line);
+                        sanitized_batch.push(clean);
                     }
 
-                    let _ = coord.app.emit("engine-logs-batch", &batch);
+                    let _ = coord.app.emit("engine-logs-batch", &sanitized_batch);
                 }
             }
         });
+    }
+
+    pub fn log_event(&self, category: &str, message: &str) {
+        let ts = chrono::Local::now().format("%H:%M:%S");
+        self.enqueue_log(format!("[{ts}] [{category}] {message}"));
     }
 
     pub fn enqueue_log(&self, line: String) {
@@ -179,8 +182,26 @@ impl AppCoordinator {
     }
 
     pub fn get_logs(&self) -> Vec<String> {
-        let ring = self.logs.lock().unwrap_or_else(|e| e.into_inner());
-        ring.iter().cloned().collect()
+        self.diag_log.snapshot()
+    }
+
+    pub fn build_diagnostic_report(&self) -> String {
+        let (receiver_state, settings, diagnostics) = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            (
+                guard.receiver_state,
+                guard.settings.clone(),
+                guard.diagnostics.clone(),
+            )
+        };
+        let mut lines = self.diag_log.snapshot();
+        {
+            let pend = self.pending_logs.lock().unwrap_or_else(|e| e.into_inner());
+            for line in pend.iter() {
+                lines.push(diag_log::sanitize_log_line(line));
+            }
+        }
+        diag_log::build_diagnostic_report(receiver_state, &settings, &diagnostics, &lines)
     }
 
     pub fn clear_logs(&self) {
@@ -188,10 +209,7 @@ impl AppCoordinator {
             let mut pend = self.pending_logs.lock().unwrap_or_else(|e| e.into_inner());
             pend.clear();
         }
-        {
-            let mut ring = self.logs.lock().unwrap_or_else(|e| e.into_inner());
-            ring.clear();
-        }
+        self.diag_log.clear();
         let _ = self.app.emit("engine-logs-cleared", ());
     }
 
@@ -382,6 +400,13 @@ impl AppCoordinator {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             guard.diagnostics = diag.clone();
         }
+        self.log_event(
+            "NET",
+            &format!(
+                "Diagnostics refreshed: engine={}, adapter={}, bonjour_running={}",
+                diag.engine_found, diag.network_interface_name, diag.bonjour_running
+            ),
+        );
         self.emit_state();
         diag
     }
@@ -667,6 +692,7 @@ impl AppCoordinator {
             )
         };
 
+        self.log_event("APP", &format!("Receiver state -> {new_state:?}"));
         self.update_screen_sleep_prevention();
 
         if should_open_display {
@@ -699,11 +725,24 @@ impl AppCoordinator {
     }
 
     fn update_screen_sleep_prevention(&self) {
-        let should_prevent = {
+        let (state, setting_enabled) = {
             let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.receiver_state == ReceiverState::Connected && guard.settings.prevent_screen_sleep
+            (guard.receiver_state, guard.settings.prevent_screen_sleep)
         };
-        power_sleep::set_prevent_sleep(should_prevent);
+        let should_prevent = power_sleep::should_prevent_sleep(state, setting_enabled);
+        if power_sleep::set_prevent_sleep(should_prevent) {
+            if should_prevent {
+                self.log_event(
+                    "POWER",
+                    "Prevent screen sleep ENABLED (active AirPlay mirroring)",
+                );
+            } else {
+                self.log_event(
+                    "POWER",
+                    &format!("Prevent screen sleep DISABLED (state={state:?}, setting={setting_enabled})"),
+                );
+            }
+        }
     }
 
     // ==================== UNIFIED DISPLAY MODE (EMBEDDED IN MAIN WINDOW) ====================

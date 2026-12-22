@@ -437,6 +437,16 @@ export function MainApp() {
     }
   };
 
+  const handleCopyDiagnosticReport = async () => {
+    try {
+      const report = await invoke<string>("get_diagnostic_report");
+      await navigator.clipboard.writeText(report);
+      showToast({ message: t.copiedDiagReportToast, kind: "success", actionTab: null });
+    } catch {
+      showToast({ message: t.copyLogsFailedToast, kind: "error", actionTab: null });
+    }
+  };
+
   const receiverState = appState?.receiverState ?? "Stopped";
   const isReceiverOn = appState?.isRunning ?? false;
   const engineMissing = appState ? !appState.diagnostics.engineFound : false;
@@ -676,7 +686,14 @@ export function MainApp() {
                 onClearLogs={() => void invoke("clear_logs")}
               />
             )}
-            {activeTab === "about" && <AboutTab t={t} />}
+            {activeTab === "about" && (
+              <AboutTab
+                t={t}
+                logs={logs}
+                onCopyDiagnosticReport={() => void handleCopyDiagnosticReport()}
+                onClearLogs={() => void invoke("clear_logs")}
+              />
+            )}
             {activeTab === "licenses" && <LicensesTab t={t} />}
           </div>
         </section>

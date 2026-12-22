@@ -37,6 +37,7 @@ export interface UIStrings {
   pinnedToast: string;
   unpinnedToast: string;
   copiedLogsToast: string;
+  copiedDiagReportToast: string;
   copyLogsFailedToast: string;
   saveSettingsError: (err: string) => string;
   saveScreenshotDialogTitle: string;
@@ -143,6 +144,11 @@ export interface UIStrings {
   aboutTechTitle: string;
   aboutReleaseTitle: string;
   aboutReleaseNotes: string[];
+  diagTitle: string;
+  diagDesc: string;
+  diagCopyBtn: string;
+  diagShowLogs: string;
+  diagHideLogs: string;
   licensesTitle: string;
   licensesSubtitle: string;
 
@@ -187,6 +193,7 @@ const TH: UIStrings = {
   pinnedToast: "ปักหมุดหน้าต่างด้านบนแล้ว",
   unpinnedToast: "ยกเลิกปักหมุดด้านบนแล้ว",
   copiedLogsToast: "คัดลอก Log ไปยังคลิปบอร์ดแล้ว",
+  copiedDiagReportToast: "คัดลอก Diagnostic Log ไปยังคลิปบอร์ดแล้ว",
   copyLogsFailedToast: "ไม่สามารถคัดลอก Log ได้",
   saveSettingsError: (err) => `บันทึกการตั้งค่าไม่สำเร็จ: ${err}`,
   saveScreenshotDialogTitle: "บันทึกภาพแคปหน้าจอ CastPlay",
@@ -212,8 +219,8 @@ const TH: UIStrings = {
   smoothDesc: "เปิด = เสียงและวิดีโอลื่นนิ่งไม่กระตุก | ปิด = ตอบสนองไวแบบ Realtime",
   hevcTitle: "รองรับวิดีโอ H.265 / HEVC",
   hevcDesc: "ภาพคมชัดระดับ 4K และใช้แบนด์วิดท์ Wi-Fi น้อยลง",
-  sleepTitle: "ป้องกันหน้าจอคอมดับอัตโนมัติ (Prevent Screen Sleep)",
-  sleepDesc: "ป้องกันจอสลีปขณะกำลังสตรีม และคืนค่าอัตโนมัติทันทีเมื่อหยุดเชื่อมต่อ",
+  sleepTitle: "ป้องกันหน้าจอคอมดับเฉพาะตอน Mirror (Smart Screen Sleep)",
+  sleepDesc: "กันจอดับ/เครื่องหลับเฉพาะเมื่อมีอุปกรณ์ Apple เชื่อมต่ออยู่จริง (ตอนเปิดรอสแตนด์บายปล่อย Windows หลับตามปกติ)",
   pinTitle: "รหัส PIN 4 หลัก (Access PIN)",
   pinDesc: "ต้องกรอกรหัส 4 หลักบน iPhone / iPad ก่อนเชื่อมต่อเข้าคอมพิวเตอร์เครื่องนี้",
   pinInputTitle: "ตั้งรหัส PIN (0001–9999)",
@@ -319,6 +326,11 @@ const TH: UIStrings = {
     "รองรับ 2 ภาษา (ไทย / English) ตั้งค่าอัตโนมัติตามภูมิภาค Windows พร้อมหน้าวิธีใช้งานในตัว",
     "รองรับการย้ายไฟล์ settings.json จาก v1.4.1 อัตโนมัติ ครบทั้ง PIN 4 หลัก, Zero-CPU MP4 Recording และ Auto-Crop Screenshot",
   ],
+  diagTitle: "Log วินิจฉัยปัญหา (Diagnostic Logs)",
+  diagDesc: "รวมข้อมูลเวอร์ชัน สถานะเครือข่าย และเหตุการณ์ล่าสุด (ซ่อนข้อมูลส่วนตัวและรหัส PIN อัตโนมัติ) สำหรับตรวจสอบปัญหา",
+  diagCopyBtn: "คัดลอก Diagnostic Log",
+  diagShowLogs: "ดู Log วินิจฉัย",
+  diagHideLogs: "ซ่อน Log",
   licensesTitle: "เครดิตโอเพนซอร์สและสัญญาอนุญาต (Open Source Licenses)",
   licensesSubtitle: "CastPlay v1.5.0 พัฒนาขึ้นโดยอาศัยซอฟต์แวร์และไลบรารีโอเพนซอร์สคุณภาพสูงดังต่อไปนี้:",
 
@@ -362,6 +374,7 @@ const EN: UIStrings = {
   pinnedToast: "Window pinned on top",
   unpinnedToast: "Window unpinned",
   copiedLogsToast: "Logs copied to clipboard",
+  copiedDiagReportToast: "Diagnostic log copied to clipboard",
   copyLogsFailedToast: "Could not copy logs",
   saveSettingsError: (err) => `Failed to save settings: ${err}`,
   saveScreenshotDialogTitle: "Save CastPlay Screenshot",
@@ -387,8 +400,8 @@ const EN: UIStrings = {
   smoothDesc: "On = jitter-free smooth A/V playback | Off = ultra-low-latency Realtime",
   hevcTitle: "H.265 / HEVC Video",
   hevcDesc: "Sharper 4K clarity with lower Wi-Fi bandwidth usage",
-  sleepTitle: "Prevent Screen Sleep",
-  sleepDesc: "Keeps monitor awake while mirroring and restores sleep on disconnect",
+  sleepTitle: "Prevent Screen Sleep (Only While Mirroring)",
+  sleepDesc: "Keeps your PC awake only while an Apple device is actively mirroring (idle standby lets Windows sleep normally)",
   pinTitle: "4-Digit Access PIN",
   pinDesc: "Require a 4-digit PIN on iPhone / iPad before mirroring",
   pinInputTitle: "Access PIN (0001–9999)",
@@ -494,6 +507,11 @@ const EN: UIStrings = {
     "Bilingual Thai & English UI with automatic Windows locale/region detection and built-in How-to-Use guide.",
     "Seamless v1.4.1 settings.json migration with 4-digit Access PIN, Zero-CPU MP4 Recording, and Auto-Crop Screenshot.",
   ],
+  diagTitle: "Diagnostic Logs",
+  diagDesc: "Includes app version, network status, and recent events (sensitive paths and PIN codes are automatically redacted).",
+  diagCopyBtn: "Copy Diagnostic Log",
+  diagShowLogs: "View Logs",
+  diagHideLogs: "Hide Logs",
   licensesTitle: "Open Source Credits & Licenses",
   licensesSubtitle: "CastPlay v1.5.0 is made possible by these open-source projects:",
 
