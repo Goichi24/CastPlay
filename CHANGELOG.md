@@ -4,6 +4,22 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.0] — 2026-12-23
+### Quality-of-Life, Multi-Monitor, Audio Controls & Discord-Style Auto-Updater
+- **Diagnostic Logs:** Added a bounded Rust ring buffer capturing app lifecycle, network/mDNS, power, audio, updater, and `uxplay.exe` events with automatic PIN & user-path redaction, plus a one-click **Copy Diagnostic Log** button and collapsible viewer in **About**.
+- **Mirroring-Only Smart Screen Sleep:** Refactored `power_sleep.rs` onto a dedicated Win32 OS thread so `SetThreadExecutionState` prevents display/system sleep **only while an Apple device is actively mirroring** (idle standby lets Windows sleep normally).
+- **Stream Mute & Synced Volume Slider:** Extended Windows WASAPI2 (`ISimpleAudioVolume`) to provide instant **Mute** (shortcut `M`) and a persistent **Volume Slider** synced in real time between the Stream Toolbar and System Tray Flyout.
+- **Window Bounds Persistence:** Saves last Home and Mirror window size/position to `settings.json` (500ms debounced) with off-screen monitor recovery so unplugging a monitor never leaves a hidden window.
+- **Multi-Monitor Target Selector:** Enumerates all connected Windows displays and lets you pick which monitor opens Mirror / Full Screen sessions.
+- **Live Status (`REC mm:ss` & Session Duration):** Displays real-time connection duration and recording timer badges in both the Main Window and Tray Flyout.
+- **Connection Notifications & Sound:** Optional Windows Toast notifications (works even when minimized to System Tray) and subtle system sound alerts on device connect/disconnect.
+- **Recent Devices History:** Persists up to 10 recently connected Apple devices with connection counts, timestamps, and a one-click Clear History action.
+- **Discord-Style Auto-Updater & `%LocalAppData%` Migration:**
+  - Migrated Inno Setup install path to `%LocalAppData%\Programs\CastPlay` (cleaning up legacy `Program Files\CastPlay` while keeping Windows Firewall rules and `settings.json`) so future in-app updates require **zero UAC**.
+  - Non-blocking startup update check (3.5s max timeout) against GitHub Releases with **mandatory SHA-256 checksum verification**, fast binary swap (`CastPlay.exe` -> `CastPlay.exe.old`) + automatic relaunch, silent installer fallback, and a manual **Check for Updates** button in **About**.
+
+---
+
 ## [v1.5.0] — 2026-12-22
 ### Major Rewrite: Rust + Tauri v2 + React
 - Rewrote the entire backend from **.NET 9 / WPF** to **Rust + Tauri v2 + Tokio Async**.

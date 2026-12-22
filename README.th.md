@@ -8,7 +8,7 @@
 
 <br/>
 
-<a href="https://github.com/Goichi24/CastPlay/releases/latest"><b>ดาวน์โหลด v1.5.0</b></a> &nbsp;•&nbsp;
+<a href="https://github.com/Goichi24/CastPlay/releases/latest"><b>ดาวน์โหลด v1.6.0</b></a> &nbsp;•&nbsp;
 <a href="#หน้าตาโปรแกรม">หน้าตาโปรแกรม</a> &nbsp;•&nbsp;
 <a href="#วิธีใช้งาน">วิธีใช้งาน</a> &nbsp;•&nbsp;
 <a href="#โครงสร้างระบบ">โครงสร้างระบบ</a> &nbsp;•&nbsp;
@@ -65,13 +65,16 @@
 | **Rust Core** | หลังบ้าน **Tokio Async** พร้อม `CancellationToken`, debounce และ **Windows Job Objects** ไม่เหลือโปรเซส `uxplay.exe` ค้าง |
 | **mDNS เลือกการ์ดได้** | ผูกการกระจายสัญญาณตรงกับ `Wi-Fi`, `LAN` หรือ `VPN` (เช่น Radmin VPN) |
 | **เอนจินภาพ GPU** | **UxPlay + GStreamer D3D11** รองรับ H.264/H.265, **อัดวิดีโอ MP4 แบบ Zero-CPU** และ **แคปหน้าจอ Auto-Crop** |
+| **เสียง & หลายหน้าจอ** | ปุ่ม **Mute & Volume Slider (WASAPI2)** ซิงก์ระหว่างหน้าหลักกับ Tray Flyout, **เลือกจอมอนิเตอร์แสดงผล**, และ **จำตำแหน่งหน้าต่างล่าสุด** (กันหน้าต่างหลุดจอ) |
+| **สถานะสด & แจ้งเตือน** | ตัวนับเวลาเชื่อมต่อ + ป้าย **`REC mm:ss`**, **แจ้งเตือน/เสียงตอนเชื่อมต่อ-หลุด**, **ประวัติอุปกรณ์ล่าสุด 10 เครื่อง**, และ **คัดลอก Diagnostic Log** ในคลิกเดียว |
+| **Auto-Updater (ไม่ติด UAC)** | เช็กอัปเดตสไตล์ Discord ตรวจ **SHA-256** ทุกครั้ง อัปเดตตัวเองใน `%LocalAppData%\Programs\CastPlay` พร้อมโหมด **กันคอม Sleep เฉพาะตอน Mirror จริง** |
 | **ความปลอดภัย & ภาษา** | ตั้ง **PIN 4 หลัก** ได้ + รองรับ **ไทย / อังกฤษ** ตรวจจับภาษา Windows อัตโนมัติ |
 
 <br/>
 
 ## ดาวน์โหลด & SmartScreen
 
-1. ดาวน์โหลด **`CastPlay-Setup-v1.5.0.exe`** (~55 MB) จากหน้า **[Releases](https://github.com/Goichi24/CastPlay/releases/latest)**
+1. ดาวน์โหลด **`CastPlay-Setup-v1.6.0.exe`** (~55 MB) จากหน้า **[Releases](https://github.com/Goichi24/CastPlay/releases/latest)**
 2. เปิดติดตั้งตามปกติ — ตัวติดตั้งตั้งค่ากฎ Windows Firewall ให้อัตโนมัติ
 
 > **หมายเหตุ SmartScreen:** โปรเจกต์นี้เป็นผลงาน Portfolio นักศึกษาที่ยังไม่มี Code Signing Certificate หากขึ้นหน้าสีฟ้า *"Windows protected your PC"* ให้กด **More info (ข้อมูลเพิ่มเติม) → Run anyway (เรียกใช้ต่อไป)** เพื่อติดตั้งได้ทันที *(ส่งไฟล์ให้ Microsoft Security Intelligence ตรวจสอบความปลอดภัยแล้ว)*

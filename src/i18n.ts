@@ -166,6 +166,16 @@ export interface UIStrings {
   diagCopyBtn: string;
   diagShowLogs: string;
   diagHideLogs: string;
+  updaterTitle: string;
+  updaterDesc: string;
+  updaterCheckBtn: string;
+  updaterChecking: string;
+  updaterUpToDate: (v: string) => string;
+  updaterAvailable: (v: string) => string;
+  updaterInstallNow: string;
+  updaterLater: string;
+  updaterOffline: string;
+  updaterAutoCheckTitle: string;
   licensesTitle: string;
   licensesSubtitle: string;
 
@@ -295,7 +305,7 @@ const TH: UIStrings = {
   languageTh: "ไทย",
   languageEn: "English",
 
-  guideTitle: "วิธีใช้งาน CastPlay v1.5.0",
+  guideTitle: "วิธีใช้งาน CastPlay v1.6.0",
   guideSubtitle: "สะท้อนหน้าจอ iPhone / iPad ขึ้นคอมพิวเตอร์ Windows แบบไร้สายได้ในไม่กี่วินาที",
   guideStepsTitle: "ขั้นตอนการเชื่อมต่อ (4 ขั้นตอน)",
   guideSteps: [
@@ -351,22 +361,32 @@ const TH: UIStrings = {
   aboutSubtitle: "Wireless Screen Mirroring for Windows 11",
   aboutDesc: "แอปพลิเคชันรับสัญญาณ Apple AirPlay Screen Mirroring (ภาพและเสียง) สำหรับ Windows ด้วยสถาปัตยกรรม Rust Backend ความเร็วสูงและหน้าตา Liquid Glass ปรับระดับความใสได้อิสระ",
   aboutAuthorLabel: "ผู้จัดทำ:",
-  aboutTechTitle: "เทคโนโลยีที่ใช้ (Technology Stack v1.5.0)",
-  aboutReleaseTitle: "อัปเดตใหม่ในเวอร์ชัน v1.5.0",
+  aboutTechTitle: "เทคโนโลยีที่ใช้ (Technology Stack v1.6.0)",
+  aboutReleaseTitle: "อัปเดตใหม่ในเวอร์ชัน v1.6.0",
   aboutReleaseNotes: [
-    "ยกเครื่องหลังบ้านทั้งหมดเป็น Rust + Tauri v2 + Tokio Async พร้อม Windows Job Object ไม่เหลือโปรเซส uxplay.exe ค้าง",
-    "หน้าต่างเดียวแปลงร่าง (Unified Liquid Glass Window) ปรับระดับความใสอิสระ 4 ระดับ พร้อมป้ายสถานะ ON/OFF ชัดเจน",
-    "รองรับเลือกการ์ดเครือข่ายเองได้ (LAN / Wi-Fi / Radmin VPN) พร้อมระบบ Rust mDNS ผูกตรงการ์ดเครือข่าย",
-    "รองรับ 2 ภาษา (ไทย / English) ตั้งค่าอัตโนมัติตามภูมิภาค Windows พร้อมหน้าวิธีใช้งานในตัว",
-    "รองรับการย้ายไฟล์ settings.json จาก v1.4.1 อัตโนมัติ ครบทั้ง PIN 4 หลัก, Zero-CPU MP4 Recording และ Auto-Crop Screenshot",
+    "ระบบ Auto-Updater สไตล์ Discord: เช็กอัปเดตอัตโนมัติตอนเปิดแอป โหลดไว ตรวจ SHA-256 และรีสตาร์ทเองโดยไม่ติด UAC",
+    "ควบคุมเสียงสตรีมในแอปและ Tray Flyout: ปุ่ม Mute (คีย์ลัด M) และ Volume Slider ซิงก์ตรงกับ Windows WASAPI2",
+    "จำขนาดและตำแหน่งหน้าต่างล่าสุดอัตโนมัติ (กันหน้าต่างล่องหนเมื่อถอดจอ) พร้อมเลือกจอมอนิเตอร์แสดงผล (Multi-Monitor)",
+    "สถานะสดแบบเรียลไทม์: ตัวนับเวลาเชื่อมต่อ, ป้าย REC mm:ss, แจ้งเตือนพร้อมเสียงเมื่อเชื่อมต่อ/หลุด และประวัติอุปกรณ์ล่าสุด 10 เครื่อง",
+    "ระบบ Diagnostic Logs พร้อมปุ่มคัดลอกในคลิกเดียว และโหมดกันคอม Sleep อัจฉริยะเฉพาะตอนกำลัง Mirror จริง",
   ],
   diagTitle: "Log วินิจฉัยปัญหา (Diagnostic Logs)",
   diagDesc: "รวมข้อมูลเวอร์ชัน สถานะเครือข่าย และเหตุการณ์ล่าสุด (ซ่อนข้อมูลส่วนตัวและรหัส PIN อัตโนมัติ) สำหรับตรวจสอบปัญหา",
   diagCopyBtn: "คัดลอก Diagnostic Log",
   diagShowLogs: "ดู Log วินิจฉัย",
   diagHideLogs: "ซ่อน Log",
+  updaterTitle: "อัปเดตอัตโนมัติ (Auto-Updater)",
+  updaterDesc: "ตรวจสอบเวอร์ชันล่าสุดจาก GitHub Releases พร้อมยืนยันไฟล์ด้วย SHA-256 ทุกครั้ง",
+  updaterCheckBtn: "เช็กอัปเดต",
+  updaterChecking: "กำลังเช็กอัปเดต...",
+  updaterUpToDate: (v) => `คุณใช้เวอร์ชันล่าสุดแล้ว (v${v})`,
+  updaterAvailable: (v) => `พบเวอร์ชันใหม่ v${v} พร้อมอัปเดต!`,
+  updaterInstallNow: "อัปเดตเลย",
+  updaterLater: "ไว้ทีหลัง",
+  updaterOffline: "ไม่สามารถเชื่อมต่อ GitHub ได้ (เข้าใช้งานตามปกติ)",
+  updaterAutoCheckTitle: "เช็กอัปเดตอัตโนมัติเมื่อเปิดแอป",
   licensesTitle: "เครดิตโอเพนซอร์สและสัญญาอนุญาต (Open Source Licenses)",
-  licensesSubtitle: "CastPlay v1.5.0 พัฒนาขึ้นโดยอาศัยซอฟต์แวร์และไลบรารีโอเพนซอร์สคุณภาพสูงดังต่อไปนี้:",
+  licensesSubtitle: "CastPlay v1.6.0 พัฒนาขึ้นโดยอาศัยซอฟต์แวร์และไลบรารีโอเพนซอร์สคุณภาพสูงดังต่อไปนี้:",
 
   trayStart: "เปิดรับสัญญาณ AirPlay",
   trayStop: "ปิดรับสัญญาณ AirPlay",
@@ -493,7 +513,7 @@ const EN: UIStrings = {
   languageTh: "ไทย",
   languageEn: "English",
 
-  guideTitle: "How to Use CastPlay v1.5.0",
+  guideTitle: "How to Use CastPlay v1.6.0",
   guideSubtitle: "Wirelessly mirror your iPhone or iPad to Windows in seconds",
   guideStepsTitle: "Quick Connection Steps",
   guideSteps: [
@@ -549,22 +569,32 @@ const EN: UIStrings = {
   aboutSubtitle: "Wireless Screen Mirroring for Windows 11",
   aboutDesc: "Apple AirPlay Screen Mirroring (Video + Audio) receiver for Windows built with a high-speed Rust backend and customizable Liquid Glass UI.",
   aboutAuthorLabel: "Author:",
-  aboutTechTitle: "Technology Stack (v1.5.0)",
-  aboutReleaseTitle: "What's New in v1.5.0",
+  aboutTechTitle: "Technology Stack (v1.6.0)",
+  aboutReleaseTitle: "What's New in v1.6.0",
   aboutReleaseNotes: [
-    "Rewritten backend in Rust + Tauri v2 + Tokio Async with Windows Job Object cleanup (zero lingering uxplay.exe processes).",
-    "Unified Morphing Liquid Glass Window with continuous 4-level transparency slider and ON/OFF status badge.",
-    "Explicit Network Interface selector (LAN / Wi-Fi / Radmin VPN) with adapter-bound Rust mDNS.",
-    "Bilingual Thai & English UI with automatic Windows locale/region detection and built-in How-to-Use guide.",
-    "Seamless v1.4.1 settings.json migration with 4-digit Access PIN, Zero-CPU MP4 Recording, and Auto-Crop Screenshot.",
+    "Discord-style Auto-Updater: fast non-blocking startup check, SHA-256 verified binary swap & automatic relaunch without UAC.",
+    "Synced Stream Audio Controls: instant Mute (shortcut M) & Volume Slider in both Stream Toolbar and Tray Flyout via Windows WASAPI2.",
+    "Window Bounds Persistence (with off-screen recovery) and Multi-Monitor Target Display Selector for Windowed & Full Screen mirroring.",
+    "Live Session Duration & REC mm:ss timers, Connection/Disconnection notifications + sound alerts, and Recent Devices history (last 10).",
+    "One-click Diagnostic Logs with automatic sensitive-data redaction and Mirroring-Only Smart Screen Sleep prevention.",
   ],
   diagTitle: "Diagnostic Logs",
   diagDesc: "Includes app version, network status, and recent events (sensitive paths and PIN codes are automatically redacted).",
   diagCopyBtn: "Copy Diagnostic Log",
   diagShowLogs: "View Logs",
   diagHideLogs: "Hide Logs",
+  updaterTitle: "Auto-Updater",
+  updaterDesc: "Checks GitHub Releases for updates with mandatory SHA-256 verification.",
+  updaterCheckBtn: "Check for Updates",
+  updaterChecking: "Checking for updates...",
+  updaterUpToDate: (v) => `You're up to date (v${v})`,
+  updaterAvailable: (v) => `CastPlay v${v} is available!`,
+  updaterInstallNow: "Update Now",
+  updaterLater: "Later",
+  updaterOffline: "Could not reach GitHub (continuing offline)",
+  updaterAutoCheckTitle: "Check for updates automatically on startup",
   licensesTitle: "Open Source Credits & Licenses",
-  licensesSubtitle: "CastPlay v1.5.0 is made possible by these open-source projects:",
+  licensesSubtitle: "CastPlay v1.6.0 is made possible by these open-source projects:",
 
   trayStart: "Start AirPlay",
   trayStop: "Stop AirPlay",

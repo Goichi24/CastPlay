@@ -8,7 +8,11 @@ use crate::coordinator::AppCoordinator;
 use crate::models::{
     AirPlaySettings, AppStateSnapshot, DisplayMode, DisplayStatePayload, SystemDiagnostics,
 };
-use crate::services::{screenshot, tray, uxplay};
+use crate::services::{
+    screenshot, tray,
+    updater::{self, UpdateCheckResult},
+    uxplay,
+};
 
 #[tauri::command]
 pub fn get_app_state(coord: State<'_, Arc<AppCoordinator>>) -> AppStateSnapshot {
@@ -224,4 +228,50 @@ pub fn clear_recent_devices(
     coord: State<'_, Arc<AppCoordinator>>,
 ) -> Result<AppStateSnapshot, String> {
     coord.clear_recent_devices()
+}
+
+#[tauri::command]
+pub async fn check_for_updates(
+    coord: State<'_, Arc<AppCoordinator>>,
+    startup: bool,
+) -> Result<UpdateCheckResult, String> {
+    let timeout_ms = if startup { 3500 } else { 8000 };
+    let res = updater::check_for_updates(timeout_ms).await;
+    match &res {
+        Ok(info) => {
+            coord.log_event(
+                "UPDATER",
+                &format!(
+                    "Checked updates: current=v{}, latest=v{}, available={}, mode={}",
+                    info.current_version, info.latest_version, info.update_available, info.update_mode
+                ),
+            );
+        }
+        Err(e) => {
+            coord.log_event("UPDATER", &format!("Update check skipped/failed: {e}"));
+        }
+    }
+    res
+}
+
+#[tauri::command]
+pub async fn install_available_update(
+    app: AppHandle,
+    coord: State<'_, Arc<AppCoordinator>>,
+    info: UpdateCheckResult,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    coord.log_event(
+        "UPDATER",
+        &format!("Applying update v{} (mode={})", info.latest_version, info.update_mode),
+    );
+    let app_clone = app.clone();
+    updater::download_and_apply_update(&info, move |ev| {
+        let _ = app_clone.emit("updater-progress", &ev);
+    })
+    .await?;
+
+    // Cleanly stop receiver & exit so the newly spawned process / silent installer takes over
+    coord.shutdown_and_exit();
+    Ok(())
 }

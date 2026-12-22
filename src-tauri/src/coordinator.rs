@@ -410,6 +410,7 @@ impl AppCoordinator {
             connected_started_at_ms: guard.connected_started_at_ms,
             is_recording: guard.settings.enable_mp4_recording && guard.receiver_state.is_running(),
             recording_started_at_ms: guard.recording_started_at_ms,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
         }
     }
 

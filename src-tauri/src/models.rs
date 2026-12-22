@@ -324,6 +324,9 @@ pub struct AirPlaySettings {
     /// Persisted list of recently connected Apple devices (max 10, newest first).
     #[serde(default)]
     pub recent_devices: Vec<RecentDeviceEntry>,
+    /// Automatically check GitHub Releases for updates on startup (max 3.5s non-blocking timeout).
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
 }
 
 impl Default for AirPlaySettings {
@@ -356,6 +359,7 @@ impl Default for AirPlaySettings {
             enable_connection_notifications: true,
             enable_connection_sound: true,
             recent_devices: Vec::new(),
+            auto_check_updates: true,
         }
     }
 }
@@ -496,6 +500,7 @@ pub struct AppStateSnapshot {
     pub connected_started_at_ms: Option<i64>,
     pub is_recording: bool,
     pub recording_started_at_ms: Option<i64>,
+    pub app_version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

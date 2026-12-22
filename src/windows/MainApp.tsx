@@ -40,6 +40,8 @@ import {
   DownloadProgressEvent,
   GearTabId,
   ToastEvent,
+  UpdateCheckResult,
+  UpdaterProgressEvent,
 } from "../types";
 import { applyAccentCssVariables, DEFAULT_ACCENT_HEX } from "../utils/accent";
 
@@ -69,6 +71,12 @@ export function MainApp() {
   const [recText, setRecText] = useState("● REC 00:00");
   const [sessionText, setSessionText] = useState("00:00");
   const [showFsHint, setShowFsHint] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdaterProgressEvent | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusText, setUpdateStatusText] = useState("");
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const startupUpdateCheckedRef = useRef(false);
   const canvasRef = useRef<HTMLElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const hintTimerRef = useRef<number | null>(null);
@@ -153,6 +161,11 @@ export function MainApp() {
                 }
               : prev
           );
+        }
+      }),
+      listen<UpdaterProgressEvent>("updater-progress", (e) => {
+        if (!disposed) {
+          setUpdateProgress(e.payload);
         }
       }),
     ];
@@ -491,6 +504,52 @@ export function MainApp() {
     }
   };
 
+  const handleCheckForUpdates = useCallback(
+    async (isStartup: boolean) => {
+      if (checkingUpdate) return;
+      setCheckingUpdate(true);
+      if (!isStartup) {
+        setUpdateStatusText(t.updaterChecking);
+      }
+      try {
+        const res = await invoke<UpdateCheckResult>("check_for_updates", { startup: isStartup });
+        setUpdateInfo(res);
+        if (res.updateAvailable) {
+          setUpdateBannerDismissed(false);
+          setUpdateStatusText(t.updaterAvailable(res.latestVersion));
+        } else {
+          setUpdateStatusText(t.updaterUpToDate(res.currentVersion));
+        }
+      } catch {
+        if (!isStartup) {
+          setUpdateStatusText(t.updaterOffline);
+        }
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [checkingUpdate, t]
+  );
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateInfo || !updateInfo.updateAvailable) return;
+    try {
+      await invoke("install_available_update", { info: updateInfo });
+    } catch (err) {
+      setUpdateProgress(null);
+      showToast({ message: String(err), kind: "error", actionTab: null });
+    }
+  }, [updateInfo, showToast]);
+
+  // Brief non-blocking Discord-style startup update check (max 3.5s, never blocks app usage)
+  useEffect(() => {
+    if (!appState || startupUpdateCheckedRef.current) return;
+    startupUpdateCheckedRef.current = true;
+    if (appState.settings.AutoCheckUpdates !== false) {
+      void handleCheckForUpdates(true);
+    }
+  }, [appState, handleCheckForUpdates]);
+
   const receiverState = appState?.receiverState ?? "Stopped";
   const isReceiverOn = appState?.isRunning ?? false;
   const engineMissing = appState ? !appState.diagnostics.engineFound : false;
@@ -772,10 +831,21 @@ export function MainApp() {
                 onClearLogs={() => void invoke("clear_logs")}
               />
             )}
-            {activeTab === "about" && (
+            {activeTab === "about" && appState && (
               <AboutTab
                 t={t}
+                appVersion={appState.appVersion || "1.6.0"}
+                autoCheckUpdates={appState.settings.AutoCheckUpdates !== false}
                 logs={logs}
+                updateInfo={updateInfo}
+                updateProgress={updateProgress}
+                checkingUpdate={checkingUpdate}
+                updateStatusText={updateStatusText}
+                onToggleAutoCheckUpdates={(en) =>
+                  void handleUpdateSettings({ ...appState.settings, AutoCheckUpdates: en })
+                }
+                onCheckForUpdates={() => void handleCheckForUpdates(false)}
+                onInstallUpdate={() => void handleInstallUpdate()}
                 onCopyDiagnosticReport={() => void handleCopyDiagnosticReport()}
                 onClearLogs={() => void invoke("clear_logs")}
               />
@@ -838,6 +908,47 @@ export function MainApp() {
       ) : (
         /* VIEW 3: Minimal Liquid Glass Home (ON/OFF badge + Power Orb + Gear icon) */
         <main className="main-stage">
+          {updateInfo?.updateAvailable &&
+            updateInfo.updateMode !== "none" &&
+            !updateBannerDismissed && (
+              <div className="updater-banner" role="status">
+                <div className="updater-banner-row">
+                  <span className="updater-banner-text">
+                    {updateProgress
+                      ? updateProgress.message
+                      : t.updaterAvailable(updateInfo.latestVersion)}
+                  </span>
+                  {!updateProgress && (
+                    <div className="updater-banner-actions">
+                      <button
+                        type="button"
+                        className="glass-btn primary"
+                        style={{ padding: "4px 10px", fontSize: 11.5 }}
+                        onClick={() => void handleInstallUpdate()}
+                      >
+                        {t.updaterInstallNow}
+                      </button>
+                      <button
+                        type="button"
+                        className="glass-btn"
+                        style={{ padding: "4px 8px", fontSize: 11.5 }}
+                        onClick={() => setUpdateBannerDismissed(true)}
+                      >
+                        {t.updaterLater}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {updateProgress && (
+                  <div className="progress-track" style={{ marginTop: 6 }}>
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           <div className="orb-stage">
             <div
               className={`power-status-badge ${isReceiverOn ? "is-on" : "is-off"}`}

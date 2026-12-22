@@ -1,6 +1,6 @@
 [package]
 name = "castplay"
-version = "1.5.0"
+version = "1.6.0"
 description = "CastPlay — Wireless Screen Mirroring for Windows 11"
 authors = ["By.Goichi24"]
 edition = "2021"
@@ -36,6 +36,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 uuid = { version = "1", features = ["v4"] }
 winreg = "0.55"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

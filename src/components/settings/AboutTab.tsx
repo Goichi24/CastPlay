@@ -1,17 +1,53 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Copy, Terminal, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  RefreshCw,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import castplayLogo from "../../assets/castplay-logo.png";
 import { UIStrings } from "../../i18n";
+import { UpdateCheckResult, UpdaterProgressEvent } from "../../types";
 
 interface AboutTabProps {
   t: UIStrings;
+  appVersion: string;
+  autoCheckUpdates: boolean;
   logs: string[];
+  updateInfo: UpdateCheckResult | null;
+  updateProgress: UpdaterProgressEvent | null;
+  checkingUpdate: boolean;
+  updateStatusText: string;
+  onToggleAutoCheckUpdates: (enable: boolean) => void;
+  onCheckForUpdates: () => void;
+  onInstallUpdate: () => void;
   onCopyDiagnosticReport: () => void;
   onClearLogs: () => void;
 }
 
-export function AboutTab({ t, logs, onCopyDiagnosticReport, onClearLogs }: AboutTabProps) {
+export function AboutTab({
+  t,
+  appVersion,
+  autoCheckUpdates,
+  logs,
+  updateInfo,
+  updateProgress,
+  checkingUpdate,
+  updateStatusText,
+  onToggleAutoCheckUpdates,
+  onCheckForUpdates,
+  onInstallUpdate,
+  onCopyDiagnosticReport,
+  onClearLogs,
+}: AboutTabProps) {
   const [showLogs, setShowLogs] = useState(false);
+  const isInstalling =
+    updateProgress?.stage === "downloading" ||
+    updateProgress?.stage === "verifying" ||
+    updateProgress?.stage === "applying";
 
   return (
     <>
@@ -25,7 +61,7 @@ export function AboutTab({ t, logs, onCopyDiagnosticReport, onClearLogs }: About
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 20, fontWeight: 700 }}>CastPlay</span>
-              <span className="version-pill">v1.5.0</span>
+              <span className="version-pill">v{appVersion}</span>
             </div>
             <span className="setting-desc">
               {t.aboutSubtitle} • {t.aboutAuthorLabel}{" "}
@@ -33,6 +69,65 @@ export function AboutTab({ t, logs, onCopyDiagnosticReport, onClearLogs }: About
             </span>
             <span className="setting-desc">{t.aboutDesc}</span>
           </div>
+        </div>
+      </div>
+
+      {/* Auto-Updater Card */}
+      <div className="glass-card">
+        <div className="setting-row">
+          <div className="setting-meta">
+            <span className="setting-title">{t.updaterTitle}</span>
+            <span className="setting-desc">
+              {updateStatusText || t.updaterDesc}
+            </span>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+            {updateInfo?.updateAvailable && updateInfo.updateMode !== "none" && (
+              <button
+                type="button"
+                className="glass-btn primary"
+                disabled={isInstalling}
+                onClick={onInstallUpdate}
+              >
+                <Download size={13} />
+                {t.updaterInstallNow} (v{updateInfo.latestVersion})
+              </button>
+            )}
+            <button
+              type="button"
+              className="glass-btn"
+              disabled={checkingUpdate || isInstalling}
+              onClick={onCheckForUpdates}
+            >
+              <RefreshCw size={13} />
+              {checkingUpdate ? t.updaterChecking : t.updaterCheckBtn}
+            </button>
+          </div>
+        </div>
+
+        {isInstalling && updateProgress && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+            <div className="progress-track">
+              <div
+                className="progress-fill"
+                style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
+              />
+            </div>
+            <span className="setting-desc">{updateProgress.message}</span>
+          </div>
+        )}
+
+        <div className="setting-row" style={{ marginTop: 6 }}>
+          <div className="setting-meta">
+            <span className="setting-desc">{t.updaterAutoCheckTitle}</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoCheckUpdates}
+            className={`toggle-switch ${autoCheckUpdates ? "checked" : ""}`}
+            onClick={() => onToggleAutoCheckUpdates(!autoCheckUpdates)}
+          />
         </div>
       </div>
 
@@ -111,9 +206,9 @@ export function AboutTab({ t, logs, onCopyDiagnosticReport, onClearLogs }: About
             </div>
           </div>
           <div className="stack-item">
-            <div className="stack-item-title">Rust mDNS &amp; WASAPI2 Branding</div>
+            <div className="stack-item-title">Rust mDNS, WASAPI2 &amp; Auto-Updater</div>
             <div className="stack-item-desc">
-              Adapter-selectable mDNS (LAN/Wi-Fi/VPN) + Windows Volume Mixer branding
+              Adapter-bound mDNS, per-app WASAPI volume/mute &amp; SHA-256 self-updating
             </div>
           </div>
         </div>

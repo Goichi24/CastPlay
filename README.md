@@ -8,7 +8,7 @@
 
 <br/>
 
-<a href="https://github.com/Goichi24/CastPlay/releases/latest"><b>Download v1.5.0</b></a> &nbsp;•&nbsp;
+<a href="https://github.com/Goichi24/CastPlay/releases/latest"><b>Download v1.6.0</b></a> &nbsp;•&nbsp;
 <a href="#preview">Preview</a> &nbsp;•&nbsp;
 <a href="#how-to-use">How to Use</a> &nbsp;•&nbsp;
 <a href="#architecture">Architecture</a> &nbsp;•&nbsp;
@@ -65,13 +65,16 @@
 | **Rust Core** | Non-blocking **Tokio Async** backend with `CancellationToken`, debounce, and **Windows Job Objects** (zero lingering `uxplay.exe`). |
 | **Adapter-Bound mDNS** | Bind AirPlay discovery directly to `Wi-Fi`, `LAN`, or `VPN` (e.g. Radmin VPN). |
 | **GPU Media Engine** | External **UxPlay + GStreamer D3D11** pipeline with H.264/H.265 decoding, **Zero-CPU MP4 recording**, and **Auto-Crop screenshots**. |
+| **Audio & Multi-Monitor** | Synced **WASAPI2 Mute & Volume Slider** (in-app & Tray Flyout), **Target Monitor selector**, and **Window Bounds persistence** with off-screen recovery. |
+| **Live Status & Alerts** | Real-time **session & `REC mm:ss` timers**, **Windows Tray notifications + sound**, **Recent Devices history**, and one-click **Diagnostic Logs**. |
+| **Auto-Updater (No UAC)** | Discord-style startup check with **SHA-256 verification**, fast binary self-swap in `%LocalAppData%\Programs\CastPlay`, and **Mirroring-Only Smart Sleep**. |
 | **Security & Locale** | Optional **4-digit Access PIN** + bilingual **Thai / English** UI with automatic Windows locale detection. |
 
 <br/>
 
 ## Download & SmartScreen
 
-1. Download **`CastPlay-Setup-v1.5.0.exe`** (~55 MB) from **[Releases](https://github.com/Goichi24/CastPlay/releases/latest)**.
+1. Download **`CastPlay-Setup-v1.6.0.exe`** (~55 MB) from **[Releases](https://github.com/Goichi24/CastPlay/releases/latest)**.
 2. Run the installer — it configures Windows Firewall rules automatically.
 
 > **SmartScreen note:** Because this is a student portfolio project without a paid Code Signing Certificate, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway** to install. *(A review submission has also been sent to Microsoft Security Intelligence.)*

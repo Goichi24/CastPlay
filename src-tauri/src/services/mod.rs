@@ -9,4 +9,5 @@ pub mod settings;
 pub mod startup;
 pub mod system_check;
 pub mod tray;
+pub mod updater;
 pub mod uxplay;

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
 use crate::coordinator::AppCoordinator;
-use crate::services::{tray, uxplay};
+use crate::services::{tray, updater, uxplay};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -21,8 +21,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
-            // Clean up any orphaned temp snapshot/metadata folders left behind by previous crashes
-            std::thread::spawn(uxplay::cleanup_orphaned_temp_directories);
+            // Clean up any orphaned temp snapshot/metadata folders and old self-updated binaries
+            std::thread::spawn(|| {
+                uxplay::cleanup_orphaned_temp_directories();
+                updater::cleanup_old_binary();
+            });
 
             let app_handle = app.handle().clone();
             let coordinator = AppCoordinator::new(app_handle.clone());
@@ -145,6 +148,8 @@ pub fn run() {
             commands::set_stream_volume,
             commands::toggle_stream_mute,
             commands::clear_recent_devices,
+            commands::check_for_updates,
+            commands::install_available_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building CastPlay application")

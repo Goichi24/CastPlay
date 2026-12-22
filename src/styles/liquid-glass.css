@@ -2021,3 +2021,39 @@ body,
   font-size: 11px;
   color: var(--text-secondary);
 }
+
+
+/* ==================== PHASE 5: DISCORD-STYLE AUTO-UPDATER BANNER ==================== */
+.updater-banner {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  z-index: 20;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--glass-card-bg);
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(16px);
+}
+
+.updater-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.updater-banner-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.updater-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

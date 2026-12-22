@@ -64,6 +64,7 @@ export interface AirPlaySettings {
   EnableConnectionNotifications: boolean;
   EnableConnectionSound: boolean;
   RecentDevices: RecentDeviceEntry[];
+  AutoCheckUpdates: boolean;
 }
 
 export interface NetworkAdapterOption {
@@ -106,6 +107,7 @@ export interface AppStateSnapshot {
   connectedStartedAtMs: number | null;
   isRecording: boolean;
   recordingStartedAtMs: number | null;
+  appVersion: string;
 }
 
 export interface DisplayStatePayload {
@@ -135,6 +137,25 @@ export interface DownloadProgressEvent {
   isDownloading: boolean;
   percent: number;
   status: string;
+}
+
+export interface UpdateCheckResult {
+  updateAvailable: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  updateMode: "fast" | "installer" | "none";
+  downloadUrl: string;
+  expectedSha256: string;
+  assetName: string;
+}
+
+export interface UpdaterProgressEvent {
+  stage: string;
+  percent: number;
+  message: string;
+  latestVersion: string | null;
 }
 
 export type GearTabId = "settings" | "guide" | "system" | "about" | "licenses";

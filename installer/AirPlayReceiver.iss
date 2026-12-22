@@ -1,9 +1,10 @@
-; CastPlay v1.5.0 — Wireless Screen Mirroring for Windows 11 — Inno Setup Installer Script
-; Upgrades cleanly in-place over CastPlay v1.4.1 (same AppId), sweeping away legacy .NET 9 / WPF files
-; while preserving %LocalAppData%\AirPlayReceiver\settings.json.
+; CastPlay v1.6.0 — Wireless Screen Mirroring for Windows 11 — Inno Setup Installer Script
+; Installs to %LocalAppData%\Programs\CastPlay so future in-app auto-updates require zero UAC,
+; while cleanly migrating & sweeping away legacy Program Files\CastPlay (v1.4.1 / v1.5.0)
+; and preserving %LocalAppData%\AirPlayReceiver\settings.json.
 
 #define MyAppName "CastPlay"
-#define MyAppVersion "1.5.0"
+#define MyAppVersion "1.6.0"
 #define MyAppPublisher "By.Goichi24"
 #define MyAppExeName "CastPlay.exe"
 
@@ -13,11 +14,11 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\{#MyAppName}
+DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=..\releases
-OutputBaseFilename=CastPlay-Setup-v1.5.0
+OutputBaseFilename=CastPlay-Setup-v1.6.0
 SetupIconFile=..\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} — Wireless Screen Mirroring for Windows 11
@@ -123,12 +124,21 @@ Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""CastPlay
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  LegacyDir: String;
 begin
   // Gracefully terminate any running CastPlay / legacy AirPlayReceiver / uxplay instances
-  // before overwriting binaries so upgrading from v1.4.1 never hits locked-file errors.
+  // before overwriting binaries so upgrading from v1.4.1 / v1.5.0 never hits locked-file errors.
   Exec('taskkill.exe', '/F /IM CastPlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM AirPlayReceiver.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM uxplay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(350);
+
+  // Clean up legacy Program Files\CastPlay installation when migrating to %LocalAppData%\Programs\CastPlay
+  LegacyDir := ExpandConstant('{autopf}\{#MyAppName}');
+  if (CompareText(LegacyDir, ExpandConstant('{app}')) <> 0) and DirExists(LegacyDir) then
+  begin
+    DelTree(LegacyDir, True, True, True);
+  end;
+
   Result := '';
 end;
