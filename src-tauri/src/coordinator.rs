@@ -13,6 +13,7 @@ use crate::models::{
     DownloadProgressEvent, ReceiverState, SystemDiagnostics, ToastEvent,
 };
 use crate::services::{
+    audio_branding,
     diag_log::{self, DiagnosticLogBuffer, DEFAULT_DIAG_LOG_CAPACITY},
     engine_installer,
     native_window::{self, VideoLayerMode},
@@ -40,6 +41,7 @@ struct SharedState {
     paused_base_frame: Option<DynamicImage>,
     paused_frame_data_url: Option<String>,
     recording_started_at_ms: Option<i64>,
+    stream_muted: bool,
 }
 
 pub struct AppCoordinator {
@@ -81,6 +83,7 @@ impl AppCoordinator {
             paused_base_frame: None,
             paused_frame_data_url: None,
             recording_started_at_ms: None,
+            stream_muted: false,
         };
 
         // Construct via Arc::new_cyclic so UxPlayService callbacks can hold a Weak<AppCoordinator>
@@ -88,6 +91,7 @@ impl AppCoordinator {
             let w_state = weak_self.clone();
             let w_log = weak_self.clone();
             let w_dev = weak_self.clone();
+            let w_audio = weak_self.clone();
 
             let uxplay = Arc::new(UxPlayService::new(UxPlayCallbacks {
                 on_state: Arc::new(move |new_state| {
@@ -103,6 +107,11 @@ impl AppCoordinator {
                 on_device: Arc::new(move |device_name| {
                     if let Some(c) = w_dev.upgrade() {
                         c.handle_connected_device_changed(device_name);
+                    }
+                }),
+                on_audio_session_ready: Arc::new(move |pid| {
+                    if let Some(c) = w_audio.upgrade() {
+                        c.apply_audio_controls_to_pid(pid);
                     }
                 }),
             }));
@@ -290,6 +299,80 @@ impl AppCoordinator {
         self.emit_state();
     }
 
+    /// Updates CastPlay's AirPlay stream volume (0..=100) live on `uxplay.exe`'s WASAPI session
+    /// and syncs across Main Window and Tray Flyout.
+    pub fn set_stream_volume(&self, volume: u8, persist: bool) {
+        let clamped = volume.min(100);
+        let (settings_to_save, unmuted_now) = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.stream_volume = clamped;
+            let unmuted = if clamped > 0 && guard.stream_muted {
+                guard.stream_muted = false;
+                true
+            } else {
+                false
+            };
+            let to_save = if persist {
+                Some(guard.settings.clone())
+            } else {
+                None
+            };
+            (to_save, unmuted)
+        };
+
+        if let Some(pid) = self.uxplay.process_id() {
+            std::thread::spawn(move || {
+                let _ = audio_branding::set_process_audio_volume(pid, clamped);
+                if unmuted_now {
+                    let _ = audio_branding::set_process_audio_mute(pid, false);
+                }
+            });
+        }
+
+        if let Some(s) = settings_to_save {
+            let _ = self.settings_service.save(&s);
+        }
+        self.emit_state();
+        self.emit_display_state();
+    }
+
+    /// Toggles temporary audio mute on `uxplay.exe`'s WASAPI session and syncs UI across windows.
+    pub fn toggle_stream_mute(&self) -> bool {
+        let next_muted = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.stream_muted = !guard.stream_muted;
+            guard.stream_muted
+        };
+
+        if let Some(pid) = self.uxplay.process_id() {
+            std::thread::spawn(move || {
+                let _ = audio_branding::set_process_audio_mute(pid, next_muted);
+            });
+        }
+
+        self.log_event(
+            "AUDIO",
+            if next_muted {
+                "Stream audio muted"
+            } else {
+                "Stream audio unmuted"
+            },
+        );
+        self.emit_state();
+        self.emit_display_state();
+        next_muted
+    }
+
+    pub fn apply_audio_controls_to_pid(&self, pid: u32) {
+        let (vol, muted) = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            (guard.settings.stream_volume, guard.stream_muted)
+        };
+        std::thread::spawn(move || {
+            let _ = audio_branding::apply_audio_controls_for_process(pid, vol, muted);
+        });
+    }
+
     pub fn snapshot(&self) -> AppStateSnapshot {
         let is_dark = self.is_effective_dark_mode();
         let transparency_enabled = system_check::is_windows_transparency_enabled();
@@ -317,6 +400,8 @@ impl AppCoordinator {
             effective_language: eff_lang,
             system_accent_color: sys_accent,
             effective_accent_color: eff_accent,
+            stream_volume: guard.settings.stream_volume,
+            stream_muted: guard.stream_muted,
         }
     }
 
@@ -341,6 +426,8 @@ impl AppCoordinator {
             paused_frame_data_url: guard.paused_frame_data_url.clone(),
             effective_dark_mode: is_dark,
             effective_language: eff_lang,
+            stream_volume: guard.settings.stream_volume,
+            stream_muted: guard.stream_muted,
         }
     }
 

@@ -40,6 +40,7 @@ pub struct UxPlayCallbacks {
     pub on_state: Arc<dyn Fn(ReceiverState) + Send + Sync>,
     pub on_log: Arc<dyn Fn(String) + Send + Sync>,
     pub on_device: Arc<dyn Fn(String) + Send + Sync>,
+    pub on_audio_session_ready: Arc<dyn Fn(u32) + Send + Sync>,
 }
 
 struct ActiveProcess {
@@ -327,6 +328,7 @@ impl UxPlayService {
         {
             let active = self.active.clone();
             let cancel = session_cancel.clone();
+            let callbacks = self.callbacks.clone();
             tokio::spawn(async move {
                 let icon_path = audio_branding::get_app_icon_path();
                 let mut is_branded = false;
@@ -349,6 +351,9 @@ impl UxPlayService {
                             .await
                             .unwrap_or(false);
                             if ok {
+                                if !is_branded {
+                                    (callbacks.on_audio_session_ready)(pid);
+                                }
                                 is_branded = true;
                             }
                         }
@@ -1188,6 +1193,7 @@ mod tests {
             }),
             on_log: Arc::new(|_| {}),
             on_device: Arc::new(|_| {}),
+            on_audio_session_ready: Arc::new(|_| {}),
         });
 
         let mut settings = AirPlaySettings::default();

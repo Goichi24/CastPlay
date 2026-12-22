@@ -20,6 +20,8 @@ import {
   SlidersHorizontal,
   Square,
   Tv,
+  Volume2,
+  VolumeX,
   Wrench,
   X,
 } from "lucide-react";
@@ -63,6 +65,7 @@ export function MainApp() {
   const [orbHovered, setOrbHovered] = useState(false);
   const [liveOpacity, setLiveOpacity] = useState<number>(33);
   const [liveAccent, setLiveAccent] = useState<string>(DEFAULT_ACCENT_HEX);
+  const [liveVolume, setLiveVolume] = useState<number>(100);
   const [recText, setRecText] = useState("● REC 00:00");
   const [showFsHint, setShowFsHint] = useState(false);
   const canvasRef = useRef<HTMLElement | null>(null);
@@ -96,6 +99,7 @@ export function MainApp() {
           setAppState(snap);
           setLiveOpacity(snap.settings.GlassOpacity ?? 33);
           setLiveAccent(snap.effectiveAccentColor || DEFAULT_ACCENT_HEX);
+          setLiveVolume(snap.streamVolume ?? 100);
           setDisplayState(disp);
           setLogs(initialLogs);
         }
@@ -111,6 +115,7 @@ export function MainApp() {
           setAppState(e.payload);
           setLiveOpacity(e.payload.settings.GlassOpacity ?? 33);
           setLiveAccent(e.payload.effectiveAccentColor || DEFAULT_ACCENT_HEX);
+          setLiveVolume(e.payload.streamVolume ?? 100);
         }
       }),
       listen<DisplayStatePayload>("display-state-changed", (e) => {
@@ -308,6 +313,20 @@ export function MainApp() {
     });
   }, [showToast, t]);
 
+  const handleToggleMute = useCallback(async () => {
+    try {
+      await invoke<boolean>("toggle_stream_mute");
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const handleVolumeChange = useCallback((vol: number, persist: boolean) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(vol)));
+    setLiveVolume(clamped);
+    void invoke("set_stream_volume", { volume: clamped, persist });
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (gearOpen) {
@@ -331,6 +350,9 @@ export function MainApp() {
       } else if (e.key.toLowerCase() === "s") {
         e.preventDefault();
         void handleScreenshot();
+      } else if (e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        void handleToggleMute();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -343,6 +365,7 @@ export function MainApp() {
     toggleDisplayMode,
     handleTogglePause,
     handleScreenshot,
+    handleToggleMute,
   ]);
 
   const handleToggleWindowSize = async () => {
@@ -509,6 +532,44 @@ export function MainApp() {
           <div className="titlebar-right">
             {inStreamMode && !gearOpen && (
               <div className="stream-toolbar">
+                <div className="stream-audio-group">
+                  <button
+                    type="button"
+                    className={`stream-ctl-btn ${displayState?.streamMuted ? "active" : ""}`}
+                    title={`${displayState?.streamMuted ? t.unmute : t.mute} (M)`}
+                    onClick={() => void handleToggleMute()}
+                  >
+                    {displayState?.streamMuted || liveVolume === 0 ? (
+                      <VolumeX size={13} />
+                    ) : (
+                      <Volume2 size={13} />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={displayState?.streamMuted ? 0 : liveVolume}
+                    className="stream-volume-slider"
+                    aria-label={t.streamVolumeLabel}
+                    title={`${t.streamVolumeLabel}: ${displayState?.streamMuted ? 0 : liveVolume}%`}
+                    onChange={(e) => handleVolumeChange(Number(e.target.value), false)}
+                    onMouseUp={(e) =>
+                      handleVolumeChange(Number((e.target as HTMLInputElement).value), true)
+                    }
+                    onTouchEnd={(e) =>
+                      handleVolumeChange(Number((e.target as HTMLInputElement).value), true)
+                    }
+                    onKeyUp={(e) =>
+                      handleVolumeChange(Number((e.target as HTMLInputElement).value), true)
+                    }
+                  />
+                  <span className="stream-volume-pct">
+                    {displayState?.streamMuted ? "0%" : `${liveVolume}%`}
+                  </span>
+                </div>
+
                 <button
                   type="button"
                   className={`stream-ctl-btn ${displayState?.isPaused ? "active" : ""}`}

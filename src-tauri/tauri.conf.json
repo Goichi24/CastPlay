@@ -32,7 +32,7 @@
         "title": "CastPlay Quick Control",
         "url": "tray.html",
         "width": 256,
-        "height": 238,
+        "height": 286,
         "resizable": false,
         "decorations": false,
         "transparent": true,

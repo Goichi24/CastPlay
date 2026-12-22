@@ -132,6 +132,8 @@ pub fn run() {
             commands::display_set_overlay_open,
             commands::set_glass_opacity_live,
             commands::set_accent_color_live,
+            commands::set_stream_volume,
+            commands::toggle_stream_mute,
         ])
         .build(tauri::generate_context!())
         .expect("error while building CastPlay application")

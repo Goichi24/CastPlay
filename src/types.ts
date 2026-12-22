@@ -30,6 +30,7 @@ export interface AirPlaySettings {
   GlassOpacity: number;
   Language: AppLanguage;
   AccentColor: string;
+  StreamVolume: number;
 }
 
 export interface NetworkAdapterOption {
@@ -66,6 +67,8 @@ export interface AppStateSnapshot {
   effectiveLanguage: EffectiveLang;
   systemAccentColor: string;
   effectiveAccentColor: string;
+  streamVolume: number;
+  streamMuted: boolean;
 }
 
 export interface DisplayStatePayload {
@@ -80,6 +83,8 @@ export interface DisplayStatePayload {
   pausedFrameDataUrl: string | null;
   effectiveDarkMode: boolean;
   effectiveLanguage: EffectiveLang;
+  streamVolume: number;
+  streamMuted: boolean;
 }
 
 export interface ToastEvent {

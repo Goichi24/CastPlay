@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ExternalLink, Power } from "lucide-react";
+import { ExternalLink, Power, Volume2, VolumeX } from "lucide-react";
 import castplayLogo from "../assets/castplay-logo.png";
 import { getStrings } from "../i18n";
 import { AppStateSnapshot } from "../types";
@@ -17,18 +17,25 @@ function opacityModeFromValue(opacity: number): "clear" | "normal" | "frosted" |
 export function TrayFlyoutApp() {
   const [appState, setAppState] = useState<AppStateSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
+  const [liveVolume, setLiveVolume] = useState<number>(100);
 
   useEffect(() => {
     let disposed = false;
 
     void invoke<AppStateSnapshot>("get_app_state")
       .then((snap) => {
-        if (!disposed) setAppState(snap);
+        if (!disposed) {
+          setAppState(snap);
+          setLiveVolume(snap.streamVolume ?? 100);
+        }
       })
       .catch(() => {});
 
     const unlistenPromise = listen<AppStateSnapshot>("app-state-changed", (e) => {
-      if (!disposed) setAppState(e.payload);
+      if (!disposed) {
+        setAppState(e.payload);
+        setLiveVolume(e.payload.streamVolume ?? 100);
+      }
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -73,6 +80,21 @@ export function TrayFlyoutApp() {
 
   const isRunning = appState?.isRunning ?? false;
   const receiverState = appState?.receiverState ?? "Stopped";
+  const isMuted = appState?.streamMuted ?? false;
+
+  const handleToggleMute = async () => {
+    try {
+      await invoke<boolean>("toggle_stream_mute");
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleVolumeChange = (vol: number, persist: boolean) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(vol)));
+    setLiveVolume(clamped);
+    void invoke("set_stream_volume", { volume: clamped, persist });
+  };
 
   const dotClass =
     receiverState === "Connected"
@@ -139,6 +161,39 @@ export function TrayFlyoutApp() {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Synced Audio Mute & Volume Slider */}
+      <div className="tray-audio-strip">
+        <button
+          type="button"
+          className={`tray-mute-btn ${isMuted ? "muted" : ""}`}
+          title={isMuted ? t.unmute : t.mute}
+          aria-label={isMuted ? t.unmute : t.mute}
+          onClick={() => void handleToggleMute()}
+        >
+          {isMuted || liveVolume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={isMuted ? 0 : liveVolume}
+          className="tray-volume-slider"
+          aria-label={t.streamVolumeLabel}
+          onChange={(e) => handleVolumeChange(Number(e.target.value), false)}
+          onMouseUp={(e) =>
+            handleVolumeChange(Number((e.target as HTMLInputElement).value), true)
+          }
+          onTouchEnd={(e) =>
+            handleVolumeChange(Number((e.target as HTMLInputElement).value), true)
+          }
+          onKeyUp={(e) =>
+            handleVolumeChange(Number((e.target as HTMLInputElement).value), true)
+          }
+        />
+        <span className="tray-volume-pct">{isMuted ? "0%" : `${liveVolume}%`}</span>
       </div>
 
       <div className="tray-footer">

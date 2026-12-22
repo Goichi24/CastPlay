@@ -142,6 +142,7 @@ mod tests {
         assert_eq!(loaded.access_pin, "4829");
         assert!(!loaded.remember_trusted_devices);
         assert!(loaded.enable_mp4_recording);
+        assert_eq!(loaded.stream_volume, 100);
     }
 
     #[test]

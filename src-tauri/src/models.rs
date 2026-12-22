@@ -168,6 +168,10 @@ fn default_glass_opacity() -> u8 {
     33
 }
 
+fn default_stream_volume() -> u8 {
+    100
+}
+
 /// Persistent settings stored at `%LocalAppData%\AirPlayReceiver\settings.json`.
 /// Uses PascalCase keys for 100% backward compatibility with CastPlay v1.4.1.
 /// Unknown legacy fields such as `StreamMode` are intentionally ignored on load.
@@ -219,6 +223,9 @@ pub struct AirPlaySettings {
     /// otherwise normalized "#RRGGBB" uppercase hex string.
     #[serde(default)]
     pub accent_color: String,
+    /// Persistent CastPlay stream volume (0..=100) applied to uxplay.exe WASAPI session.
+    #[serde(default = "default_stream_volume")]
+    pub stream_volume: u8,
 }
 
 impl Default for AirPlaySettings {
@@ -244,6 +251,7 @@ impl Default for AirPlaySettings {
             glass_opacity: default_glass_opacity(),
             language: AppLanguage::Auto,
             accent_color: String::new(),
+            stream_volume: default_stream_volume(),
         }
     }
 }
@@ -313,6 +321,7 @@ impl AirPlaySettings {
         self.glass_opacity = self.glass_opacity.min(100);
         self.preferred_network_interface = self.preferred_network_interface.trim().to_string();
         self.accent_color = Self::normalize_hex_color(&self.accent_color).unwrap_or_default();
+        self.stream_volume = self.stream_volume.min(100);
     }
 }
 
@@ -371,6 +380,8 @@ pub struct AppStateSnapshot {
     pub effective_language: String,
     pub system_accent_color: String,
     pub effective_accent_color: String,
+    pub stream_volume: u8,
+    pub stream_muted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -387,6 +398,8 @@ pub struct DisplayStatePayload {
     pub paused_frame_data_url: Option<String>,
     pub effective_dark_mode: bool,
     pub effective_language: String,
+    pub stream_volume: u8,
+    pub stream_muted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

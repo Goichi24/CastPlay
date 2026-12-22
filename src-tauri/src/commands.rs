@@ -208,3 +208,13 @@ pub fn set_accent_color_live(
 ) {
     coord.set_accent_color_live(color, persist);
 }
+
+#[tauri::command]
+pub fn set_stream_volume(coord: State<'_, Arc<AppCoordinator>>, volume: u8, persist: bool) {
+    coord.set_stream_volume(volume, persist);
+}
+
+#[tauri::command]
+pub fn toggle_stream_mute(coord: State<'_, Arc<AppCoordinator>>) -> bool {
+    coord.toggle_stream_mute()
+}

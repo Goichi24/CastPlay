@@ -23,6 +23,9 @@ export interface UIStrings {
   // Stream Control Bar
   pause: string;
   resume: string;
+  mute: string;
+  unmute: string;
+  streamVolumeLabel: string;
   screenshot: string;
   pinTooltip: string;
   fullscreenTooltip: string;
@@ -179,6 +182,9 @@ const TH: UIStrings = {
 
   pause: "หยุดภาพ",
   resume: "เล่นต่อ",
+  mute: "ปิดเสียง",
+  unmute: "เปิดเสียง",
+  streamVolumeLabel: "ระดับเสียงสตรีม",
   screenshot: "แคปภาพ",
   pinTooltip: "ปักหมุดหน้าต่างด้านบนเสมอ (Always on Top)",
   fullscreenTooltip: "เต็มหน้าจอ (F11)",
@@ -360,6 +366,9 @@ const EN: UIStrings = {
 
   pause: "Pause",
   resume: "Resume",
+  mute: "Mute",
+  unmute: "Unmute",
+  streamVolumeLabel: "Stream Volume",
   screenshot: "Screenshot",
   pinTooltip: "Always on Top",
   fullscreenTooltip: "Full Screen (F11)",
