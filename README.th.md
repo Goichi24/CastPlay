@@ -11,11 +11,11 @@
 <br/><br/>
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest">
-  <img src="https://img.shields.io/badge/ดาวน์โหลด-CastPlay%20v1.6.0-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlay v1.6.0" />
+  <img src="https://img.shields.io/badge/ดาวน์โหลด-CastPlay%20v1.6.0-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlay v1.6.0" />
 </a>
 &nbsp;
 <a href="#โครงสร้างระบบ">
-  <img src="https://img.shields.io/badge/Engine-Native%20Rust%20%2B%20wgpu-6366f1?style=for-the-badge&logo=rust&logoColor=white" alt="Native Rust + wgpu" />
+  <img src="https://img.shields.io/badge/Engine-Native%20Rust%20%2B%20wgpu-15803d?style=for-the-badge&logo=rust&logoColor=white" alt="Native Rust + wgpu" />
 </a>
 &nbsp;
 <a href="LICENSE">
