@@ -669,11 +669,3 @@ pub struct ToastEvent {
     pub kind: String, // "info" | "success" | "error"
     pub action_tab: Option<String>,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadProgressEvent {
-    pub is_downloading: bool,
-    pub percent: f64,
-    pub status: String,
-}

@@ -23,14 +23,6 @@ impl DiagnosticLogBuffer {
         }
     }
 
-    pub fn push_categorized(&self, category: &str, message: &str) -> String {
-        let ts = Local::now().format("%H:%M:%S");
-        let sanitized = sanitize_log_line(message);
-        let formatted = format!("[{ts}] [{category}] {sanitized}");
-        self.push_sanitized(formatted.clone());
-        formatted
-    }
-
     pub fn push_raw(&self, line: &str) -> String {
         let sanitized = sanitize_log_line(line);
         self.push_sanitized(sanitized.clone());
@@ -55,11 +47,13 @@ impl DiagnosticLogBuffer {
         ring.clear();
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         let ring = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         ring.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

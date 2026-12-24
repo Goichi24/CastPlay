@@ -1,6 +1,6 @@
 [package]
 name = "castplay"
-version = "1.6.0"
+version = "1.6.1"
 edition = "2021"
 description = "CastPlay — Wireless Screen Mirroring with Native Rust Liquid Glass Engine"
 authors = ["By.Goichi24"]
@@ -22,7 +22,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 futures-util = "0.3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 uuid = { version = "1", features = ["v4"] }
 winreg = "0.55"

@@ -117,6 +117,7 @@ impl UxPlayService {
         guard.as_ref().map(|p| p.pid)
     }
 
+    #[cfg(test)]
     pub fn is_running(&self) -> bool {
         self.process_id().is_some()
     }
@@ -1226,6 +1227,7 @@ pub fn parse_uxplay_client_info(line: &str) -> Option<ClientDeviceInfo> {
 }
 
 /// Convenience wrapper returning just the formatted display label.
+#[cfg(test)]
 pub fn parse_uxplay_client_identity(line: &str) -> Option<String> {
     parse_uxplay_client_info(line).map(|info| info.display_name)
 }
@@ -1262,15 +1264,17 @@ mod tests {
 
     #[test]
     fn cli_builder_excludes_audio_only_flags_and_metadata() {
-        let mut s = AirPlaySettings::default();
-        s.device_name = "Desk TV".into();
-        s.resolution = "1920x1080".into();
-        s.fps = 60;
-        s.enable_hevc = true;
-        s.enable_pin_protection = true;
-        s.access_pin = "4321".into();
-        s.remember_trusted_devices = true;
-        s.use_fixed_ports = true;
+        let s = AirPlaySettings {
+            device_name: "Desk TV".into(),
+            resolution: "1920x1080".into(),
+            fps: 60,
+            enable_hevc: true,
+            enable_pin_protection: true,
+            access_pin: "4321".into(),
+            remember_trusted_devices: true,
+            use_fixed_ports: true,
+            ..Default::default()
+        };
 
         let args = build_arguments(
             &s,
@@ -1313,13 +1317,15 @@ mod tests {
 
     #[test]
     fn cli_builder_pw_mode_and_mp4_recording() {
-        let mut s = AirPlaySettings::default();
-        s.enable_pin_protection = true;
-        s.access_pin = "0000".into(); // must normalize to 1234
-        s.remember_trusted_devices = false;
-        s.enable_mp4_recording = true;
-        s.smooth_buffer_mode = false;
-        s.use_fixed_ports = false;
+        let s = AirPlaySettings {
+            enable_pin_protection: true,
+            access_pin: "0000".into(), // must normalize to 1234
+            remember_trusted_devices: false,
+            enable_mp4_recording: true,
+            smooth_buffer_mode: false,
+            use_fixed_ports: false,
+            ..Default::default()
+        };
 
         let args = build_arguments(
             &s,
@@ -1386,8 +1392,10 @@ mod tests {
             on_audio_session_ready: Arc::new(|_| {}),
         });
 
-        let mut settings = AirPlaySettings::default();
-        settings.device_name = "CastPlay QA Test".into();
+        let mut settings = AirPlaySettings {
+            device_name: "CastPlay QA Test".into(),
+            ..Default::default()
+        };
 
         // 5 consecutive start/stop cycles verifying no deadlock or lingering process
         for round in 0..5 {

@@ -3,15 +3,14 @@
 
 pub struct WallpaperPreset {
     pub name: &'static str,
-    pub dark: bool,
     pub render: fn(u32, u32) -> Vec<u8>,
 }
 
 pub const WALLPAPERS: &[WallpaperPreset] = &[
-    WallpaperPreset { name: "Sequoia Aurora", dark: true, render: render_aurora },
-    WallpaperPreset { name: "Ocean Glass", dark: true, render: render_ocean },
-    WallpaperPreset { name: "Sunset Silk", dark: false, render: render_sunset },
-    WallpaperPreset { name: "Obsidian Studio", dark: true, render: render_obsidian },
+    WallpaperPreset { name: "Sequoia Aurora", render: render_aurora },
+    WallpaperPreset { name: "Ocean Glass", render: render_ocean },
+    WallpaperPreset { name: "Sunset Silk", render: render_sunset },
+    WallpaperPreset { name: "Obsidian Studio", render: render_obsidian },
 ];
 
 struct Blob {

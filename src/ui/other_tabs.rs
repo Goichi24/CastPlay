@@ -520,20 +520,20 @@ pub fn draw_about_tab(
     // Card 5: Release Notes
     ui.card(|ui| {
         ui.spacing = 5.0;
-        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.0 Native)", "Release Notes (v1.6.0 Native Rust)"));
+        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.1 Native)", "Release Notes (v1.6.1 Native Rust)"));
         let notes = if is_en {
             [
-                "• Rebuilt 100% in Native Rust + wgpu Liquid Glass with real behind-window Windows Desktop refraction (DXGI Desktop Duplication)",
-                "• Authentic iOS 26 floating bottom-center TabBar with optical BLOB refraction, edge pinch & icon rim-wrap",
-                "• Full v1.6.0 parity: Direct3D11 embedded mirroring, WASAPI2 Mute/Volume, Auto-Crop Screenshot, Deferred Apply & Recent Devices",
-                "• Zero-GPU idle sleep: background Tray listener & capture engine sleep automatically when idle",
+                "• Pure event-driven System Tray callbacks (0 background polling threads, 0 idle CPU wakeups/sec) with instant left/right/double-click response",
+                "• Zero-allocation DXGI pixel buffer recycling during 144Hz–240Hz window drags, automatic sleep/wake & resolution-change recovery, and instant capture pause when hidden to Tray",
+                "• Hardened Discord-Style Zero-UAC Auto-Updater: split API/manifest timeouts, deterministic uxplay.exe + Tray teardown before relaunch, and automatic CastPlay.exe.old retry cleanup",
+                "• Added Windows Single-Instance Named Mutex protection (seamlessly coordinates with Auto-Updater relaunches) and zero-warning Rust backend cleanup",
             ]
         } else {
             [
-                "• ยกเครื่องใหม่ด้วย Native Rust + wgpu Liquid Glass แท้ เห็นและหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ (DXGI Desktop Duplication)",
-                "• แถบแท็บ iOS 26 Floating TabBar กลางล่างพร้อมออปติคอล BLOB พองล้นขอบ ดึงไอคอนและพื้นหลังโค้งโอบขอบกระจกเหมือน iPhone",
-                "• ครบทุกฟีเจอร์ v1.6.0: วิดีโอ Direct3D11 ฝังในหน้าต่าง, เสียง WASAPI2, แคปภาพตัดขอบดำ, Deferred Apply และประวัติอุปกรณ์ พ.ศ./AM-PM",
-                "• ประหยัดพลังงานสูงสุด: ระบบหลับอัตโนมัติ (0% Idle GPU) ทั้งตัวจับภาพพื้นหลังและ System Tray เมื่ออยู่นิ่ง",
+                "• ปรับ System Tray เป็น Event-Driven Callback แท้ 100% (ตัดลูป Polling 50ms ออก เหลือ 0 Idle CPU Wakeups) ตอบสนองคลิกซ้าย/ขวา/ดับเบิลคลิกทันที",
+                "• รีใช้บัฟเฟอร์ภาพ DXGI ลดการจองหน่วยความจำซ้ำขณะลากหน้าต่าง 144–240Hz พร้อมกู้คืนอัตโนมัติหลังเปลี่ยนความละเอียดจอ/ตื่นจาก Sleep และหยุดจับภาพทันทีเมื่อซ่อนลง Tray",
+                "• อัปเกรดระบบ Discord-Style Zero-UAC Auto-Updater: แยก Timeout ดึง API กับ Manifest, ปิด uxplay.exe และเก็บกวาดไอคอน Tray ก่อนรีลอนช์ พร้อมลบไฟล์ CastPlay.exe.old อัตโนมัติ",
+                "• เพิ่มระบบป้องกันเปิดโปรแกรมซ้อน (Windows Named Mutex) ที่ทำงานร่วมกับ Auto-Updater ได้อย่างราบรื่น และทำความสะอาดโค้ด Rust หลังบ้านครบ 0 Warning",
             ]
         };
         for note in notes {

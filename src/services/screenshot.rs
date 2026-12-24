@@ -1,7 +1,5 @@
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
 
 #[cfg(windows)]
@@ -97,18 +95,6 @@ pub fn auto_crop_black_bars(source: &DynamicImage) -> DynamicImage {
     source.crop_imm(sym_x, sym_y, crop_w, crop_h)
 }
 
-/// Encodes a `DynamicImage` into a JPEG data URL for fast display in the WebView2 paused overlay.
-pub fn encode_data_url_jpeg(img: &DynamicImage) -> Result<String, String> {
-    let mut buf = Cursor::new(Vec::new());
-    let rgb = img.to_rgb8();
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 92);
-    encoder
-        .encode_image(&rgb)
-        .map_err(|e| format!("เข้ารหัสภาพไม่สำเร็จ: {e}"))?;
-    let b64 = BASE64.encode(buf.into_inner());
-    Ok(format!("data:image/jpeg;base64,{b64}"))
-}
-
 /// Saves an image to PNG or JPEG based on the file extension.
 pub fn save_image_to_path(img: &DynamicImage, path: &Path) -> Result<(u32, u32), String> {
     let ext = path
@@ -178,7 +164,7 @@ pub fn capture_screen_region(x: i32, y: i32, width: i32, height: i32) -> Option<
 
             if lines > 0 {
                 // Convert BGRA -> RGBA
-                for chunk in pixels.chunks_exact_mut(4) {
+                for chunk in pixels.as_chunks_mut::<4>().0 {
                     chunk.swap(0, 2);
                     chunk[3] = 255;
                 }
@@ -215,10 +201,9 @@ pub fn get_downloads_folder_path() -> PathBuf {
             }
         }
     }
-    let fallback = std::env::var_os("USERPROFILE")
+    std::env::var_os("USERPROFILE")
         .map(|u| PathBuf::from(u).join("Downloads"))
-        .unwrap_or_else(std::env::temp_dir);
-    fallback
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 #[cfg(not(windows))]

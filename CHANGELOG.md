@@ -4,6 +4,24 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.1] — 2026-12-25
+### Native Rust Backend Stability, Zero-Wakeup Idle Optimization & Hardened Zero-UAC Auto-Updater
+- **Hardened Discord-Style Zero-UAC Auto-Updater (`src/services/updater.rs`, `src/coordinator.rs`):**
+  - Split HTTP timeouts between the GitHub Releases API JSON request and the `update-manifest.json` / `SHA256SUMS.txt` asset fetches (preventing CDN redirects from starving startup checks), with automatic `SHA256SUMS.txt` fallback and manifest version validation.
+  - Refactored update application into a deterministic teardown sequence: downloads & verifies SHA-256 while live, cleanly terminates `uxplay.exe` and restores power-sleep state, performs atomic binary swap (`CastPlay.exe` → `CastPlay.exe.old`) with automatic rollback on error, then drops `DesktopCapture`, removes the `NativeTray` icon, and releases the single-instance Named Mutex **before** spawning the new binary.
+  - Upgraded startup `CastPlay.exe.old` cleanup with non-blocking background backoff retries so the previous binary is deleted automatically even if Windows briefly holds a file lock during process handoff.
+- **Event-Driven System Tray (`src/services/tray.rs`):**
+  - Replaced the `50ms` background polling thread (`20 wakeups/sec`) with pure push callbacks (`TrayIconEvent::set_event_handler` + `MenuEvent::set_event_handler`), achieving **0 idle CPU wakeups** while keeping instant left-click, right-click, menu, and double-click response.
+- **DXGI Desktop Capture & UI Loop (`src/desktop_capture.rs`, `src/main.rs`, `crates/rust-glass`):**
+  - Added ping-pong RGBA `Vec<u8>` buffer recycling between `DesktopCapture` and `rust-glass` to eliminate per-frame heap allocations during 144Hz–240Hz window drags.
+  - Immediately releases `IDXGIOutputDuplication` and parks the capture thread on a `Condvar` (**0 wakeups/sec**) when hidden to the System Tray (`--minimized` or Close button), and skips UI layout while hidden.
+  - Improved automatic DXGI recovery on `DXGI_ERROR_ACCESS_LOST`, monitor resolution/DPI changes, and Windows Sleep/Hibernate wakeups with progressive backoff, and fixed first-frame static desktop detection.
+- **Single-Instance Guard & Zero-Warning Code Hygiene (`src/main.rs`, `src/services/*`):**
+  - Added a Windows Named Mutex single-instance guard (`Local\CastPlay_SingleInstance_Mutex_v1`) that focuses the running window on duplicate launches while supporting clean `--relaunch` handoff from the Auto-Updater.
+  - Removed all `#[allow(dead_code)]` suppressions, purged dead legacy Tauri/WebView2 helpers (and unused `base64` dependency), eliminated production `.expect()` panics, and expanded unit test coverage to **32 passing tests** with **0 errors / 0 clippy warnings**.
+
+---
+
 ## [v1.6.0] — 2026-12-25
 ### Native Rust + Liquid Glass Engine (wgpu + DXGI Live Refraction), Multi-Monitor, Audio & Zero-UAC Auto-Updater
 - **100% Native Rust + wgpu Liquid Glass Engine (`rust-glass`):** Replaced Tauri v2 + WebView2 + React with a pure Native Rust GPU-rendered UI (`wgpu` + `winit` + `cosmic-text`) featuring zero WebView2 RAM overhead, native 120Hz/144Hz/240Hz frame pacing, and 0% idle GPU usage.

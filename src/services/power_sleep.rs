@@ -18,11 +18,6 @@ pub fn should_prevent_sleep(state: ReceiverState, setting_enabled: bool) -> bool
     setting_enabled && state == ReceiverState::Connected
 }
 
-/// Returns whether sleep prevention is currently active.
-pub fn is_preventing_sleep() -> bool {
-    IS_PREVENTING_SLEEP.load(Ordering::SeqCst)
-}
-
 /// Prevents Windows from turning off the display or entering sleep while active video mirroring runs.
 /// Dispatches all Win32 `SetThreadExecutionState` calls onto a dedicated single OS thread because
 /// `ES_CONTINUOUS` is thread-local in Windows (calling from different Tokio worker threads would

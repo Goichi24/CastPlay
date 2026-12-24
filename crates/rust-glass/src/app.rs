@@ -428,6 +428,7 @@ impl<A: App> Host<A> {
         }
         for u in self.ctx.image_updates.drain(..) {
             live.renderer.update_image(u.id, u.w, u.h, &u.rgba);
+            self.ctx.recycled_image_buffer = Some(u.rgba);
         }
         for id in self.ctx.removed_images.drain(..) {
             live.renderer.remove_image(id);

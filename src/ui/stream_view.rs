@@ -298,7 +298,7 @@ pub fn draw_stream_topbar(
                         ui.ctx.minimize_window();
                     }
                     if ui.add(Button::new("").icon(Icon::Close).small().width(28.8)).clicked() {
-                        ui.ctx.hide_window();
+                        coord.hide_to_tray();
                     }
 
                     right_used_w = (ui.cursor.x - start_x).max(420.0);

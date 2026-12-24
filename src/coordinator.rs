@@ -26,7 +26,7 @@ use crate::services::{
     power_sleep, screenshot,
     settings::SettingsService,
     startup, system_check,
-    updater::{self, UpdateCheckResult, UpdaterProgressEvent},
+    updater::{self, PreparedRelaunch, UpdateCheckResult, UpdaterProgressEvent},
     uxplay::{ClientDeviceInfo, UxPlayCallbacks, UxPlayService},
 };
 
@@ -49,6 +49,9 @@ pub enum UiCommand {
         mode: VideoLayerMode,
     },
     Toast(ToastEvent),
+    /// Drops capture, tray icon, and single-instance mutex on the main thread, spawns the
+    /// prepared updated binary (or silent installer), and exits cleanly.
+    FinalizeUpdateAndExit(PreparedRelaunch),
     ExitApp,
 }
 
@@ -106,12 +109,12 @@ pub struct AppCoordinator {
 }
 
 impl AppCoordinator {
-    pub fn new() -> Arc<Self> {
+    pub fn try_new() -> Result<Arc<Self>, String> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("castplay-rt")
             .build()
-            .expect("failed to start CastPlay Tokio runtime");
+            .map_err(|e| format!("failed to start CastPlay Tokio runtime: {e}"))?;
 
         let settings_service = SettingsService::new();
         let initial_settings = settings_service.load();
@@ -194,7 +197,11 @@ impl AppCoordinator {
             "APP",
             &format!("CastPlay Native Rust v{} initialized", env!("CARGO_PKG_VERSION")),
         );
-        coord
+        Ok(coord)
+    }
+
+    pub fn hide_to_tray(&self) {
+        self.push_ui_command(UiCommand::HideWindow);
     }
 
     pub fn bind_window(&self, hwnd_raw: isize, waker: Waker) {
@@ -1736,8 +1743,12 @@ impl AppCoordinator {
         }
         self.wake_ui();
 
-        let timeout_ms = if startup { 3500 } else { 8000 };
-        let res = updater::check_for_updates(timeout_ms).await;
+        let (release_timeout_ms, manifest_timeout_ms) = if startup {
+            (3500, 6000)
+        } else {
+            (8000, 10000)
+        };
+        let res = updater::check_for_updates(release_timeout_ms, manifest_timeout_ms).await;
         {
             let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
             g.update_state.checking = false;
@@ -1766,14 +1777,18 @@ impl AppCoordinator {
     pub async fn install_available_update(self: &Arc<Self>, info: UpdateCheckResult) -> Result<(), String> {
         {
             let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if g.update_state.installing {
+                return Ok(());
+            }
             g.update_state.installing = true;
+            g.update_state.last_error = None;
             g.update_state.progress_percent = 0.0;
             g.update_state.progress_status = "กำลังเตรียมอัปเดต...".to_string();
         }
         self.wake_ui();
 
         let this = self.clone();
-        let res = updater::download_and_apply_update(&info, move |ev: UpdaterProgressEvent| {
+        let staged = match updater::download_and_stage_update(&info, move |ev: UpdaterProgressEvent| {
             {
                 let mut g = this.state.lock().unwrap_or_else(|e| e.into_inner());
                 g.update_state.progress_percent = ev.percent;
@@ -1781,11 +1796,27 @@ impl AppCoordinator {
             }
             this.wake_ui();
         })
-        .await;
+        .await
+        {
+            Ok(s) => s,
+            Err(e) => {
+                {
+                    let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    g.update_state.installing = false;
+                    g.update_state.last_error = Some(e.clone());
+                }
+                self.emit_toast(format!("อัปเดตไม่สำเร็จ: {e}"), "error", None);
+                return Err(e);
+            }
+        };
 
-        match res {
-            Ok(()) => {
-                self.shutdown_and_exit();
+        // Stop uxplay.exe, video host, watchers, and power-sleep state BEFORE swapping binary
+        // and relaunching so zero child processes or handles linger into the new version.
+        self.prepare_backend_for_exit();
+
+        match updater::prepare_staged_update(&staged) {
+            Ok(prepared) => {
+                self.push_ui_command(UiCommand::FinalizeUpdateAndExit(prepared));
                 Ok(())
             }
             Err(e) => {
@@ -1800,7 +1831,7 @@ impl AppCoordinator {
         }
     }
 
-    pub fn shutdown_and_exit(&self) {
+    fn prepare_backend_for_exit(&self) {
         self.cancel_pending_restart();
         if let Some(dc) = self
             .download_cancel
@@ -1814,6 +1845,10 @@ impl AppCoordinator {
         power_sleep::restore_default();
         self.video_host.destroy_container();
         self.uxplay.stop_immediate_for_exit();
+    }
+
+    pub fn shutdown_and_exit(&self) {
+        self.prepare_backend_for_exit();
         self.push_ui_command(UiCommand::ExitApp);
     }
 }

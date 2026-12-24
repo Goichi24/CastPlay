@@ -75,7 +75,7 @@
     <!-- Header Pill -->
     <rect x="44" y="22" width="290" height="30" rx="15" fill="#ffffff" fill-opacity="0.72" stroke="#ffffff" stroke-opacity="0.95" stroke-width="1.2"/>
     <circle cx="62" cy="37" r="4.2" fill="#10b981"/>
-    <text x="75" y="41.5" fill="#064e3b" font-size="12" font-weight="700" letter-spacing="0.4">NATIVE RUST PIPELINE · v1.6.0</text>
+    <text x="75" y="41.5" fill="#064e3b" font-size="12" font-weight="700" letter-spacing="0.4">NATIVE RUST PIPELINE · v1.6.1</text>
     <text x="1156" y="41.5" text-anchor="end" fill="#065f46" fill-opacity="0.86" font-size="12" font-weight="600">Zero WebView2 · Process-Isolated Media Engine</text>
 
     <!-- Card 1: wgpu Liquid Glass UI -->

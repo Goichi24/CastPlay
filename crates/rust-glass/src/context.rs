@@ -295,6 +295,7 @@ pub struct Context {
     pub(crate) uploads: Vec<ImageUpload>,
     pub(crate) image_updates: Vec<ImageUpload>,
     pub(crate) removed_images: Vec<ImageId>,
+    pub(crate) recycled_image_buffer: Option<Vec<u8>>,
     /// Caret of the focused text field, where an input method shows its
     /// candidates. The field sets it every frame it has focus.
     pub ime_area: Option<Rect>,
@@ -388,6 +389,7 @@ impl Context {
             uploads: Vec::new(),
             image_updates: Vec::new(),
             removed_images: Vec::new(),
+            recycled_image_buffer: None,
             ime_area: None,
             toast_compact_topbar: false,
             next_image: 1,
@@ -1287,10 +1289,25 @@ impl Context {
     /// Updates an existing image in place without reallocating when dimensions match
     /// (single mip level, ideal for live desktop capture or video frames).
     pub fn update_image(&mut self, id: ImageId, width: u32, height: u32, rgba: Vec<u8>) {
-        // Keep only the latest update for this id if called multiple times in one frame.
-        self.image_updates.retain(|u| u.id != id);
+        // Keep only the latest update for this id if called multiple times in one frame,
+        // recycling any overwritten buffer so callers can avoid per-frame allocations.
+        let mut i = 0;
+        while i < self.image_updates.len() {
+            if self.image_updates[i].id == id {
+                let old = self.image_updates.swap_remove(i);
+                self.recycled_image_buffer = Some(old.rgba);
+            } else {
+                i += 1;
+            }
+        }
         self.image_updates.push(ImageUpload { id, w: width, h: height, rgba });
         self.repaint = true;
+    }
+
+    /// Returns a previously uploaded image buffer so streaming callers (e.g. live desktop capture)
+    /// can reuse its backing allocation across frames with zero heap churn.
+    pub fn take_recycled_image_buffer(&mut self) -> Option<Vec<u8>> {
+        self.recycled_image_buffer.take()
     }
 
     /// Resizes the window in logical points.

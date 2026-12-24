@@ -1,12 +1,10 @@
 //! Native Windows System Tray for CastPlay Native Rust (`tray-icon` + `muda`).
 //! Opens the CastPlay Tray Menu on BOTH Left-Click and Right-Click, restores the window on
-//! Double-Click, caches menu label updates (zero Win32 spam), and uses a zero-GPU background
-//! event bridge that calls `Waker::wake()` ONLY on real user tray interactions.
+//! Double-Click, caches menu label updates (zero Win32 spam), and uses 100% event-driven
+//! push callbacks (`set_event_handler`) — ZERO polling thread, ZERO idle CPU wakeups, and
+//! instant response on click/double-click.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use rust_glass::Waker;
@@ -22,6 +20,47 @@ pub enum TrayAction {
     SetVolume(u8),
     OpenSettings,
     ExitApp,
+}
+
+struct TrayIconBridgeTarget {
+    pending: Arc<Mutex<Vec<TrayAction>>>,
+    waker: Waker,
+}
+
+static ACTIVE_TRAY_ICON_BRIDGE: OnceLock<Mutex<Option<TrayIconBridgeTarget>>> = OnceLock::new();
+static TRAY_ICON_HANDLER_INSTALLED: OnceLock<()> = OnceLock::new();
+
+fn active_tray_icon_slot() -> &'static Mutex<Option<TrayIconBridgeTarget>> {
+    ACTIVE_TRAY_ICON_BRIDGE.get_or_init(|| Mutex::new(None))
+}
+
+fn ensure_tray_icon_handler_installed() {
+    TRAY_ICON_HANDLER_INSTALLED.get_or_init(|| {
+        TrayIconEvent::set_event_handler(Some(|ev| {
+            if let TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } = ev
+            {
+                let wake_copy = {
+                    let guard = active_tray_icon_slot()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if let Some(target) = guard.as_ref() {
+                        if let Ok(mut q) = target.pending.lock() {
+                            q.push(TrayAction::ShowMain);
+                        }
+                        Some(target.waker.clone())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(waker) = wake_copy {
+                    waker.wake();
+                }
+            }
+        }));
+    });
 }
 
 pub struct NativeTray {
@@ -41,8 +80,7 @@ pub struct NativeTray {
     last_tooltip: String,
     last_state: Option<(bool, bool, bool)>, // (is_running, is_muted, is_en)
     pending: Arc<Mutex<Vec<TrayAction>>>,
-    stop: Arc<AtomicBool>,
-    listener: Option<JoinHandle<()>>,
+    bridge_installed: bool,
 }
 
 impl NativeTray {
@@ -109,8 +147,7 @@ impl NativeTray {
             last_tooltip: tooltip,
             last_state: None,
             pending: Arc::new(Mutex::new(Vec::new())),
-            stop: Arc::new(AtomicBool::new(false)),
-            listener: None,
+            bridge_installed: false,
         })
     }
 
@@ -118,13 +155,27 @@ impl NativeTray {
         self.tray.rect().is_some()
     }
 
-    /// Starts the zero-GPU background event bridge that wakes `rust-glass` ONLY on actual Tray clicks.
+    /// Installs 100% event-driven push callbacks for TrayIcon & Menu events.
+    /// Eliminates background polling threads completely (0 idle CPU wakeups/sec) while
+    /// delivering left-click, right-click, menu item, and double-click events immediately.
     pub fn start_event_bridge(&mut self, waker: Waker) {
-        if self.listener.is_some() {
+        if self.bridge_installed {
             return;
         }
+        self.bridge_installed = true;
+
+        ensure_tray_icon_handler_installed();
+        {
+            let mut slot = active_tray_icon_slot()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *slot = Some(TrayIconBridgeTarget {
+                pending: self.pending.clone(),
+                waker: waker.clone(),
+            });
+        }
+
         let pending = self.pending.clone();
-        let stop = self.stop.clone();
         let id_show = self.id_show.clone();
         let id_toggle = self.id_toggle.clone();
         let id_mute = self.id_mute.clone();
@@ -133,55 +184,31 @@ impl NativeTray {
         let id_settings = self.id_settings.clone();
         let id_exit = self.id_exit.clone();
 
-        self.listener = thread::Builder::new()
-            .name("castplay-tray-ev".into())
-            .spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    let mut got = false;
-                    while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
-                        if let TrayIconEvent::DoubleClick {
-                            button: MouseButton::Left,
-                            ..
-                        } = ev
-                        {
-                            if let Ok(mut q) = pending.lock() {
-                                q.push(TrayAction::ShowMain);
-                            }
-                            got = true;
-                        }
-                    }
-                    while let Ok(ev) = MenuEvent::receiver().try_recv() {
-                        let act = if ev.id == id_show {
-                            Some(TrayAction::ShowMain)
-                        } else if ev.id == id_toggle {
-                            Some(TrayAction::ToggleReceiver)
-                        } else if ev.id == id_mute {
-                            Some(TrayAction::ToggleMute)
-                        } else if ev.id == id_vol_100 {
-                            Some(TrayAction::SetVolume(100))
-                        } else if ev.id == id_vol_50 {
-                            Some(TrayAction::SetVolume(50))
-                        } else if ev.id == id_settings {
-                            Some(TrayAction::OpenSettings)
-                        } else if ev.id == id_exit {
-                            Some(TrayAction::ExitApp)
-                        } else {
-                            None
-                        };
-                        if let Some(a) = act {
-                            if let Ok(mut q) = pending.lock() {
-                                q.push(a);
-                            }
-                            got = true;
-                        }
-                    }
-                    if got {
-                        waker.wake();
-                    }
-                    thread::sleep(Duration::from_millis(50));
+        MenuEvent::set_event_handler(Some(Arc::new(move |ev| {
+            let act = if ev.id == id_show {
+                Some(TrayAction::ShowMain)
+            } else if ev.id == id_toggle {
+                Some(TrayAction::ToggleReceiver)
+            } else if ev.id == id_mute {
+                Some(TrayAction::ToggleMute)
+            } else if ev.id == id_vol_100 {
+                Some(TrayAction::SetVolume(100))
+            } else if ev.id == id_vol_50 {
+                Some(TrayAction::SetVolume(50))
+            } else if ev.id == id_settings {
+                Some(TrayAction::OpenSettings)
+            } else if ev.id == id_exit {
+                Some(TrayAction::ExitApp)
+            } else {
+                None
+            };
+            if let Some(a) = act {
+                if let Ok(mut q) = pending.lock() {
+                    q.push(a);
                 }
-            })
-            .ok();
+                waker.wake();
+            }
+        })));
     }
 
     pub fn update_status(&mut self, tooltip: &str, is_running: bool, is_muted: bool, is_en: bool) {
@@ -224,7 +251,7 @@ impl NativeTray {
         });
     }
 
-    /// Drains any pending tray actions queued by the background bridge.
+    /// Drains any pending tray actions queued by the event-driven callbacks.
     pub fn poll_actions(&self) -> Vec<TrayAction> {
         self.pending
             .lock()
@@ -235,10 +262,16 @@ impl NativeTray {
 
 impl Drop for NativeTray {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(h) = self.listener.take() {
-            let _ = h.join();
+        if self.bridge_installed {
+            if let Ok(mut slot) = active_tray_icon_slot().lock() {
+                *slot = None;
+            }
+            let _ = MenuEvent::set_event_handler(None);
+            self.bridge_installed = false;
         }
+        // Explicitly hide/remove tray icon from Windows Shell immediately before Drop
+        // so no ghost icon lingers in the notification area during exit or auto-update relaunch.
+        let _ = self.tray.set_visible(false);
     }
 }
 

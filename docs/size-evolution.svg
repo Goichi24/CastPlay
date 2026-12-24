@@ -99,8 +99,8 @@
     <text x="614" y="190" fill="#4b5563" font-size="12" font-weight="500">+ WebView2 process RAM</text>
     <text x="1054" y="190" fill="#047857" font-size="13.5" font-weight="700">~55.9 MB</text>
 
-    <!-- Row 4: v1.6.0 Native Rust -->
-    <text x="58" y="232" fill="#052e16" font-size="14" font-weight="800">v1.6.0 · Native Rust + wgpu</text>
+    <!-- Row 4: v1.6.1 Native Rust -->
+    <text x="58" y="232" fill="#052e16" font-size="14" font-weight="800">v1.6.1 · Native Rust + wgpu</text>
     <rect x="326" y="216" width="710" height="22" rx="11" fill="#10b981" fill-opacity="0.10" stroke="#10b981" stroke-opacity="0.42" stroke-width="1"/>
     <rect x="326" y="216" width="274" height="22" rx="11" fill="url(#barNative)"/>
     <rect x="328" y="217.5" width="270" height="6" rx="3" fill="#ffffff" fill-opacity="0.42"/>

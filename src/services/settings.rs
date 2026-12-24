@@ -16,7 +16,7 @@ impl SettingsService {
     pub fn new() -> Self {
         let local_app_data = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir());
+            .unwrap_or_else(std::env::temp_dir);
         let app_data_folder = local_app_data.join("AirPlayReceiver");
         Self::with_base_dir(app_data_folder)
     }
@@ -72,7 +72,7 @@ impl SettingsService {
         let tmp_path = self.settings_file_path.with_extension("json.tmp");
         fs::write(&tmp_path, serialized)
             .map_err(|e| format!("ไม่สามารถเขียนไฟล์ตั้งค่าชั่วคราวได้: {e}"))?;
-        if let Err(_) = fs::rename(&tmp_path, &self.settings_file_path) {
+        if fs::rename(&tmp_path, &self.settings_file_path).is_err() {
             // Fallback for Windows if rename over existing fails
             fs::copy(&tmp_path, &self.settings_file_path)
                 .map_err(|e| format!("ไม่สามารถบันทึกไฟล์ตั้งค่าได้: {e}"))?;
@@ -80,10 +80,6 @@ impl SettingsService {
         }
 
         Ok(())
-    }
-
-    pub fn trusted_clients_reg_path(&self) -> PathBuf {
-        self.app_data_folder.join("trusted_clients.reg")
     }
 
     pub fn app_data_str(&self) -> &Path {
@@ -250,13 +246,15 @@ mod tests {
     fn saves_and_reloads_roundtrip_without_stream_mode() {
         let dir = std::env::temp_dir().join(format!("castplay_test_{}", uuid::Uuid::new_v4()));
         let svc = SettingsService::with_base_dir(dir.clone());
-        let mut s = AirPlaySettings::default();
-        s.device_name = "Studio PC".into();
-        s.access_pin = "0000".into(); // should normalize to 1234
-        s.display_mode = DisplayMode::FullScreen;
-        s.theme = AppThemeMode::Dark;
-        s.glass_material_style = crate::models::GlassMaterialStyle::Frosted;
-        s.glass_tint = 150; // should clamp to 100
+        let s = AirPlaySettings {
+            device_name: "Studio PC".into(),
+            access_pin: "0000".into(), // should normalize to 1234
+            display_mode: DisplayMode::FullScreen,
+            theme: AppThemeMode::Dark,
+            glass_material_style: crate::models::GlassMaterialStyle::Frosted,
+            glass_tint: 150, // should clamp to 100
+            ..Default::default()
+        };
 
         svc.save(&s).expect("save should succeed");
         let raw = fs::read_to_string(&svc.settings_file_path).unwrap();

@@ -96,8 +96,8 @@ pub fn draw_standard_titlebar(
                     )
                     .clicked()
                 {
-                    // Exact CastPlay v1.6.0 behavior: Close hides cleanly to System Tray!
-                    ui.ctx.hide_window();
+                    // Exact CastPlay behavior: Close hides cleanly to System Tray & pauses DXGI capture!
+                    coord.hide_to_tray();
                     ui.ctx.toast(
                         Some(Icon::Info),
                         tr(

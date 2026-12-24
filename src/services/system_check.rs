@@ -118,10 +118,11 @@ fn enumerate_up_adapters() -> Vec<AdapterInfo> {
                         let sin = &*(sa as *const SOCKADDR_IN);
                         let raw = sin.sin_addr.S_un.S_addr.to_ne_bytes();
                         let ip = Ipv4Addr::new(raw[0], raw[1], raw[2], raw[3]);
-                        if !ip.is_loopback() && !(raw[0] == 169 && raw[1] == 254) {
-                            if !ipv4s.contains(&ip) {
-                                ipv4s.push(ip);
-                            }
+                        if !ip.is_loopback()
+                            && !(raw[0] == 169 && raw[1] == 254)
+                            && !ipv4s.contains(&ip)
+                        {
+                            ipv4s.push(ip);
                         }
                     }
                     unicast = u.Next;

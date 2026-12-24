@@ -12,8 +12,11 @@ pub const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/Goichi24/CastPlay/releases/latest";
 pub const CURRENT_APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const CURRENT_ENGINE_VERSION: &str = "1.74";
+/// CLI flag passed to the newly swapped binary so its single-instance guard allows a short
+/// handoff window while the old instance completes teardown.
+pub const RELAUNCH_ARG: &str = "--relaunch";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheckResult {
     pub update_available: bool,
@@ -52,7 +55,7 @@ pub struct UpdateManifest {
     pub installer_sha256: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GitHubRelease {
     tag_name: String,
     #[serde(default)]
@@ -63,20 +66,57 @@ struct GitHubRelease {
     assets: Vec<GitHubAsset>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GitHubAsset {
     name: String,
     browser_download_url: String,
 }
 
+/// Verified downloaded update staged on disk, ready to swap/install after engine & tray teardown.
+#[derive(Debug, Clone)]
+pub struct StagedUpdate {
+    pub tmp_path: PathBuf,
+    pub update_mode: String,
+}
+
+/// Ready-to-spawn updated process (binary already swapped in-place, or silent installer prepared).
+#[derive(Debug, Clone)]
+pub struct PreparedRelaunch {
+    pub executable: PathBuf,
+    pub args: Vec<String>,
+    pub old_backup: Option<PathBuf>,
+}
+
 /// Removes any leftover `CastPlay.exe.old` created by a previous fast self-update.
+/// If the previous process is still exiting and momentarily holds a file lock on Windows,
+/// spawns a tiny background retry thread so `CastPlay.exe.old` is deleted automatically
+/// without blocking app startup.
 pub fn cleanup_old_binary() {
     if let Ok(exe) = std::env::current_exe() {
-        let old = old_binary_path(&exe);
-        if old.exists() {
-            let _ = fs::remove_file(&old);
-        }
+        cleanup_old_binary_for_exe(&exe);
     }
+}
+
+fn cleanup_old_binary_for_exe(exe: &Path) {
+    let old = old_binary_path(exe);
+    if !old.exists() {
+        return;
+    }
+    if fs::remove_file(&old).is_ok() || !old.exists() {
+        return;
+    }
+    // Previous instance (e.g. v1.6.0) may still be finishing shutdown for ~50-500ms.
+    let _ = std::thread::Builder::new()
+        .name("castplay-old-cleanup".into())
+        .spawn(move || {
+            const BACKOFFS_MS: &[u64] = &[150, 250, 400, 600, 1000, 1000, 1000, 1000, 1000, 1000];
+            for &delay in BACKOFFS_MS {
+                std::thread::sleep(Duration::from_millis(delay));
+                if !old.exists() || fs::remove_file(&old).is_ok() {
+                    break;
+                }
+            }
+        });
 }
 
 fn old_binary_path(exe: &Path) -> PathBuf {
@@ -85,7 +125,17 @@ fn old_binary_path(exe: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// Parses a semantic version string such as `"v1.6.0"` or `"1.6.0-rc1"` into `(major, minor, patch)`.
+/// Validates and normalizes a 64-character hexadecimal SHA-256 string to lowercase.
+pub fn normalize_sha256(raw: &str) -> Option<String> {
+    let clean = raw.trim().to_ascii_lowercase();
+    if clean.len() == 64 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(clean)
+    } else {
+        None
+    }
+}
+
+/// Parses a semantic version string such as `"v1.6.1"` or `"1.6.1-rc1"` into `(major, minor, patch)`.
 pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     let cleaned = raw.trim().trim_start_matches(['v', 'V']);
     let core = cleaned.split(['-', '+']).next()?.trim();
@@ -105,6 +155,7 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 }
 
 /// Computes the lowercase hex SHA-256 digest of `bytes`.
+#[cfg(test)]
 pub fn compute_sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -131,8 +182,7 @@ pub fn parse_sha256_sums(content: &str) -> HashMap<String, String> {
         let Some(file) = parts.next() else {
             continue;
         };
-        let clean_hash = hash.trim().to_ascii_lowercase();
-        if clean_hash.len() == 64 && clean_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if let Some(clean_hash) = normalize_sha256(hash) {
             let clean_file = file
                 .trim_start_matches('*')
                 .rsplit(['/', '\\'])
@@ -162,16 +212,120 @@ fn is_current_exe_dir_writable() -> bool {
     }
 }
 
-/// Checks GitHub Releases for a newer version of CastPlay within `timeout_ms`.
-pub async fn check_for_updates(timeout_ms: u64) -> Result<UpdateCheckResult, String> {
+/// Pure decision function choosing between `"fast"`, `"installer"`, and `"none"` update modes.
+fn select_update_plan(
+    current_version: &str,
+    current_engine_version: &str,
+    release: &GitHubRelease,
+    manifest: Option<&UpdateManifest>,
+    checksums: &HashMap<String, String>,
+    dir_writable: bool,
+) -> UpdateCheckResult {
+    let latest_version = release
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+
+    if !is_newer_version(current_version, &latest_version) {
+        return UpdateCheckResult {
+            update_available: false,
+            current_version: current_version.to_string(),
+            latest_version,
+            release_notes: release.body.clone(),
+            release_url: release.html_url.clone(),
+            update_mode: "none".to_string(),
+            download_url: String::new(),
+            expected_sha256: String::new(),
+            asset_name: String::new(),
+        };
+    }
+
+    let engine_unchanged = manifest
+        .map(|m| m.engine_version.is_empty() || m.engine_version == current_engine_version)
+        .unwrap_or(true);
+
+    let app_asset = release.assets.iter().find(|a| {
+        let lower = a.name.to_ascii_lowercase();
+        lower == "castplay.exe" || lower == "castplay-win-x64.exe"
+    });
+    let installer_asset = release.assets.iter().find(|a| {
+        let lower = a.name.to_ascii_lowercase();
+        lower.starts_with("castplay-setup") && lower.ends_with(".exe")
+    });
+
+    if dir_writable && engine_unchanged {
+        if let Some(asset) = app_asset {
+            if let Some(sha) = checksums
+                .get(&asset.name.to_ascii_lowercase())
+                .and_then(|s| normalize_sha256(s))
+            {
+                return UpdateCheckResult {
+                    update_available: true,
+                    current_version: current_version.to_string(),
+                    latest_version,
+                    release_notes: release.body.clone(),
+                    release_url: release.html_url.clone(),
+                    update_mode: "fast".to_string(),
+                    download_url: asset.browser_download_url.clone(),
+                    expected_sha256: sha,
+                    asset_name: asset.name.clone(),
+                };
+            }
+        }
+    }
+
+    if let Some(asset) = installer_asset {
+        let sha = checksums
+            .get(&asset.name.to_ascii_lowercase())
+            .and_then(|s| normalize_sha256(s))
+            .unwrap_or_default();
+        return UpdateCheckResult {
+            update_available: true,
+            current_version: current_version.to_string(),
+            latest_version,
+            release_notes: release.body.clone(),
+            release_url: release.html_url.clone(),
+            update_mode: "installer".to_string(),
+            download_url: asset.browser_download_url.clone(),
+            expected_sha256: sha,
+            asset_name: asset.name.clone(),
+        };
+    }
+
+    UpdateCheckResult {
+        update_available: true,
+        current_version: current_version.to_string(),
+        latest_version,
+        release_notes: release.body.clone(),
+        release_url: release.html_url.clone(),
+        update_mode: "none".to_string(),
+        download_url: String::new(),
+        expected_sha256: String::new(),
+        asset_name: String::new(),
+    }
+}
+
+/// Checks GitHub Releases for a newer version of CastPlay using separate per-request timeouts
+/// for the GitHub Releases API JSON (`release_timeout_ms`) and the manifest / checksums asset
+/// fetches (`manifest_timeout_ms`, accounting for CDN redirects).
+pub async fn check_for_updates(
+    release_timeout_ms: u64,
+    manifest_timeout_ms: u64,
+) -> Result<UpdateCheckResult, String> {
+    let release_timeout = Duration::from_millis(release_timeout_ms.max(1500));
+    let manifest_timeout = Duration::from_millis(manifest_timeout_ms.max(3000));
+    let connect_timeout = Duration::from_millis(release_timeout_ms.clamp(1500, 5000));
+
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(timeout_ms.max(1000)))
+        .connect_timeout(connect_timeout)
         .user_agent(format!("CastPlay/{CURRENT_APP_VERSION}"))
         .build()
         .map_err(|e| format!("HTTP client error: {e}"))?;
 
     let resp = client
         .get(GITHUB_LATEST_RELEASE_URL)
+        .timeout(release_timeout)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -186,24 +340,24 @@ pub async fn check_for_updates(timeout_ms: u64) -> Result<UpdateCheckResult, Str
         .await
         .map_err(|e| format!("Invalid release JSON: {e}"))?;
 
-    let latest_version = release.tag_name.trim().trim_start_matches(['v', 'V']).to_string();
-    let update_available = is_newer_version(CURRENT_APP_VERSION, &latest_version);
+    let latest_version = release
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
 
-    if !update_available {
-        return Ok(UpdateCheckResult {
-            update_available: false,
-            current_version: CURRENT_APP_VERSION.to_string(),
-            latest_version,
-            release_notes: release.body,
-            release_url: release.html_url,
-            update_mode: "none".to_string(),
-            download_url: String::new(),
-            expected_sha256: String::new(),
-            asset_name: String::new(),
-        });
+    if !is_newer_version(CURRENT_APP_VERSION, &latest_version) {
+        return Ok(select_update_plan(
+            CURRENT_APP_VERSION,
+            CURRENT_ENGINE_VERSION,
+            &release,
+            None,
+            &HashMap::new(),
+            false,
+        ));
     }
 
-    // Fetch optional update-manifest.json and/or SHA256SUMS.txt for verified checksums
+    // Fetch update-manifest.json and/or SHA256SUMS.txt with dedicated manifest timeout
     let mut checksums: HashMap<String, String> = HashMap::new();
     let mut manifest: Option<UpdateManifest> = None;
 
@@ -212,122 +366,131 @@ pub async fn check_for_updates(timeout_ms: u64) -> Result<UpdateCheckResult, Str
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case("update-manifest.json"))
     {
-        if let Ok(r) = client.get(&m_asset.browser_download_url).send().await {
+        if let Ok(r) = client
+            .get(&m_asset.browser_download_url)
+            .timeout(manifest_timeout)
+            .send()
+            .await
+        {
             if r.status().is_success() {
                 if let Ok(m) = r.json::<UpdateManifest>().await {
-                    if !m.app_exe_name.is_empty() && !m.app_sha256.is_empty() {
-                        checksums.insert(
-                            m.app_exe_name.to_ascii_lowercase(),
-                            m.app_sha256.to_ascii_lowercase(),
-                        );
+                    let version_matches = m.version.trim().is_empty()
+                        || parse_semver(&m.version) == parse_semver(&latest_version);
+                    if version_matches {
+                        if !m.app_exe_name.is_empty() {
+                            if let Some(sha) = normalize_sha256(&m.app_sha256) {
+                                checksums.insert(m.app_exe_name.to_ascii_lowercase(), sha);
+                            }
+                        }
+                        if !m.installer_name.is_empty() {
+                            if let Some(sha) = normalize_sha256(&m.installer_sha256) {
+                                checksums.insert(m.installer_name.to_ascii_lowercase(), sha);
+                            }
+                        }
+                        manifest = Some(m);
                     }
-                    if !m.installer_name.is_empty() && !m.installer_sha256.is_empty() {
-                        checksums.insert(
-                            m.installer_name.to_ascii_lowercase(),
-                            m.installer_sha256.to_ascii_lowercase(),
-                        );
-                    }
-                    manifest = Some(m);
                 }
             }
         }
     }
 
-    if checksums.is_empty() {
+    // Fall back to SHA256SUMS.txt if manifest was missing or lacked any required asset hash
+    let app_key = release
+        .assets
+        .iter()
+        .find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            lower == "castplay.exe" || lower == "castplay-win-x64.exe"
+        })
+        .map(|a| a.name.to_ascii_lowercase());
+    let installer_key = release
+        .assets
+        .iter()
+        .find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            lower.starts_with("castplay-setup") && lower.ends_with(".exe")
+        })
+        .map(|a| a.name.to_ascii_lowercase());
+
+    let missing_hash = app_key
+        .as_ref()
+        .is_some_and(|k| !checksums.contains_key(k))
+        || installer_key
+            .as_ref()
+            .is_some_and(|k| !checksums.contains_key(k));
+
+    if checksums.is_empty() || missing_hash {
         if let Some(sums_asset) = release.assets.iter().find(|a| {
             let n = a.name.to_ascii_lowercase();
             n == "sha256sums.txt" || n.ends_with(".sha256")
         }) {
-            if let Ok(r) = client.get(&sums_asset.browser_download_url).send().await {
+            if let Ok(r) = client
+                .get(&sums_asset.browser_download_url)
+                .timeout(manifest_timeout)
+                .send()
+                .await
+            {
                 if r.status().is_success() {
                     if let Ok(text) = r.text().await {
-                        checksums.extend(parse_sha256_sums(&text));
+                        for (k, v) in parse_sha256_sums(&text) {
+                            checksums.entry(k).or_insert(v);
+                        }
                     }
                 }
             }
         }
     }
 
-    let engine_unchanged = manifest
-        .as_ref()
-        .map(|m| m.engine_version.is_empty() || m.engine_version == CURRENT_ENGINE_VERSION)
-        .unwrap_or(true);
     let writable = is_current_exe_dir_writable();
-
-    // Prefer fast app-only binary swap when directory is writable & engine is unchanged
-    let app_asset = release.assets.iter().find(|a| {
-        let lower = a.name.to_ascii_lowercase();
-        lower == "castplay.exe" || lower == "castplay-win-x64.exe"
-    });
-    let installer_asset = release.assets.iter().find(|a| {
-        let lower = a.name.to_ascii_lowercase();
-        lower.starts_with("castplay-setup") && lower.ends_with(".exe")
-    });
-
-    if writable && engine_unchanged {
-        if let Some(asset) = app_asset {
-            if let Some(sha) = checksums.get(&asset.name.to_ascii_lowercase()) {
-                return Ok(UpdateCheckResult {
-                    update_available: true,
-                    current_version: CURRENT_APP_VERSION.to_string(),
-                    latest_version,
-                    release_notes: release.body,
-                    release_url: release.html_url,
-                    update_mode: "fast".to_string(),
-                    download_url: asset.browser_download_url.clone(),
-                    expected_sha256: sha.clone(),
-                    asset_name: asset.name.clone(),
-                });
-            }
-        }
-    }
-
-    if let Some(asset) = installer_asset {
-        let sha = checksums
-            .get(&asset.name.to_ascii_lowercase())
-            .cloned()
-            .unwrap_or_default();
-        return Ok(UpdateCheckResult {
-            update_available: true,
-            current_version: CURRENT_APP_VERSION.to_string(),
-            latest_version,
-            release_notes: release.body,
-            release_url: release.html_url,
-            update_mode: "installer".to_string(),
-            download_url: asset.browser_download_url.clone(),
-            expected_sha256: sha,
-            asset_name: asset.name.clone(),
-        });
-    }
-
-    Ok(UpdateCheckResult {
-        update_available: true,
-        current_version: CURRENT_APP_VERSION.to_string(),
-        latest_version,
-        release_notes: release.body,
-        release_url: release.html_url,
-        update_mode: "none".to_string(),
-        download_url: String::new(),
-        expected_sha256: String::new(),
-        asset_name: String::new(),
-    })
+    Ok(select_update_plan(
+        CURRENT_APP_VERSION,
+        CURRENT_ENGINE_VERSION,
+        &release,
+        manifest.as_ref(),
+        &checksums,
+        writable,
+    ))
 }
 
-/// Downloads the update asset, strictly verifies its SHA-256 checksum, and either:
-/// - swaps `CastPlay.exe` -> `CastPlay.exe.old` and relaunches (`fast` mode), or
-/// - launches the Inno Setup installer silently with `/VERYSILENT /NORESTART` (`installer` mode).
-pub async fn download_and_apply_update<F>(
+/// Verifies a computed SHA-256 hex digest against `expected_sha256`.
+/// Removes `staged_file` immediately on mismatch so untrusted bytes never remain on disk.
+fn verify_staged_sha256(
+    staged_file: &Path,
+    actual_sha: &str,
+    expected_sha256: &str,
+) -> Result<(), String> {
+    let Some(expected) = normalize_sha256(expected_sha256) else {
+        let _ = fs::remove_file(staged_file);
+        return Err(
+            "Missing or malformed SHA-256 checksum for update verification; aborting for safety."
+                .to_string(),
+        );
+    };
+    if !actual_sha.eq_ignore_ascii_case(&expected) {
+        let _ = fs::remove_file(staged_file);
+        return Err(format!(
+            "SHA-256 checksum mismatch! Expected {expected}, got {actual_sha}"
+        ));
+    }
+    Ok(())
+}
+
+/// Downloads the update asset to a temporary file and strictly verifies its SHA-256 checksum
+/// while the running app stays live (so network or hash errors never interrupt the user).
+pub async fn download_and_stage_update<F>(
     info: &UpdateCheckResult,
     on_progress: F,
-) -> Result<(), String>
+) -> Result<StagedUpdate, String>
 where
     F: Fn(UpdaterProgressEvent) + Send + Sync,
 {
     if info.download_url.is_empty() {
         return Err("No downloadable update asset found in this release.".to_string());
     }
-    if info.expected_sha256.len() != 64 {
-        return Err("Missing SHA-256 checksum for update verification; aborting for safety.".to_string());
+    if normalize_sha256(&info.expected_sha256).is_none() {
+        return Err(
+            "Missing SHA-256 checksum for update verification; aborting for safety.".to_string(),
+        );
     }
 
     on_progress(UpdaterProgressEvent {
@@ -338,6 +501,7 @@ where
     });
 
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(180))
         .user_agent(format!("CastPlay/{CURRENT_APP_VERSION}"))
         .build()
@@ -364,8 +528,8 @@ where
     };
 
     let tmp_path = target_dir.join(format!("CastPlay_update_{}.tmp", uuid::Uuid::new_v4()));
-    let mut file =
-        fs::File::create(&tmp_path).map_err(|e| format!("Failed to create temp update file: {e}"))?;
+    let mut file = fs::File::create(&tmp_path)
+        .map_err(|e| format!("Failed to create temp update file: {e}"))?;
 
     let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
@@ -376,11 +540,13 @@ where
         let chunk = match chunk_res {
             Ok(c) => c,
             Err(e) => {
+                drop(file);
                 let _ = fs::remove_file(&tmp_path);
                 return Err(format!("Stream download interrupted: {e}"));
             }
         };
         if let Err(e) = file.write_all(&chunk) {
+            drop(file);
             let _ = fs::remove_file(&tmp_path);
             return Err(format!("Failed to write update chunk: {e}"));
         }
@@ -401,6 +567,11 @@ where
             }
         }
     }
+    if let Err(e) = file.flush() {
+        drop(file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to flush downloaded update: {e}"));
+    }
     drop(file);
 
     on_progress(UpdaterProgressEvent {
@@ -416,13 +587,7 @@ where
         actual_sha.push_str(&format!("{b:02x}"));
     }
 
-    if !actual_sha.eq_ignore_ascii_case(&info.expected_sha256) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!(
-            "SHA-256 checksum mismatch! Expected {}, got {actual_sha}",
-            info.expected_sha256
-        ));
-    }
+    verify_staged_sha256(&tmp_path, &actual_sha, &info.expected_sha256)?;
 
     on_progress(UpdaterProgressEvent {
         stage: "applying".to_string(),
@@ -431,35 +596,73 @@ where
         latest_version: Some(info.latest_version.clone()),
     });
 
-    if info.update_mode == "fast" {
-        let current_exe =
-            std::env::current_exe().map_err(|e| format!("Cannot locate current executable: {e}"))?;
-        let old_exe = old_binary_path(&current_exe);
-        let _ = fs::remove_file(&old_exe);
-        fs::rename(&current_exe, &old_exe)
-            .map_err(|e| format!("Failed to stage old executable: {e}"))?;
+    Ok(StagedUpdate {
+        tmp_path,
+        update_mode: info.update_mode.clone(),
+    })
+}
 
-        if let Err(e) = fs::rename(&tmp_path, &current_exe) {
-            // Rollback if moving new exe fails
-            let _ = fs::rename(&old_exe, &current_exe);
-            let _ = fs::remove_file(&tmp_path);
-            return Err(format!("Failed to install new executable: {e}"));
-        }
+/// Atomically swaps `current_exe` -> `current_exe.old` and moves `staged_tmp` -> `current_exe`.
+/// Rolls back cleanly to the original binary if moving `staged_tmp` fails.
+fn swap_binary_with_rollback(current_exe: &Path, staged_tmp: &Path) -> Result<PathBuf, String> {
+    let old_exe = old_binary_path(current_exe);
+    let _ = fs::remove_file(&old_exe);
+    fs::rename(current_exe, &old_exe)
+        .map_err(|e| format!("Failed to stage old executable: {e}"))?;
 
-        std::process::Command::new(&current_exe)
-            .spawn()
-            .map_err(|e| format!("Failed to relaunch updated CastPlay: {e}"))?;
-        Ok(())
+    if let Err(e) = fs::rename(staged_tmp, current_exe) {
+        // Roll back immediately so the user is never left without CastPlay.exe
+        let _ = fs::rename(&old_exe, current_exe);
+        let _ = fs::remove_file(staged_tmp);
+        return Err(format!("Failed to install new executable: {e}"));
+    }
+
+    Ok(old_exe)
+}
+
+/// Performs the binary swap (`fast` mode) or prepares the silent installer (`installer` mode).
+/// Call AFTER stopping `uxplay.exe` and BEFORE releasing `NativeTray` + single-instance mutex
+/// and calling [`spawn_prepared_relaunch`].
+pub fn prepare_staged_update(staged: &StagedUpdate) -> Result<PreparedRelaunch, String> {
+    if staged.update_mode == "fast" {
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Cannot locate current executable: {e}"))?;
+        let old_exe = swap_binary_with_rollback(&current_exe, &staged.tmp_path)?;
+        Ok(PreparedRelaunch {
+            executable: current_exe,
+            args: vec![RELAUNCH_ARG.to_string()],
+            old_backup: Some(old_exe),
+        })
     } else {
-        let installer_exe = tmp_path.with_extension("exe");
-        fs::rename(&tmp_path, &installer_exe)
+        let installer_exe = staged.tmp_path.with_extension("exe");
+        fs::rename(&staged.tmp_path, &installer_exe)
             .map_err(|e| format!("Failed to prepare installer executable: {e}"))?;
+        Ok(PreparedRelaunch {
+            executable: installer_exe,
+            args: vec!["/VERYSILENT".to_string(), "/NORESTART".to_string()],
+            old_backup: None,
+        })
+    }
+}
 
-        std::process::Command::new(&installer_exe)
-            .args(["/VERYSILENT", "/NORESTART"])
-            .spawn()
-            .map_err(|e| format!("Failed to launch silent installer: {e}"))?;
-        Ok(())
+/// Spawns the prepared updated binary (or silent installer).
+/// If spawning a fast-swapped binary fails, restores `old_backup` -> `executable` automatically.
+pub fn spawn_prepared_relaunch(prepared: &PreparedRelaunch) -> Result<(), String> {
+    let res = std::process::Command::new(&prepared.executable)
+        .args(&prepared.args)
+        .spawn();
+
+    match res {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            if let Some(old_exe) = &prepared.old_backup {
+                if old_exe.exists() {
+                    let _ = fs::remove_file(&prepared.executable);
+                    let _ = fs::rename(old_exe, &prepared.executable);
+                }
+            }
+            Err(format!("Failed to launch updated CastPlay: {e}"))
+        }
     }
 }
 
@@ -467,15 +670,44 @@ where
 mod tests {
     use super::*;
 
+    fn sample_release_v161() -> GitHubRelease {
+        GitHubRelease {
+            tag_name: "v1.6.1".to_string(),
+            html_url: "https://github.com/Goichi24/CastPlay/releases/tag/v1.6.1".to_string(),
+            body: "Stability & performance optimizations".to_string(),
+            assets: vec![
+                GitHubAsset {
+                    name: "CastPlay.exe".to_string(),
+                    browser_download_url: "https://example.invalid/CastPlay.exe".to_string(),
+                },
+                GitHubAsset {
+                    name: "CastPlay-Setup-v1.6.1.exe".to_string(),
+                    browser_download_url: "https://example.invalid/CastPlay-Setup-v1.6.1.exe"
+                        .to_string(),
+                },
+                GitHubAsset {
+                    name: "SHA256SUMS.txt".to_string(),
+                    browser_download_url: "https://example.invalid/SHA256SUMS.txt".to_string(),
+                },
+                GitHubAsset {
+                    name: "update-manifest.json".to_string(),
+                    browser_download_url: "https://example.invalid/update-manifest.json"
+                        .to_string(),
+                },
+            ],
+        }
+    }
+
     #[test]
     fn compares_semver_versions_accurately() {
         assert!(is_newer_version("1.5.0", "1.6.0"));
         assert!(is_newer_version("1.5.0", "v1.6.0"));
         assert!(is_newer_version("1.6.0", "1.6.1"));
+        assert!(is_newer_version("1.6.0", "v1.6.1"));
         assert!(is_newer_version("1.6.0", "2.0.0"));
-        assert!(!is_newer_version("1.6.0", "1.6.0"));
-        assert!(!is_newer_version("1.6.0", "v1.6.0"));
-        assert!(!is_newer_version("1.6.0", "1.5.9"));
+        assert!(!is_newer_version("1.6.1", "1.6.1"));
+        assert!(!is_newer_version("1.6.1", "v1.6.1"));
+        assert!(!is_newer_version("1.6.1", "1.6.0"));
         assert!(!is_newer_version("1.6.0", "invalid"));
     }
 
@@ -490,12 +722,15 @@ mod tests {
         );
 
         let sums = format!(
-            "# CastPlay checksums\n{hash}  CastPlay.exe\n{hash} *releases/CastPlay-Setup-v1.6.0.exe\n"
+            "# CastPlay checksums\n{hash}  CastPlay.exe\n{hash} *releases/CastPlay-Setup-v1.6.1.exe\n"
         );
         let parsed = parse_sha256_sums(&sums);
-        assert_eq!(parsed.get("castplay.exe").map(String::as_str), Some(hash.as_str()));
         assert_eq!(
-            parsed.get("castplay-setup-v1.6.0.exe").map(String::as_str),
+            parsed.get("castplay.exe").map(String::as_str),
+            Some(hash.as_str())
+        );
+        assert_eq!(
+            parsed.get("castplay-setup-v1.6.1.exe").map(String::as_str),
             Some(hash.as_str())
         );
     }
@@ -503,16 +738,120 @@ mod tests {
     #[test]
     fn parses_update_manifest_json() {
         let json = r#"{
-            "version": "1.6.0",
+            "version": "1.6.1",
             "engine_version": "1.74",
             "app_exe_name": "CastPlay.exe",
             "app_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "installer_name": "CastPlay-Setup-v1.6.0.exe",
+            "installer_name": "CastPlay-Setup-v1.6.1.exe",
             "installer_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }"#;
         let m: UpdateManifest = serde_json::from_str(json).expect("manifest parses");
-        assert_eq!(m.version, "1.6.0");
+        assert_eq!(m.version, "1.6.1");
         assert_eq!(m.engine_version, "1.74");
         assert_eq!(m.app_exe_name, "CastPlay.exe");
+    }
+
+    #[test]
+    fn selects_fast_swap_for_v160_to_v161_and_falls_back_to_installer_when_needed() {
+        let release = sample_release_v161();
+        let app_hash = "a".repeat(64);
+        let inst_hash = "b".repeat(64);
+        let manifest = UpdateManifest {
+            version: "1.6.1".to_string(),
+            engine_version: "1.74".to_string(),
+            app_exe_name: "CastPlay.exe".to_string(),
+            app_sha256: app_hash.clone(),
+            installer_name: "CastPlay-Setup-v1.6.1.exe".to_string(),
+            installer_sha256: inst_hash.clone(),
+        };
+        let mut checksums = HashMap::new();
+        checksums.insert("castplay.exe".to_string(), app_hash.clone());
+        checksums.insert("castplay-setup-v1.6.1.exe".to_string(), inst_hash.clone());
+
+        // Case 1: v1.6.0 -> v1.6.1 in writable %LocalAppData%\Programs\CastPlay with same engine -> fast swap
+        let fast = select_update_plan("1.6.0", "1.74", &release, Some(&manifest), &checksums, true);
+        assert!(fast.update_available);
+        assert_eq!(fast.current_version, "1.6.0");
+        assert_eq!(fast.latest_version, "1.6.1");
+        assert_eq!(fast.update_mode, "fast");
+        assert_eq!(fast.asset_name, "CastPlay.exe");
+        assert_eq!(fast.expected_sha256, app_hash);
+
+        // Case 2: Non-writable directory (e.g. legacy Program Files) -> fallback to installer
+        let inst_unwritable =
+            select_update_plan("1.6.0", "1.74", &release, Some(&manifest), &checksums, false);
+        assert!(inst_unwritable.update_available);
+        assert_eq!(inst_unwritable.update_mode, "installer");
+        assert_eq!(inst_unwritable.asset_name, "CastPlay-Setup-v1.6.1.exe");
+        assert_eq!(inst_unwritable.expected_sha256, inst_hash);
+
+        // Case 3: Engine version upgraded (1.74 -> 1.75) -> fallback to installer
+        let mut engine_bump = manifest.clone();
+        engine_bump.engine_version = "1.75".to_string();
+        let inst_engine = select_update_plan(
+            "1.6.0",
+            "1.74",
+            &release,
+            Some(&engine_bump),
+            &checksums,
+            true,
+        );
+        assert_eq!(inst_engine.update_mode, "installer");
+        assert_eq!(inst_engine.asset_name, "CastPlay-Setup-v1.6.1.exe");
+
+        // Case 4: Already on v1.6.1 -> no update
+        let same = select_update_plan("1.6.1", "1.74", &release, Some(&manifest), &checksums, true);
+        assert!(!same.update_available);
+        assert_eq!(same.update_mode, "none");
+    }
+
+    #[test]
+    fn rejects_sha256_mismatch_and_deletes_untrusted_temp_file() {
+        let dir = std::env::temp_dir().join(format!("castplay_upd_hash_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let tmp = dir.join("CastPlay_update.tmp");
+        fs::write(&tmp, b"corrupted payload").expect("write tmp");
+
+        let actual = compute_sha256_hex(b"corrupted payload");
+        let expected = compute_sha256_hex(b"authentic payload");
+
+        let err = verify_staged_sha256(&tmp, &actual, &expected).unwrap_err();
+        assert!(err.contains("SHA-256 checksum mismatch"));
+        assert!(!tmp.exists(), "temp file must be deleted on checksum mismatch");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fast_swap_replaces_binary_and_rolls_back_cleanly_on_error() {
+        let dir = std::env::temp_dir().join(format!("castplay_upd_swap_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create temp dir");
+
+        let exe = dir.join("CastPlay.exe");
+        let staged = dir.join("CastPlay_update.tmp");
+        fs::write(&exe, b"old-v1.6.0-binary").expect("write old exe");
+        fs::write(&staged, b"new-v1.6.1-binary").expect("write staged exe");
+
+        // Happy path: swap succeeds and creates CastPlay.exe.old
+        let old_backup = swap_binary_with_rollback(&exe, &staged).expect("swap should succeed");
+        assert_eq!(fs::read(&exe).expect("read new"), b"new-v1.6.1-binary");
+        assert_eq!(fs::read(&old_backup).expect("read old"), b"old-v1.6.0-binary");
+        assert!(!staged.exists());
+
+        // Cleanup removes CastPlay.exe.old
+        cleanup_old_binary_for_exe(&exe);
+        assert!(!old_backup.exists());
+
+        // Failure path: missing staged file must roll back CastPlay.exe.old -> CastPlay.exe
+        let missing_staged = dir.join("does_not_exist.tmp");
+        let err = swap_binary_with_rollback(&exe, &missing_staged).unwrap_err();
+        assert!(err.contains("Failed to install new executable"));
+        assert_eq!(
+            fs::read(&exe).expect("original exe must be restored"),
+            b"new-v1.6.1-binary"
+        );
+        assert!(!old_backup.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

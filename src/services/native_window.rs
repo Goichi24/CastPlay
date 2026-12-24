@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use crate::models::{GlassMaterialStyle, MonitorOption, WindowBounds};
+use crate::models::{MonitorOption, WindowBounds};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WinRect {
@@ -22,20 +22,15 @@ impl WinRect {
 
 #[cfg(windows)]
 use windows::{
-    core::{s, w},
+    core::w,
     Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT},
-    Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    },
     Win32::Graphics::Gdi::{
-        ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
+        ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow,
         HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
     },
-    Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
     Win32::UI::HiDpi::GetDpiForWindow,
     Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, EnumWindows, GetClassNameW, GetClientRect, GetCursorPos,
+        CreateWindowExW, DestroyWindow, EnumWindows, GetClassNameW, GetClientRect,
         GetParent, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindow,
         IsWindowVisible, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, GWL_EXSTYLE,
         GWL_STYLE, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
@@ -45,176 +40,6 @@ use windows::{
         WS_VISIBLE,
     },
 };
-
-/// Applies true Liquid Glass / Transparency according to the continuous `glass_opacity` slider (0..=100):
-/// - `0`: 100% Crystal Clear (ACCENT_DISABLED — crisp unblurred live desktop right behind the glass!)
-/// - `1..=99`: Continuous native Acrylic blur (`ACCENT_ENABLE_ACRYLICBLURBEHIND`, AccentFlags = 0)
-///   spanning Normal (`33`) through Frosted (`66`) to near-solid (`99`).
-/// - `100`: 100% Solid Opaque (`ACCENT_DISABLED` + opaque CSS).
-#[cfg(windows)]
-pub fn apply_liquid_glass_backdrop(
-    hwnd_raw: isize,
-    is_dark: bool,
-    glass_opacity: u8,
-    material_style: GlassMaterialStyle,
-    glass_tint: u8,
-) {
-    if hwnd_raw == 0 {
-        return;
-    }
-    let hwnd = HWND(hwnd_raw as *mut _);
-    let os_transparency_enabled = crate::services::system_check::is_windows_transparency_enabled();
-
-    unsafe {
-        let dark_val: i32 = if is_dark { 1 } else { 0 };
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            &dark_val as *const _ as *const _,
-            std::mem::size_of::<i32>() as u32,
-        );
-
-        let corner_val: u32 = DWMWCP_ROUND.0 as u32;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner_val as *const _ as *const _,
-            std::mem::size_of::<u32>() as u32,
-        );
-
-        let none_val: u32 = DWMSBT_NONE.0 as u32;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_SYSTEMBACKDROP_TYPE,
-            &none_val as *const _ as *const _,
-            std::mem::size_of::<u32>() as u32,
-        );
-
-        let clamped = glass_opacity.min(100);
-        let enable_acrylic = os_transparency_enabled && clamped > 0 && clamped < 100;
-        apply_acrylic_composition(
-            hwnd,
-            is_dark,
-            enable_acrylic,
-            clamped,
-            material_style,
-            glass_tint.min(100),
-        );
-    }
-}
-
-#[cfg(windows)]
-unsafe fn apply_acrylic_composition(
-    hwnd: HWND,
-    is_dark: bool,
-    enable_acrylic: bool,
-    glass_opacity: u8,
-    material_style: GlassMaterialStyle,
-    glass_tint: u8,
-) {
-    #[repr(C)]
-    struct AccentPolicy {
-        accent_state: u32,
-        accent_flags: u32,
-        gradient_color: u32,
-        animation_id: u32,
-    }
-
-    #[repr(C)]
-    struct WindowCompositionAttribData {
-        attrib: u32,
-        pv_data: *mut std::ffi::c_void,
-        cb_data: usize,
-    }
-
-    type SetWindowCompositionAttributeFn =
-        unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
-
-    const WCA_ACCENT_POLICY: u32 = 19;
-    const ACCENT_DISABLED: u32 = 0;
-    const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
-
-    let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else {
-        return;
-    };
-    let Some(proc_addr) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else {
-        return;
-    };
-    let set_wca: SetWindowCompositionAttributeFn = std::mem::transmute(proc_addr);
-
-    // Single smooth continuous power curve from 1..=99 modulated seamlessly by MaterialStyle & GlassTint
-    let alpha: u8 = if !enable_acrylic {
-        0
-    } else {
-        let t = (glass_opacity as f32) / 100.0;
-        let tint_norm = (glass_tint as f32) / 100.0;
-        let style_scale = match material_style {
-            GlassMaterialStyle::Clear => 0.62,
-            GlassMaterialStyle::Regular => 1.0,
-            GlassMaterialStyle::Frosted => 1.18,
-            GlassMaterialStyle::Tinted => 1.06,
-        };
-        let max_alpha = if is_dark { 240.0 } else { 246.0 };
-        let base = 4.0 + t.powf(1.24) * (max_alpha - 4.0);
-        let tinted = base * style_scale + tint_norm * 18.0 * (1.0 - t * 0.65);
-        tinted.round().clamp(1.0, 248.0) as u8
-    };
-
-    // Cool sapphire-obsidian Dark Mode & airy crystal Light Mode (0xAABBGGRR)
-    let (r, g, b): (u32, u32, u32) = if is_dark {
-        (0x0E, 0x13, 0x1F)
-    } else {
-        (0xF6, 0xF9, 0xFF)
-    };
-    let gradient_color: u32 = ((alpha as u32) << 24) | (b << 16) | (g << 8) | r;
-
-    let mut policy = AccentPolicy {
-        accent_state: if enable_acrylic {
-            ACCENT_ENABLE_ACRYLICBLURBEHIND
-        } else {
-            ACCENT_DISABLED
-        },
-        accent_flags: 0,
-        gradient_color,
-        animation_id: 0,
-    };
-    let mut data = WindowCompositionAttribData {
-        attrib: WCA_ACCENT_POLICY,
-        pv_data: &mut policy as *mut _ as *mut _,
-        cb_data: std::mem::size_of::<AccentPolicy>(),
-    };
-    let _ = set_wca(hwnd, &mut data);
-}
-
-#[cfg(not(windows))]
-pub fn apply_liquid_glass_backdrop(
-    _hwnd_raw: isize,
-    _is_dark: bool,
-    _glass_opacity: u8,
-    _material_style: GlassMaterialStyle,
-    _glass_tint: u8,
-) {}
-
-/// Updates immersive dark mode titlebar attribute on standard decorated windows (e.g. Display Window).
-#[cfg(windows)]
-pub fn apply_dark_titlebar(hwnd_raw: isize, is_dark: bool) {
-    if hwnd_raw == 0 {
-        return;
-    }
-    let hwnd = HWND(hwnd_raw as *mut _);
-    unsafe {
-        let dark_val: i32 = if is_dark { 1 } else { 0 };
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            &dark_val as *const _ as *const _,
-            std::mem::size_of::<i32>() as u32,
-        );
-    }
-}
-
-#[cfg(not(windows))]
-pub fn apply_dark_titlebar(_hwnd_raw: isize, _is_dark: bool) {}
 
 /// Finds a visible top-level GStreamer / Direct3D11 video window owned by `process_id`.
 #[cfg(windows)]
@@ -283,53 +108,6 @@ pub fn is_valid_window(hwnd_raw: isize) -> bool {
 #[cfg(not(windows))]
 pub fn is_valid_window(_hwnd_raw: isize) -> bool {
     false
-}
-
-/// Returns `(cursor_x, cursor_y, work_area, monitor_bounds)` in physical screen pixels for the monitor under cursor.
-#[cfg(windows)]
-pub fn get_monitor_work_area_at_cursor() -> (i32, i32, WinRect, WinRect) {
-    unsafe {
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-        let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetMonitorInfoW(monitor, &mut info).as_bool() {
-            let work = WinRect {
-                left: info.rcWork.left,
-                top: info.rcWork.top,
-                right: info.rcWork.right,
-                bottom: info.rcWork.bottom,
-            };
-            let mon = WinRect {
-                left: info.rcMonitor.left,
-                top: info.rcMonitor.top,
-                right: info.rcMonitor.right,
-                bottom: info.rcMonitor.bottom,
-            };
-            return (pt.x, pt.y, work, mon);
-        }
-        let fallback = WinRect {
-            left: 0,
-            top: 0,
-            right: 1920,
-            bottom: 1080,
-        };
-        (pt.x, pt.y, fallback, fallback)
-    }
-}
-
-#[cfg(not(windows))]
-pub fn get_monitor_work_area_at_cursor() -> (i32, i32, WinRect, WinRect) {
-    let r = WinRect {
-        left: 0,
-        top: 0,
-        right: 1920,
-        bottom: 1080,
-    };
-    (960, 540, r, r)
 }
 
 #[cfg(windows)]
@@ -457,11 +235,6 @@ impl VideoHostController {
                 ..Default::default()
             })),
         }
-    }
-
-    pub fn embedded_video_hwnd(&self) -> isize {
-        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.embedded_video_hwnd
     }
 
     pub fn has_embedded_video(&self) -> bool {

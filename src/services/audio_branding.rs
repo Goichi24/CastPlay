@@ -20,6 +20,7 @@ pub fn volume_percent_to_scalar(percent: u8) -> f32 {
 }
 
 /// Converts a WASAPI 0.0..=1.0 scalar back to a 0..=100 percentage.
+#[cfg(test)]
 pub fn scalar_to_volume_percent(scalar: f32) -> u8 {
     (scalar.clamp(0.0, 1.0) * 100.0).round() as u8
 }

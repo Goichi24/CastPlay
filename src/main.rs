@@ -1,18 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[allow(dead_code)]
 mod coordinator;
-#[allow(dead_code)]
 mod desktop_capture;
-#[allow(dead_code)]
 mod models;
-#[allow(dead_code)]
 mod services;
 mod ui;
-#[allow(dead_code)]
 mod wallpaper;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use coordinator::{AppCoordinator, UiCommand};
 use desktop_capture::{DesktopCapture, CAPTURE_PAD_PX};
@@ -20,16 +16,110 @@ use models::{DisplayMode, GlassMaterialStyle, WindowBounds};
 use rust_glass::app::WindowIcon;
 use rust_glass::prelude::*;
 use services::tray::{NativeTray, TrayAction};
+use services::updater::RELAUNCH_ARG;
 use ui::{
     home, parse_hex_color, stream_view, GearTabId, UiState, COMPACT_SIZE, EXPANDED_SIZE,
 };
 use wallpaper::WALLPAPERS;
 
+/// RAII guard for the Windows Named Mutex ensuring only one CastPlay instance runs per session.
+/// Released explicitly right before Auto-Updater relaunches the new binary so zero conflict occurs.
+struct SingleInstanceGuard {
+    #[cfg(windows)]
+    handle: isize,
+}
+
+impl SingleInstanceGuard {
+    #[cfg(windows)]
+    fn acquire_named(mutex_name: &str, retry_window: Duration) -> Option<Self> {
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+        use windows::Win32::System::Threading::CreateMutexW;
+
+        let wide: Vec<u16> = mutex_name.encode_utf16().chain(std::iter::once(0)).collect();
+        let deadline = Instant::now() + retry_window;
+
+        loop {
+            unsafe {
+                let Ok(handle) = CreateMutexW(None, false, PCWSTR(wide.as_ptr())) else {
+                    // Fail open if OS refuses mutex creation rather than blocking app launch
+                    return Some(Self { handle: 0 });
+                };
+                if GetLastError() != ERROR_ALREADY_EXISTS {
+                    return Some(Self {
+                        handle: handle.0 as isize,
+                    });
+                }
+                let _ = CloseHandle(handle);
+            }
+
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn acquire_named(_mutex_name: &str, _retry_window: Duration) -> Option<Self> {
+        Some(Self {})
+    }
+
+    fn acquire_app_instance(is_relaunch: bool) -> Option<Self> {
+        // After an Auto-Updater relaunch, allow up to 4s for the previous instance to finish exit.
+        let retry = if is_relaunch {
+            Duration::from_secs(4)
+        } else {
+            Duration::ZERO
+        };
+        Self::acquire_named("Local\\CastPlay_SingleInstance_Mutex_v1", retry)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            unsafe {
+                let _ = windows::Win32::Foundation::CloseHandle(
+                    windows::Win32::Foundation::HANDLE(self.handle as *mut _),
+                );
+            }
+            self.handle = 0;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn focus_existing_castplay_window() {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(None, w!("CastPlay")) {
+            if !hwnd.0.is_null() {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                }
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn focus_existing_castplay_window() {}
+
 struct CastPlayNativeApp {
     coord: Arc<AppCoordinator>,
     ui_state: UiState,
     tray: Option<NativeTray>,
+    instance_guard: Option<SingleInstanceGuard>,
     start_minimized: bool,
+    window_visible: bool,
 
     // Real behind-window Windows Desktop capture
     hwnd_raw: isize,
@@ -50,13 +140,18 @@ struct CastPlayNativeApp {
 }
 
 impl CastPlayNativeApp {
-    fn new(start_minimized: bool) -> Self {
-        let coord = AppCoordinator::new();
+    fn new(
+        coord: Arc<AppCoordinator>,
+        instance_guard: SingleInstanceGuard,
+        start_minimized: bool,
+    ) -> Self {
         Self {
             coord,
             ui_state: UiState::new(),
             tray: None,
+            instance_guard: Some(instance_guard),
             start_minimized,
+            window_visible: !start_minimized,
             hwnd_raw: 0,
             capture: None,
             live_img: None,
@@ -69,6 +164,30 @@ impl CastPlayNativeApp {
             custom_wp_dims: (0, 0),
             prev_stream_visible: false,
         }
+    }
+
+    fn show_main_window(&mut self, ctx: &mut Context) {
+        self.window_visible = true;
+        ctx.show_window();
+        if let Some(cap) = &self.capture {
+            cap.set_window_visible(true);
+            cap.notify_moved();
+        }
+    }
+
+    fn hide_main_window(&mut self, ctx: &mut Context) {
+        self.window_visible = false;
+        if let Some(cap) = &self.capture {
+            cap.set_window_visible(false);
+        }
+        ctx.hide_window();
+    }
+
+    fn teardown_shell_resources(&mut self) {
+        self.window_visible = false;
+        self.capture.take();
+        self.tray.take();
+        self.instance_guard.take();
     }
 
     fn apply_glass_material(&self, ctx: &mut Context, snap: &models::AppStateSnapshot) {
@@ -150,11 +269,15 @@ impl CastPlayNativeApp {
         snap: &models::AppStateSnapshot,
         in_live_video_stream: bool,
     ) {
-        // Pause DXGI desktop capture while Direct3D11 video fills the canvas so 60 FPS mirroring
-        // uses 0% extra capture GPU!
-        let want_live = snap.settings.live_desktop_refraction && !in_live_video_stream;
+        // Pause DXGI desktop capture while Direct3D11 video fills the canvas or window is hidden
+        // so 60 FPS mirroring & tray standby use 0% extra capture GPU!
+        let want_live =
+            self.window_visible && snap.settings.live_desktop_refraction && !in_live_video_stream;
 
         if let Some(cap) = &self.capture {
+            if let Some(recycled) = ctx.take_recycled_image_buffer() {
+                cap.recycle_buffer(recycled);
+            }
             if cap.is_enabled() != want_live {
                 cap.set_enabled(want_live);
             }
@@ -260,17 +383,14 @@ impl CastPlayNativeApp {
         }
     }
 
-    fn process_ui_commands(&mut self, ctx: &mut Context) {
+    fn process_ui_commands(&mut self, ctx: &mut Context) -> bool {
         for cmd in self.coord.drain_ui_commands() {
             match cmd {
                 UiCommand::ShowWindow => {
-                    ctx.show_window();
-                    if let Some(cap) = &self.capture {
-                        cap.notify_moved();
-                    }
+                    self.show_main_window(ctx);
                 }
                 UiCommand::HideWindow => {
-                    ctx.hide_window();
+                    self.hide_main_window(ctx);
                 }
                 UiCommand::ResizeLogical(w, h) => {
                     ctx.resize_window(w, h);
@@ -328,30 +448,43 @@ impl CastPlayNativeApp {
                         }
                     }
                 }
-                UiCommand::ExitApp => {
+                UiCommand::FinalizeUpdateAndExit(prepared) => {
+                    // Drop capture, NativeTray icon, and Single-Instance Mutex BEFORE spawning
+                    // the updated binary so zero ghost tray icons or mutex locks remain!
+                    self.teardown_shell_resources();
+                    if let Err(err) = services::updater::spawn_prepared_relaunch(&prepared) {
+                        eprintln!("CastPlay relaunch failed: {err}");
+                    }
                     ctx.close_window();
+                    return true;
+                }
+                UiCommand::ExitApp => {
+                    self.teardown_shell_resources();
+                    ctx.close_window();
+                    return true;
                 }
             }
         }
+        false
     }
 
     fn poll_tray(&mut self, ctx: &mut Context, snap: &models::AppStateSnapshot) {
-        let Some(tray) = &mut self.tray else { return };
-        let tooltip = self.coord.tray_tooltip();
-        tray.update_status(
-            &tooltip,
-            snap.is_running,
-            snap.stream_muted,
-            snap.effective_language == "en",
-        );
+        let actions = {
+            let Some(tray) = &mut self.tray else { return };
+            let tooltip = self.coord.tray_tooltip();
+            tray.update_status(
+                &tooltip,
+                snap.is_running,
+                snap.stream_muted,
+                snap.effective_language == "en",
+            );
+            tray.poll_actions()
+        };
 
-        for action in tray.poll_actions() {
+        for action in actions {
             match action {
                 TrayAction::ShowMain => {
-                    ctx.show_window();
-                    if let Some(cap) = &self.capture {
-                        cap.notify_moved();
-                    }
+                    self.show_main_window(ctx);
                 }
                 TrayAction::ToggleReceiver => {
                     let c = self.coord.clone();
@@ -366,7 +499,7 @@ impl CastPlayNativeApp {
                     self.coord.set_stream_volume(vol, true);
                 }
                 TrayAction::OpenSettings => {
-                    ctx.show_window();
+                    self.show_main_window(ctx);
                     self.ui_state.gear_open = true;
                     self.ui_state.active_tab = GearTabId::Settings;
                     self.coord.set_display_overlay_open(true);
@@ -421,7 +554,8 @@ impl App for CastPlayNativeApp {
                 self.tray = Some(t);
             }
             Err(e) => {
-                self.coord.log_event("TRAY", &format!("System Tray init failed: {e}"));
+                self.coord
+                    .log_event("TRAY", &format!("System Tray init failed: {e}"));
             }
         }
 
@@ -436,6 +570,7 @@ impl App for CastPlayNativeApp {
                     self.hwnd_raw,
                     waker,
                     snap.settings.live_desktop_refraction,
+                    !self.start_minimized,
                 ));
             }
         }
@@ -467,14 +602,25 @@ impl App for CastPlayNativeApp {
     }
 
     fn update(&mut self, ctx: &mut Context, _info: &FrameInfo) {
-        self.process_ui_commands(ctx);
+        if self.process_ui_commands(ctx) {
+            return;
+        }
 
         let snap = self.coord.snapshot();
+
+        // Drain native Windows System Tray actions (woken on demand by event-driven callbacks!)
+        self.poll_tray(ctx, &snap);
+
+        // If hidden to System Tray, skip backdrop capture & UI layout completely (0% idle GPU!)
+        if !self.window_visible {
+            if let Some(cap) = &self.capture {
+                cap.set_window_visible(false);
+            }
+            return;
+        }
+
         let disp = self.coord.display_snapshot();
         let is_en = snap.effective_language == "en";
-
-        // Drain native Windows System Tray actions (woken on demand by zero-GPU background bridge!)
-        self.poll_tray(ctx, &snap);
 
         // Auto-close Settings only on fresh transition into Stream Mode (never while Settings is open)
         if disp.visible && !self.prev_stream_visible {
@@ -558,7 +704,7 @@ impl App for CastPlayNativeApp {
             self.ui_state.gear_morph = Spring::new(if self.ui_state.gear_open { 1.0 } else { 0.0 });
         }
 
-        // Render active view matching CastPlay v1.6.0 exact layout (with silky crossfade morph!)
+        // Render active view matching CastPlay Native Rust layout (with silky crossfade morph!)
         let morph_val = self.ui_state.gear_morph.value.clamp(0.0, 1.0);
         if in_stream_mode {
             if self.ui_state.gear_open {
@@ -649,8 +795,9 @@ impl App for CastPlayNativeApp {
     }
 
     fn close_requested(&mut self, ctx: &mut Context) -> bool {
-        // Clicking native close (Alt+F4 or taskbar close) cleanly shuts down UxPlay & exits
+        // Clicking native close (Alt+F4 or taskbar close) cleanly shuts down UxPlay, Tray & exits
         self.coord.shutdown_and_exit();
+        self.teardown_shell_resources();
         ctx.close_window();
         true
     }
@@ -765,21 +912,51 @@ fn load_window_icon() -> Option<WindowIcon> {
     Some(WindowIcon { width, height, rgba })
 }
 
-fn parse_start_minimized<I, S>(args: I) -> bool
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CliFlags {
+    start_minimized: bool,
+    is_relaunch: bool,
+}
+
+fn parse_cli_flags<I, S>(args: I) -> CliFlags
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    args.into_iter()
-        .skip(1)
-        .any(|arg| arg.as_ref().eq_ignore_ascii_case("--minimized"))
+    let mut flags = CliFlags {
+        start_minimized: false,
+        is_relaunch: false,
+    };
+    for arg in args.into_iter().skip(1) {
+        let s = arg.as_ref();
+        if s.eq_ignore_ascii_case("--minimized") {
+            flags.start_minimized = true;
+        } else if s.eq_ignore_ascii_case(RELAUNCH_ARG) {
+            flags.is_relaunch = true;
+        }
+    }
+    flags
 }
 
 fn main() {
+    let cli = parse_cli_flags(std::env::args());
+
+    // Prevent duplicate CastPlay instances while permitting clean Auto-Updater relaunches
+    let Some(instance_guard) = SingleInstanceGuard::acquire_app_instance(cli.is_relaunch) else {
+        focus_existing_castplay_window();
+        return;
+    };
+
     services::updater::cleanup_old_binary();
     services::uxplay::cleanup_orphaned_temp_directories();
 
-    let start_minimized = parse_start_minimized(std::env::args());
+    let coord = match AppCoordinator::try_new() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("CastPlay initialization error: {e}");
+            std::process::exit(1);
+        }
+    };
 
     let options = Options {
         title: "CastPlay".into(),
@@ -791,12 +968,15 @@ fn main() {
         low_power: false,
         // When launched via Windows Startup Registry (`CastPlay.exe --minimized`),
         // keep the main window hidden directly in the System Tray with zero flash.
-        visible: !start_minimized,
+        visible: !cli.start_minimized,
         icon: load_window_icon(),
         ..Default::default()
     };
 
-    if let Err(e) = run(options, CastPlayNativeApp::new(start_minimized)) {
+    if let Err(e) = run(
+        options,
+        CastPlayNativeApp::new(coord, instance_guard, cli.start_minimized),
+    ) {
         eprintln!("CastPlay Native Rust error: {e}");
         std::process::exit(1);
     }
@@ -804,18 +984,45 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_start_minimized;
+    use super::*;
 
     #[test]
-    fn parses_minimized_cli_flag() {
-        assert!(!parse_start_minimized(["CastPlay.exe"]));
-        assert!(!parse_start_minimized(["CastPlay.exe", "--other"]));
-        assert!(parse_start_minimized(["CastPlay.exe", "--minimized"]));
-        assert!(parse_start_minimized(["CastPlay.exe", "--MINIMIZED"]));
-        assert!(parse_start_minimized([
-            "CastPlay.exe",
-            "--foo",
-            "--minimized"
-        ]));
+    fn parses_minimized_and_relaunch_cli_flags() {
+        assert_eq!(
+            parse_cli_flags(["CastPlay.exe"]),
+            CliFlags {
+                start_minimized: false,
+                is_relaunch: false,
+            }
+        );
+        assert_eq!(
+            parse_cli_flags(["CastPlay.exe", "--minimized"]),
+            CliFlags {
+                start_minimized: true,
+                is_relaunch: false,
+            }
+        );
+        assert_eq!(
+            parse_cli_flags(["CastPlay.exe", "--RELAUNCH", "--MINIMIZED"]),
+            CliFlags {
+                start_minimized: true,
+                is_relaunch: true,
+            }
+        );
+    }
+
+    #[test]
+    fn single_instance_mutex_blocks_duplicate_until_released() {
+        let name = format!("Local\\CastPlay_Test_Mutex_{}", uuid::Uuid::new_v4());
+        let first = SingleInstanceGuard::acquire_named(&name, Duration::ZERO);
+        assert!(first.is_some(), "first acquisition should succeed");
+
+        let duplicate = SingleInstanceGuard::acquire_named(&name, Duration::ZERO);
+        assert!(duplicate.is_none(), "second acquisition should be blocked");
+
+        // Releasing the guard (as Auto-Updater does before relaunch) unblocks the next instance
+        drop(first);
+        let after_release = SingleInstanceGuard::acquire_named(&name, Duration::from_millis(200));
+        assert!(after_release.is_some(), "re-acquisition after drop should succeed");
     }
 }
