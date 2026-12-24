@@ -1,40 +1,64 @@
 <div align="center">
 
-<img src="docs/hero-glass.svg" alt="CastPlay — Liquid Glass Edition" width="100%" />
+<a href="https://github.com/Goichi24/CastPlay/releases/latest">
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.0 — iOS 26 Liquid Glass Engine" width="100%" />
+</a>
 
 <br/><br/>
 
 <a href="README.md">🇺🇸 English</a> &nbsp;&nbsp;·&nbsp;&nbsp; <b>🇹🇭 ภาษาไทย</b>
 
-<br/>
+<br/><br/>
 
-<a href="https://github.com/Goichi24/CastPlay/releases/latest"><b>ดาวน์โหลด v1.6.0</b></a> &nbsp;•&nbsp;
-<a href="#หน้าตาโปรแกรม">หน้าตาโปรแกรม</a> &nbsp;•&nbsp;
-<a href="#วิธีใช้งาน">วิธีใช้งาน</a> &nbsp;•&nbsp;
-<a href="#โครงสร้างระบบ">โครงสร้างระบบ</a> &nbsp;•&nbsp;
-<a href="#วิวัฒนาการ">วิวัฒนาการ</a> &nbsp;•&nbsp;
+<a href="https://github.com/Goichi24/CastPlay/releases/latest">
+  <img src="https://img.shields.io/badge/ดาวน์โหลด-CastPlay%20v1.6.0-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlay v1.6.0" />
+</a>
+&nbsp;
+<a href="#โครงสร้างระบบ">
+  <img src="https://img.shields.io/badge/Engine-Native%20Rust%20%2B%20wgpu-6366f1?style=for-the-badge&logo=rust&logoColor=white" alt="Native Rust + wgpu" />
+</a>
+&nbsp;
+<a href="LICENSE">
+  <img src="https://img.shields.io/badge/License-GPL--3.0-10b981?style=for-the-badge&logo=gnu&logoColor=white" alt="GPL-3.0 License" />
+</a>
+
+<br/><br/>
+
+<a href="#จุดเด่นของ-castplay">จุดเด่น</a> &nbsp;·&nbsp;
+<a href="#หน้าตาโปรแกรม">หน้าตาโปรแกรม</a> &nbsp;·&nbsp;
+<a href="#วิธีใช้งาน">วิธีใช้งาน</a> &nbsp;·&nbsp;
+<a href="#โครงสร้างระบบ">โครงสร้างระบบ</a> &nbsp;·&nbsp;
+<a href="#วิวัฒนาการ">วิวัฒนาการ</a> &nbsp;·&nbsp;
 <a href="#วิธี-build">วิธี Build</a>
 
 </div>
 
----
+<br/>
 
-> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass Engine แท้ 100% (`v1.6.0`)** พร้อมการหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, **Rust mDNS** แบบเลือกการ์ดเครือข่าย และ **Windows Job Objects**
+> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.6.0`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, แอนิเมชันสปริง **iOS 26**, **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
+
+<br/>
+
+## จุดเด่นของ CastPlay
+
+<div align="center">
+  <img src="docs/features-glass-th.svg" alt="จุดเด่น CastPlay v1.6.0 ธีมกระจก iOS 26" width="100%" />
+</div>
 
 <br/>
 
 ## หน้าตาโปรแกรม
 
 <div align="center">
-  <img src="docs/screenshots/home-on-clear.jpg" alt="CastPlay กระจกใส ON" width="260" />
+  <img src="docs/screenshots/home-on-clear.jpg" alt="CastPlay กระจกใส ON" width="265" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/home-on-dark.jpg" alt="CastPlay กระจกเข้ม ON" width="260" />
+  <img src="docs/screenshots/home-on-dark.jpg" alt="CastPlay กระจกเข้ม ON" width="265" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/home-off-th.jpg" alt="CastPlay ภาษาไทย OFF" width="260" />
+  <img src="docs/screenshots/home-off-th.jpg" alt="CastPlay ภาษาไทย OFF" width="265" />
 </div>
 
 <p align="center">
-  <sub>ภาพจริงจาก CastPlay v1.5.0 บน Windows 11 — <b>กระจกใส (ON)</b> · <b>กระจกเข้ม (ON)</b> · <b>ภาษาไทย (OFF)</b></sub>
+  <sub><b>กระจกใส (ON)</b> &nbsp;·&nbsp; <b>กระจกเข้ม (ON)</b> &nbsp;·&nbsp; <b>ภาษาไทย (OFF)</b></sub>
 </p>
 
 <br/>
@@ -46,7 +70,7 @@
 </div>
 
 <p align="center">
-  <sub><b>หน้า Settings</b> (ปรับความใส 4 ระดับ, ธีมกระจก, สี Accent, ภาษา, เลือกการ์ดเน็ต) · <b>หน้า About</b> (Tech Stack & Release Notes)</sub>
+  <sub><b>หน้า Settings</b> (ปรับความใสกระจก, ธีม, สี Accent, ภาษา, เลือกการ์ดเน็ต) &nbsp;·&nbsp; <b>หน้า About</b> (Auto-Updater, Diagnostic Report &amp; Release Notes)</sub>
 </p>
 
 <details>
@@ -59,77 +83,59 @@
 
 <br/>
 
-| | จุดเด่นของ CastPlay |
-| :--- | :--- |
-| **Native Liquid Glass** | กระจก **wgpu Liquid Glass** เขียนด้วย Rust แท้ 100% หักเหพื้นหลังเดสก์ท็อปจริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication** พร้อมแอนิเมชันสปริง iOS 26 และ **0% Idle GPU** (ไม่ใช้ WebView2) |
-| **Rust Core** | หลังบ้าน **Tokio Async** พร้อม `CancellationToken`, debounce และ **Windows Job Objects** ไม่เหลือโปรเซส `uxplay.exe` ค้าง |
-| **mDNS เลือกการ์ดได้** | ผูกการกระจายสัญญาณตรงกับ `Wi-Fi`, `LAN` หรือ `VPN` (เช่น Radmin VPN) |
-| **เอนจินภาพ GPU** | **UxPlay + GStreamer D3D11** รองรับ H.264/H.265, **อัดวิดีโอ MP4 แบบ Zero-CPU** และ **แคปหน้าจอ Auto-Crop** |
-| **เสียง & หลายหน้าจอ** | ปุ่ม **Mute & Volume Slider (WASAPI2)** ซิงก์ระหว่างหน้าหลักกับ Native System Tray, **เลือกจอมอนิเตอร์แสดงผล**, และ **จำตำแหน่งหน้าต่างล่าสุด** (กันหน้าต่างหลุดจอ) |
-| **สถานะสด & แจ้งเตือน** | ตัวนับเวลาเชื่อมต่อ + ป้าย **`REC mm:ss`**, **แจ้งเตือน/เสียงตอนเชื่อมต่อ-หลุด**, **ประวัติอุปกรณ์ล่าสุด 10 เครื่อง**, และ **คัดลอกรายงานวินิจฉัย (Diagnostic Report)** ในคลิกเดียว |
-| **Auto-Updater (ไม่ติด UAC)** | เช็กอัปเดตสไตล์ Discord ตรวจ **SHA-256** ทุกครั้ง อัปเดตตัวเองใน `%LocalAppData%\Programs\CastPlay`, รองรับเปิดซ่อนลง Tray (`--minimized`) และ **กันคอม Sleep เฉพาะตอน Mirror จริง** |
-| **ความปลอดภัย & ภาษา** | ตั้ง **PIN 4 หลัก** ได้ + รองรับ **ไทย / อังกฤษ** ตรวจจับภาษา Windows อัตโนมัติ |
-
-<br/>
-
-## ดาวน์โหลด & SmartScreen
-
-1. ดาวน์โหลด **`CastPlay-Setup-v1.6.0.exe`** (~55 MB) จากหน้า **[Releases](https://github.com/Goichi24/CastPlay/releases/latest)**
-2. เปิดติดตั้งตามปกติ — ตัวติดตั้งตั้งค่ากฎ Windows Firewall ให้อัตโนมัติ
-
-> **หมายเหตุ SmartScreen:** โปรเจกต์นี้เป็นผลงาน Portfolio นักศึกษาที่ยังไม่มี Code Signing Certificate หากขึ้นหน้าสีฟ้า *"Windows protected your PC"* ให้กด **More info (ข้อมูลเพิ่มเติม) → Run anyway (เรียกใช้ต่อไป)** เพื่อติดตั้งได้ทันที *(ส่งไฟล์ให้ Microsoft Security Intelligence ตรวจสอบความปลอดภัยแล้ว)*
-
-<br/>
-
 ## วิธีใช้งาน
 
-1. เชื่อมต่อ **iPhone / iPad / Mac** และ **PC Windows** ให้อยู่ในวง **Wi-Fi / LAN เดียวกัน**
-2. เปิด **CastPlay** และเลือกการ์ดเครือข่ายให้ตรง (`Wi-Fi`, `LAN` หรือ `VPN`)
-3. กด **ปุ่มกลมกลางจอ (Power Orb)** ให้เป็น **ON** (หรือเปิดจาก **System Tray** มุมขวาล่าง)
+1. ดาวน์โหลด **`CastPlay-Setup-v1.6.0.exe`** (`55.8 MB`) จากหน้า **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)** แล้วติดตั้งตามปกติ *(ตั้งค่ากฎ Windows Firewall ให้อัตโนมัติ และติดตั้งลง `%LocalAppData%\Programs\CastPlay` เพื่อรองรับอัปเดตอัตโนมัติแบบไม่ติด UAC)*
+2. เชื่อมต่อ **iPhone / iPad / Mac** และ **PC Windows** ให้อยู่ในวง **Wi-Fi / LAN เดียวกัน**
+3. เปิด **CastPlay**, เลือกการ์ดเครือข่ายให้ตรง (`Wi-Fi`, `LAN` หรือ `VPN`) แล้วกด **ปุ่มกระจก Power Orb** ให้เป็น **ON**
 4. บนอุปกรณ์ Apple เปิด **Control Center → Screen Mirroring (การสะท้อนหน้าจอ)** แล้วเลือกชื่อ CastPlay ของเครื่องคุณ
-5. *(ถ้าตั้งค่าไว้)* กรอกรหัส **PIN 4 หลัก** ที่แสดงบนหน้าจอ
+5. *(ถ้าเปิดใช้งานไว้)* กรอกรหัส **PIN 4 หลัก** ที่แสดงบนหน้าจอ
+
+> [!NOTE]
+> **หมายเหตุ SmartScreen:** โปรเจกต์นี้เป็นผลงาน Portfolio นักศึกษาที่ยังไม่มี Code Signing Certificate หาก Windows แสดงหน้าสีฟ้า *"Windows protected your PC"* ให้กด **More info (ข้อมูลเพิ่มเติม) → Run anyway (เรียกใช้ต่อไป)** เพื่อติดตั้งได้ทันที และสามารถตรวจค่า SHA-256 ได้จากไฟล์ `SHA256SUMS.txt` บนหน้า Release
 
 <br/>
 
 ## โครงสร้างระบบ
 
 <div align="center">
-  <img src="docs/architecture-glass.svg" alt="โครงสร้างระบบ CastPlay" width="100%" />
+  <img src="docs/architecture-glass.svg" alt="โครงสร้างระบบ CastPlay v1.6.0 Native Rust" width="100%" />
 </div>
 
-การรัน `uxplay.exe` แยกเป็น **โปรเซสลูกภายนอก** ที่ดูแลด้วย Windows Job Object ช่วยแยกขอบเขตระหว่างตัวแอป CastPlay กับเอนจิน GPL-3.0 ได้ชัดเจน และปิดอัตโนมัติทุกครั้งที่ออกจากโปรแกรม
+<p align="center">
+  <sub>การรัน <code>uxplay.exe</code> แยกเป็นโปรเซสลูกภายใต้ <b>Windows Job Object</b> ช่วยแยกขอบเขตระหว่างตัวแอป CastPlay กับเอนจิน GPL-3.0 ได้ชัดเจน และปิดโปรเซสลูกอัตโนมัติทุกครั้งที่ออกจากโปรแกรม</sub>
+</p>
 
 <br/>
 
 ## วิวัฒนาการ
 
 <div align="center">
-  <img src="docs/size-evolution.svg" alt="กราฟขนาดตัวติดตั้งแต่ละเวอร์ชัน" width="100%" />
+  <img src="docs/size-evolution.svg" alt="กราฟวิวัฒนาการขนาดตัวติดตั้ง CastPlay" width="100%" />
 </div>
 
 <br/>
 
-| เวอร์ชัน | เทคโนโลยี | ขนาดตัวติดตั้ง | Tag |
+| เวอร์ชัน | สถาปัตยกรรม | ขนาดตัวติดตั้ง | Tag |
 | :--- | :--- | :---: | :---: |
 | **v1.0.0** | .NET 9 / WPF (`AirPlayReceiver`) | ~142 MB | [`v1.0.0`](https://github.com/Goichi24/CastPlay/tree/v1.0.0) |
 | **v1.1.0 – v1.1.3** | .NET 9 / WPF | ~142 MB | [`v1.1.0`](https://github.com/Goichi24/CastPlay/tree/v1.1.0) – [`v1.1.3`](https://github.com/Goichi24/CastPlay/tree/v1.1.3) |
-| **v1.2.0 – v1.2.1** | .NET 9 / WPF (เปลี่ยนชื่อเป็น **CastPlay**) | ~142–143 MB | เก็บไฟล์ติดตั้งแยก |
-| **v1.3.0 – v1.4.0** | .NET 9 / WPF | ~119 MB | เก็บไฟล์ติดตั้งแยก |
+| **v1.2.0 – v1.4.0** | .NET 9 / WPF (เปลี่ยนชื่อเป็น **CastPlay**) | ~119–143 MB | เก็บไฟล์ติดตั้งแยก |
 | **v1.4.1** | .NET 9 / WPF (เวอร์ชันสุดท้ายก่อนย้ายระบบ) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
-| **v1.5.0** | Rust + Tauri v2 + React | ~55 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
-| **v1.6.0** | **Native Rust + wgpu Liquid Glass แท้ 100% (`rust-glass` + DXGI)** | **~55 MB** | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
+| **v1.5.0** | Rust + Tauri v2 + React | ~55.9 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
+| **v1.6.0** | **Native Rust + wgpu Liquid Glass แท้ 100% (`rust-glass` + DXGI)** | **55.8 MB** | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
 
-ดูประวัติเต็มได้ที่ **[CHANGELOG.md](CHANGELOG.md)**
+ดูประวัติการเปลี่ยนแปลงทั้งหมดได้ที่ **[CHANGELOG.md](CHANGELOG.md)**
 
 <br/>
 
 ## วิธี Build
 
 <details>
-<summary><b>กดเพื่อดูสิ่งที่ต้องมีและคำสั่ง Build</b></summary>
+<summary><b>กดเพื่อดูสิ่งที่ต้องมีและคำสั่ง Build ด้วย Rust</b></summary>
 
 - **Rust toolchain** (`rustup` 1.90+, MSVC build tools) — ไม่ต้องใช้ Node.js หรือ WebView2
-- **[Inno Setup 6](https://jrsoftware.org/isinfo.php)** *(ตัวเลือกเสริมสำหรับสร้างตัวติดตั้ง)*
+- **[Inno Setup 6](https://jrsoftware.org/isinfo.php)** *(ตัวเลือกเสริมสำหรับสร้างตัวติดตั้ง `CastPlay-Setup-*.exe`)*
 - ไฟล์เอนจินวางใน `publish/win-x64/engine/` (`uxplay.exe` + GStreamer DLLs) — ไม่ได้นำขึ้น Git
 
 ```bash
@@ -144,9 +150,11 @@ cargo build --release   # Build ใช้งานจริง (target/release/C
 
 ## สัญญาอนุญาต
 
-- **[GNU GPL v3.0](LICENSE)** · เครดิตโอเพนซอร์ส (**UxPlay**, **GStreamer**, **FFmpeg**, **rust-glass**, **wgpu**, **winit**, **tray-icon**, Rust crates) ดูได้ที่ **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**
-- *AirPlay เป็นเครื่องหมายการค้าของ Apple Inc. CastPlay เป็นโปรเจกต์ Portfolio เพื่อการศึกษา*
+- **[GNU GPL v3.0](LICENSE)** · เครดิตโอเพนซอร์สครบทั้งหมด (**UxPlay**, **GStreamer**, **FFmpeg**, **rust-glass**, **wgpu**, **winit**, **tray-icon**, Rust crates) ดูได้ที่ **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**
+- *AirPlay เป็นเครื่องหมายการค้าจดทะเบียนของ Apple Inc. CastPlay เป็นโปรเจกต์ Portfolio นักศึกษาเพื่อการศึกษา*
+
+<br/>
 
 <div align="center">
-  <sub>Designed as a Liquid Glass showcase · <b>By.Goichi24</b></sub>
+  <sub>ออกแบบในสไตล์ <b>iOS 26 Liquid Glass</b> · Native Rust แท้ 100% · <b>By.Goichi24</b></sub>
 </div>

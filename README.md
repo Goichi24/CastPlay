@@ -1,136 +1,142 @@
 <div align="center">
 
-<img src="docs/hero-glass.svg" alt="CastPlay — Liquid Glass Edition" width="100%" />
+<a href="https://github.com/Goichi24/CastPlay/releases/latest">
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.0 — iOS 26 Liquid Glass Engine" width="100%" />
+</a>
 
 <br/><br/>
 
 <b>🇺🇸 English</b> &nbsp;&nbsp;·&nbsp;&nbsp; <a href="README.th.md">🇹🇭 ภาษาไทย</a>
 
-<br/>
+<br/><br/>
 
-<a href="https://github.com/Goichi24/CastPlay/releases/latest"><b>Download v1.6.0</b></a> &nbsp;•&nbsp;
-<a href="#preview">Preview</a> &nbsp;•&nbsp;
-<a href="#how-to-use">How to Use</a> &nbsp;•&nbsp;
-<a href="#architecture">Architecture</a> &nbsp;•&nbsp;
-<a href="#evolution">Evolution</a> &nbsp;•&nbsp;
+<a href="https://github.com/Goichi24/CastPlay/releases/latest">
+  <img src="https://img.shields.io/badge/Download-CastPlay%20v1.6.0-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" alt="Download CastPlay v1.6.0" />
+</a>
+&nbsp;
+<a href="#architecture">
+  <img src="https://img.shields.io/badge/Engine-Native%20Rust%20%2B%20wgpu-6366f1?style=for-the-badge&logo=rust&logoColor=white" alt="Native Rust + wgpu" />
+</a>
+&nbsp;
+<a href="LICENSE">
+  <img src="https://img.shields.io/badge/License-GPL--3.0-10b981?style=for-the-badge&logo=gnu&logoColor=white" alt="GPL-3.0 License" />
+</a>
+
+<br/><br/>
+
+<a href="#highlights">Highlights</a> &nbsp;·&nbsp;
+<a href="#preview">Preview</a> &nbsp;·&nbsp;
+<a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+<a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+<a href="#evolution">Evolution</a> &nbsp;·&nbsp;
 <a href="#build">Build</a>
 
 </div>
 
----
+<br/>
 
-> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass Engine (`v1.6.0`)** with real behind-window **DXGI Desktop Duplication** optical refraction, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
+> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.0`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **iOS 26 spring morphing**, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
+
+<br/>
+
+## Highlights
+
+<div align="center">
+  <img src="docs/features-glass-en.svg" alt="CastPlay v1.6.0 Liquid Glass Highlights" width="100%" />
+</div>
 
 <br/>
 
 ## Preview
 
 <div align="center">
-  <img src="docs/screenshots/home-on-clear.jpg" alt="CastPlay Clear Glass ON" width="260" />
+  <img src="docs/screenshots/home-on-clear.jpg" alt="CastPlay Clear Glass ON" width="265" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/home-on-dark.jpg" alt="CastPlay Dark Glass ON" width="260" />
+  <img src="docs/screenshots/home-on-dark.jpg" alt="CastPlay Dark Glass ON" width="265" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/home-off-th.jpg" alt="CastPlay Thai UI OFF" width="260" />
+  <img src="docs/screenshots/home-off-th.jpg" alt="CastPlay Thai Locale OFF" width="265" />
 </div>
 
 <p align="center">
-  <sub>Real screenshots of CastPlay v1.5.0 on Windows 11 — <b>Clear Glass (ON)</b> · <b>Dark Glass (ON)</b> · <b>Thai Locale (OFF)</b></sub>
+  <sub><b>Clear Glass (ON)</b> &nbsp;·&nbsp; <b>Dark Glass (ON)</b> &nbsp;·&nbsp; <b>Thai Locale (OFF)</b></sub>
 </p>
 
 <br/>
 
 <div align="center">
-  <img src="docs/screenshots/settings.jpg" alt="CastPlay Settings Tab" width="420" />
+  <img src="docs/screenshots/settings.jpg" alt="CastPlay Settings" width="420" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/about.jpg" alt="CastPlay About Tab" width="420" />
+  <img src="docs/screenshots/about.jpg" alt="CastPlay About" width="420" />
 </div>
 
 <p align="center">
-  <sub><b>Settings</b> (4-level opacity, theme, accent picker, language, adapter selector) · <b>About</b> (Tech Stack & Release Notes)</sub>
+  <sub><b>Settings</b> (Glass opacity, tint, theme, accent picker, language, adapter selector) &nbsp;·&nbsp; <b>About</b> (Auto-Updater, Diagnostics &amp; Release Notes)</sub>
 </p>
 
 <details>
-<summary><b>View Open Source Licenses screen</b></summary>
+<summary><b>Open Source Credits &amp; Licenses Preview</b></summary>
 <br/>
 <div align="center">
-  <img src="docs/screenshots/licenses.jpg" alt="CastPlay Open Source Credits & Licenses" width="680" />
+  <img src="docs/screenshots/licenses.jpg" alt="CastPlay Open Source Licenses" width="680" />
 </div>
 </details>
 
 <br/>
 
-| | What makes it different |
-| :--- | :--- |
-| **Native Liquid Glass** | 100% Native Rust **wgpu** GPU-rendered optical Liquid Glass with live behind-window **DXGI Desktop Duplication** refraction, iOS 26 spring morphing, and **0% idle GPU** (zero WebView2 overhead). |
-| **Rust Core** | Non-blocking **Tokio Async** backend with `CancellationToken`, debounce, and **Windows Job Objects** (zero lingering `uxplay.exe`). |
-| **Adapter-Bound mDNS** | Bind AirPlay discovery directly to `Wi-Fi`, `LAN`, or `VPN` (e.g. Radmin VPN). |
-| **GPU Media Engine** | External **UxPlay + GStreamer D3D11** pipeline with H.264/H.265 decoding, **Zero-CPU MP4 recording**, and **Auto-Crop screenshots**. |
-| **Audio & Multi-Monitor** | Synced **WASAPI2 Mute & Volume Slider** (in-app & Native System Tray), **Target Monitor selector**, and **Window Bounds persistence** with off-screen recovery. |
-| **Live Status & Alerts** | Real-time **session & `REC mm:ss` timers**, **connection notifications + sound**, **Recent Devices history**, and one-click **Diagnostic Report**. |
-| **Auto-Updater (No UAC)** | Discord-style startup check with **SHA-256 verification**, fast binary self-swap in `%LocalAppData%\Programs\CastPlay`, `--minimized` silent tray startup, and **Mirroring-Only Smart Sleep**. |
-| **Security & Locale** | Optional **4-digit Access PIN** + bilingual **Thai / English** UI with automatic Windows locale detection. |
+## Quick Start
 
-<br/>
+1. Download **`CastPlay-Setup-v1.6.0.exe`** (`55.8 MB`) from **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)** and run the installer *(automatically configures Windows Firewall and installs to `%LocalAppData%\Programs\CastPlay` for future Zero-UAC auto-updates)*.
+2. Connect your **iPhone / iPad / Mac** and **Windows PC** to the **same Wi-Fi / LAN** network.
+3. Open **CastPlay**, pick your network adapter if needed (`Wi-Fi`, `LAN`, or `VPN`), and press the crystal **Power Orb** to **ON**.
+4. On your Apple device, open **Control Center → Screen Mirroring** and choose your CastPlay PC name.
+5. *(Optional)* Enter the **4-digit Access PIN** if enabled.
 
-## Download & SmartScreen
-
-1. Download **`CastPlay-Setup-v1.6.0.exe`** (~55 MB) from **[Releases](https://github.com/Goichi24/CastPlay/releases/latest)**.
-2. Run the installer — it configures Windows Firewall rules automatically.
-
-> **SmartScreen note:** Because this is a student portfolio project without a paid Code Signing Certificate, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway** to install. *(A review submission has also been sent to Microsoft Security Intelligence.)*
-
-<br/>
-
-## How to Use
-
-1. Connect your **iPhone / iPad / Mac** and **Windows PC** to the **same Wi-Fi / LAN** network.
-2. Open **CastPlay** and choose your network adapter if needed (`Wi-Fi`, `LAN`, or `VPN`).
-3. Toggle the crystal **Power Orb** to **ON** (or click **Start AirPlay** from the System Tray).
-4. On your Apple device: **Control Center → Screen Mirroring** → select your CastPlay PC name.
-5. *(Optional)* Enter the **4-digit PIN** if enabled.
+> [!NOTE]
+> **Windows SmartScreen:** Because CastPlay is an independent student portfolio project without a paid Code Signing Certificate, Windows may display *"Windows protected your PC"*. Click **More info → Run anyway** to install, or verify integrity anytime via `SHA256SUMS.txt` on the Release page.
 
 <br/>
 
 ## Architecture
 
 <div align="center">
-  <img src="docs/architecture-glass.svg" alt="CastPlay Architecture" width="100%" />
+  <img src="docs/architecture-glass.svg" alt="CastPlay v1.6.0 Native Rust Architecture" width="100%" />
 </div>
 
-Running `uxplay.exe` as a **supervised child process** cleanly decouples the **CastPlay** shell from the **GPL-3.0** media engine and guarantees automatic cleanup on exit.
+<p align="center">
+  <sub>Running <code>uxplay.exe</code> as a supervised child process inside a <b>Windows Job Object</b> cleanly decouples the <b>CastPlay</b> shell from the GPL-3.0 media engine and guarantees zero lingering background processes on exit.</sub>
+</p>
 
 <br/>
 
 ## Evolution
 
 <div align="center">
-  <img src="docs/size-evolution.svg" alt="Installer Size Evolution" width="100%" />
+  <img src="docs/size-evolution.svg" alt="CastPlay Architecture and Installer Size Evolution" width="100%" />
 </div>
 
 <br/>
 
-| Version | Stack | Installer | Tag |
+| Version | Architecture | Installer | Tag |
 | :--- | :--- | :---: | :---: |
 | **v1.0.0** | .NET 9 / WPF (`AirPlayReceiver`) | ~142 MB | [`v1.0.0`](https://github.com/Goichi24/CastPlay/tree/v1.0.0) |
 | **v1.1.0 – v1.1.3** | .NET 9 / WPF | ~142 MB | [`v1.1.0`](https://github.com/Goichi24/CastPlay/tree/v1.1.0) – [`v1.1.3`](https://github.com/Goichi24/CastPlay/tree/v1.1.3) |
-| **v1.2.0 – v1.2.1** | .NET 9 / WPF (rebranded to **CastPlay**) | ~142–143 MB | Binary archive |
-| **v1.3.0 – v1.4.0** | .NET 9 / WPF | ~119 MB | Binary archive |
+| **v1.2.0 – v1.4.0** | .NET 9 / WPF (rebranded to **CastPlay**) | ~119–143 MB | Binary archive |
 | **v1.4.1** | .NET 9 / WPF (final legacy snapshot) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
-| **v1.5.0** | Rust + Tauri v2 + React | ~55 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
-| **v1.6.0** | **100% Native Rust + wgpu Liquid Glass (`rust-glass` + DXGI)** | **~55 MB** | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
+| **v1.5.0** | Rust + Tauri v2 + React | ~55.9 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
+| **v1.6.0** | **100% Native Rust + wgpu Liquid Glass (`rust-glass` + DXGI)** | **55.8 MB** | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
 
-Full notes in **[CHANGELOG.md](CHANGELOG.md)**.
+Full release history in **[CHANGELOG.md](CHANGELOG.md)**.
 
 <br/>
 
 ## Build
 
 <details>
-<summary><b>Show prerequisites & commands</b></summary>
+<summary><b>Show prerequisites &amp; Rust build commands</b></summary>
 
 - **Rust toolchain** (`rustup` 1.90+, MSVC build tools) — zero Node.js or WebView2 required
-- **[Inno Setup 6](https://jrsoftware.org/isinfo.php)** *(optional, for installer packaging)*
-- External engine placed in `publish/win-x64/engine/` (`uxplay.exe` + GStreamer DLLs) — excluded from git.
+- **[Inno Setup 6](https://jrsoftware.org/isinfo.php)** *(optional, for building `CastPlay-Setup-*.exe`)*
+- External media engine placed in `publish/win-x64/engine/` (`uxplay.exe` + GStreamer DLLs) — excluded from git
 
 ```bash
 cargo run               # Development
@@ -144,9 +150,11 @@ cargo build --release   # Production (target/release/CastPlay.exe)
 
 ## License
 
-- **[GNU GPL v3.0](LICENSE)** · Third-party credits (**UxPlay**, **GStreamer**, **FFmpeg**, **rust-glass**, **wgpu**, **winit**, **tray-icon**, Rust crates) in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.
+- **[GNU GPL v3.0](LICENSE)** · Full third-party credits (**UxPlay**, **GStreamer**, **FFmpeg**, **rust-glass**, **wgpu**, **winit**, **tray-icon**, Rust crates) in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.
 - *AirPlay is a registered trademark of Apple Inc. CastPlay is an independent student portfolio project.*
 
+<br/>
+
 <div align="center">
-  <sub>Designed as a Liquid Glass showcase · <b>By.Goichi24</b></sub>
+  <sub>Crafted in <b>iOS 26 Liquid Glass</b> style · 100% Native Rust · <b>By.Goichi24</b></sub>
 </div>

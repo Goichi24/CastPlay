@@ -1,49 +1,102 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 230" width="1200" height="230">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 284" width="1200" height="284">
   <defs>
     <linearGradient id="evBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#070d1a"/>
-      <stop offset="100%" stop-color="#0b1629"/>
+      <stop offset="0%" stop-color="#050b18"/>
+      <stop offset="50%" stop-color="#0a1630"/>
+      <stop offset="100%" stop-color="#081226"/>
     </linearGradient>
-    <linearGradient id="barOld" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#64748b" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#94a3b8" stop-opacity="0.80"/>
+    <radialGradient id="orbBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbMint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbPurple" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheet" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.09"/>
     </linearGradient>
-    <linearGradient id="barMid" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.72"/>
-      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.88"/>
+    <linearGradient id="sheetRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.52"/>
     </linearGradient>
-    <linearGradient id="barNew" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0ea5e9"/>
-      <stop offset="100%" stop-color="#22c55e"/>
+    <linearGradient id="topSpec" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
+    <linearGradient id="barLegacy" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#64748b" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#94a3b8" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="barWpf" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="barTauri" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="barNative" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <filter id="evBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="50"/>
+    </filter>
     <clipPath id="evClip">
-      <rect width="1200" height="230" rx="24"/>
+      <rect width="1200" height="284" rx="34"/>
     </clipPath>
   </defs>
 
-  <g clip-path="url(#evClip)" font-family="Segoe UI Variable, Segoe UI, system-ui, -apple-system, sans-serif">
-    <rect width="1200" height="230" fill="url(#evBg)"/>
-    <rect x="1" y="1" width="1198" height="228" rx="23" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1.2"/>
+  <g clip-path="url(#evClip)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif">
+    <rect width="1200" height="284" fill="url(#evBg)"/>
+    <circle cx="160" cy="60" r="190" fill="url(#orbBlue)" filter="url(#evBlur)"/>
+    <circle cx="1020" cy="240" r="210" fill="url(#orbMint)" filter="url(#evBlur)"/>
+    <circle cx="620" cy="20" r="170" fill="url(#orbPurple)" filter="url(#evBlur)"/>
 
-    <text x="54" y="46" fill="#e2e8f0" font-size="18" font-weight="700">Installer Size Evolution</text>
-    <text x="1146" y="46" text-anchor="end" fill="#4ade80" font-size="14" font-weight="700">−61% smaller in v1.5.0</text>
+    <!-- Inner Liquid Glass Sheet -->
+    <rect x="26" y="22" width="1148" height="240" rx="28" fill="url(#sheet)" stroke="url(#sheetRim)" stroke-width="1.3"/>
+    <line x1="100" y1="23.2" x2="1100" y2="23.2" stroke="url(#topSpec)" stroke-width="1.5"/>
+
+    <!-- Header -->
+    <text x="58" y="60" fill="#ffffff" font-size="19" font-weight="700" letter-spacing="-0.2">Architecture &amp; Installer Footprint</text>
+    <rect x="854" y="38" width="286" height="28" rx="14" fill="#34d399" fill-opacity="0.18" stroke="#6ee7b7" stroke-opacity="0.52" stroke-width="1"/>
+    <text x="997" y="56.5" text-anchor="middle" fill="#a7f3d0" font-size="12.5" font-weight="700">−61% vs v1.0 · Zero WebView2 RAM</text>
 
     <!-- Row 1: v1.0.0 -->
-    <text x="54" y="96" fill="#cbd5e1" font-size="14" font-weight="600">v1.0.0  (.NET 9 / WPF)</text>
-    <rect x="300" y="79" width="760" height="22" rx="11" fill="#ffffff" fill-opacity="0.07"/>
-    <rect x="300" y="79" width="740" height="22" rx="11" fill="url(#barOld)"/>
-    <text x="1080" y="96" fill="#cbd5e1" font-size="14" font-weight="700">~142 MB</text>
+    <text x="58" y="106" fill="#cbd5e1" font-size="13.5" font-weight="600">v1.0.0 · .NET 9 / WPF</text>
+    <rect x="326" y="90" width="710" height="22" rx="11" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.14" stroke-width="0.8"/>
+    <rect x="326" y="90" width="700" height="22" rx="11" fill="url(#barLegacy)"/>
+    <text x="1054" y="106" fill="#cbd5e1" font-size="13.5" font-weight="700">~142 MB</text>
 
     <!-- Row 2: v1.4.1 -->
-    <text x="54" y="142" fill="#cbd5e1" font-size="14" font-weight="600">v1.4.1  (.NET 9 / WPF)</text>
-    <rect x="300" y="125" width="760" height="22" rx="11" fill="#ffffff" fill-opacity="0.07"/>
-    <rect x="300" y="125" width="620" height="22" rx="11" fill="url(#barMid)"/>
-    <text x="1080" y="142" fill="#c7d2fe" font-size="14" font-weight="700">~119 MB</text>
+    <text x="58" y="148" fill="#cbd5e1" font-size="13.5" font-weight="600">v1.4.1 · .NET 9 / WPF</text>
+    <rect x="326" y="132" width="710" height="22" rx="11" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.14" stroke-width="0.8"/>
+    <rect x="326" y="132" width="586" height="22" rx="11" fill="url(#barWpf)"/>
+    <text x="1054" y="148" fill="#ddd6fe" font-size="13.5" font-weight="700">~119 MB</text>
 
     <!-- Row 3: v1.5.0 -->
-    <text x="54" y="188" fill="#ffffff" font-size="14" font-weight="700">v1.5.0  (Rust + Tauri v2)</text>
-    <rect x="300" y="171" width="760" height="22" rx="11" fill="#ffffff" fill-opacity="0.07"/>
-    <rect x="300" y="171" width="286" height="22" rx="11" fill="url(#barNew)"/>
-    <text x="1080" y="188" fill="#4ade80" font-size="14" font-weight="700">~55 MB</text>
+    <text x="58" y="190" fill="#e0f2fe" font-size="13.5" font-weight="600">v1.5.0 · Rust + Tauri v2</text>
+    <rect x="326" y="174" width="710" height="22" rx="11" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.14" stroke-width="0.8"/>
+    <rect x="326" y="174" width="276" height="22" rx="11" fill="url(#barTauri)"/>
+    <text x="614" y="190" fill="#94a3b8" font-size="12" font-weight="500">+ WebView2 process RAM</text>
+    <text x="1054" y="190" fill="#7dd3fc" font-size="13.5" font-weight="700">~55.9 MB</text>
+
+    <!-- Row 4: v1.6.0 Native Rust -->
+    <text x="58" y="232" fill="#ffffff" font-size="14" font-weight="700">v1.6.0 · Native Rust + wgpu</text>
+    <rect x="326" y="216" width="710" height="22" rx="11" fill="#ffffff" fill-opacity="0.10" stroke="#6ee7b7" stroke-opacity="0.38" stroke-width="1"/>
+    <rect x="326" y="216" width="274" height="22" rx="11" fill="url(#barNative)"/>
+    <rect x="328" y="217.5" width="270" height="6" rx="3" fill="#ffffff" fill-opacity="0.35"/>
+    <text x="614" y="232" fill="#6ee7b7" font-size="12.5" font-weight="700">100% Native GPU UI · 0% Idle GPU</text>
+    <text x="1054" y="232" fill="#6ee7b7" font-size="14" font-weight="800">55.8 MB</text>
   </g>
 </svg>
