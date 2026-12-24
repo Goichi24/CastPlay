@@ -4,6 +4,18 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.2] — 2026-12-25
+### Discord-Style Silent Installer Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup
+- **Inno Setup Silent Auto-Relaunch & Legacy Migration (`installer/AirPlayReceiver.iss`):**
+  - Added `UsePreviousAppDir=no` so upgrading from legacy `C:\Program Files\AirPlay Receiver` or `C:\Program Files\CastPlay` installs always migrates cleanly to `%LocalAppData%\Programs\CastPlay` (unlocking Zero-UAC Fast Binary Swap updates from `v1.6.2` onward).
+  - Updated `PrepareToInstall` to sweep away both `{autopf}\CastPlay` and `{autopf}\AirPlay Receiver` while keeping `%LocalAppData%\AirPlayReceiver\settings.json` intact.
+  - Added a dedicated `[Run]` silent relaunch entry (`--relaunch`, `Flags: nowait runasoriginaluser skipifnotsilent`) alongside the interactive post-install launch (`Flags: nowait postinstall runasoriginaluser skipifsilent`), ensuring `/VERYSILENT /NORESTART` auto-updates immediately reopen `CastPlay.exe` with normal non-elevated user privileges without double-launching interactive installs.
+- **Automatic Temp Update Artifact Cleanup (`src/services/updater.rs`):**
+  - Upgraded `cleanup_old_binary()` to sweep leftover `CastPlay_update_*.exe` and `CastPlay_update_*.tmp` files from both `%TEMP%` and the `CastPlay.exe` directory on startup (best-effort, non-blocking background retry if a closing installer briefly holds a file lock).
+  - Added unit test coverage verifying deletion of stale updater artifacts while preserving unrelated files and directories.
+
+---
+
 ## [v1.6.1] — 2026-12-25
 ### Native Rust Backend Stability, Zero-Wakeup Idle Optimization & Hardened Zero-UAC Auto-Updater
 - **Hardened Discord-Style Zero-UAC Auto-Updater (`src/services/updater.rs`, `src/coordinator.rs`):**

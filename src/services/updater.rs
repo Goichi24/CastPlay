@@ -87,32 +87,92 @@ pub struct PreparedRelaunch {
     pub old_backup: Option<PathBuf>,
 }
 
-/// Removes any leftover `CastPlay.exe.old` created by a previous fast self-update.
-/// If the previous process is still exiting and momentarily holds a file lock on Windows,
-/// spawns a tiny background retry thread so `CastPlay.exe.old` is deleted automatically
-/// without blocking app startup.
+/// Removes any leftover `CastPlay.exe.old` created by a previous fast self-update, as well as
+/// temporary updater files (`CastPlay_update_*.exe` and `CastPlay_update_*.tmp`) in `%TEMP%` and
+/// beside `CastPlay.exe`.
+/// If the previous app or silent installer process is still exiting and momentarily holds a file
+/// lock on Windows, spawns a tiny non-blocking background retry thread so stale files are removed
+/// automatically without delaying app startup.
 pub fn cleanup_old_binary() {
+    let temp_dir = std::env::temp_dir();
     if let Ok(exe) = std::env::current_exe() {
-        cleanup_old_binary_for_exe(&exe);
+        cleanup_old_binary_with_temp_dir(&exe, Some(&temp_dir));
+    } else {
+        let locked = cleanup_temp_update_files_in_dir(&temp_dir);
+        spawn_retry_delete_thread(locked);
     }
 }
 
-fn cleanup_old_binary_for_exe(exe: &Path) {
+fn cleanup_old_binary_with_temp_dir(exe: &Path, temp_dir: Option<&Path>) {
+    let mut locked_paths = Vec::new();
+
     let old = old_binary_path(exe);
-    if !old.exists() {
+    if old.exists() && fs::remove_file(&old).is_err() && old.exists() {
+        locked_paths.push(old);
+    }
+
+    let exe_dir = exe.parent();
+    if let Some(dir) = exe_dir {
+        locked_paths.extend(cleanup_temp_update_files_in_dir(dir));
+    }
+
+    if let Some(tmp) = temp_dir {
+        let same_as_exe_dir = exe_dir.is_some_and(|d| d == tmp);
+        if !same_as_exe_dir {
+            locked_paths.extend(cleanup_temp_update_files_in_dir(tmp));
+        }
+    }
+
+    spawn_retry_delete_thread(locked_paths);
+}
+
+fn is_temp_update_artifact_name(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    lower.starts_with("castplay_update_") && (lower.ends_with(".exe") || lower.ends_with(".tmp"))
+}
+
+fn cleanup_temp_update_files_in_dir(dir: &Path) -> Vec<PathBuf> {
+    let mut locked_paths = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return locked_paths;
+    };
+
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !is_temp_update_artifact_name(name) {
+            continue;
+        }
+        if fs::remove_file(&path).is_err() && path.exists() {
+            locked_paths.push(path);
+        }
+    }
+
+    locked_paths
+}
+
+fn spawn_retry_delete_thread(mut pending: Vec<PathBuf>) {
+    if pending.is_empty() {
         return;
     }
-    if fs::remove_file(&old).is_ok() || !old.exists() {
-        return;
-    }
-    // Previous instance (e.g. v1.6.0) may still be finishing shutdown for ~50-500ms.
+    // Previous instance or silent installer may still be finishing shutdown for ~100ms–3s.
     let _ = std::thread::Builder::new()
         .name("castplay-old-cleanup".into())
         .spawn(move || {
-            const BACKOFFS_MS: &[u64] = &[150, 250, 400, 600, 1000, 1000, 1000, 1000, 1000, 1000];
+            const BACKOFFS_MS: &[u64] =
+                &[150, 250, 400, 600, 1000, 1000, 1000, 1500, 2000, 2000];
             for &delay in BACKOFFS_MS {
                 std::thread::sleep(Duration::from_millis(delay));
-                if !old.exists() || fs::remove_file(&old).is_ok() {
+                pending.retain(|p| p.exists() && fs::remove_file(p).is_err() && p.exists());
+                if pending.is_empty() {
                     break;
                 }
             }
@@ -839,7 +899,7 @@ mod tests {
         assert!(!staged.exists());
 
         // Cleanup removes CastPlay.exe.old
-        cleanup_old_binary_for_exe(&exe);
+        cleanup_old_binary_with_temp_dir(&exe, None);
         assert!(!old_backup.exists());
 
         // Failure path: missing staged file must roll back CastPlay.exe.old -> CastPlay.exe
@@ -853,5 +913,53 @@ mod tests {
         assert!(!old_backup.exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleans_up_temp_update_installers_and_tmp_files_in_temp_and_exe_dir() {
+        let root = std::env::temp_dir().join(format!("castplay_upd_clean_{}", uuid::Uuid::new_v4()));
+        let app_dir = root.join("app");
+        let fake_temp_dir = root.join("temp");
+        fs::create_dir_all(&app_dir).expect("create app dir");
+        fs::create_dir_all(&fake_temp_dir).expect("create fake temp dir");
+
+        let exe = app_dir.join("CastPlay.exe");
+        let exe_old = app_dir.join("CastPlay.exe.old");
+        let app_tmp = app_dir.join("CastPlay_update_1111.tmp");
+        let app_upd_exe = app_dir.join("CastPlay_update_2222.exe");
+        let app_keep = app_dir.join("settings.json");
+
+        let temp_upd_exe = fake_temp_dir.join("CastPlay_update_3333.exe");
+        let temp_upd_tmp = fake_temp_dir.join("castplay_update_4444.TMP");
+        let temp_keep = fake_temp_dir.join("unrelated_file.tmp");
+        let temp_dir_keep = fake_temp_dir.join("CastPlay_update_folder.exe");
+
+        fs::write(&exe, b"current-exe").expect("write exe");
+        fs::write(&exe_old, b"old-exe").expect("write exe.old");
+        fs::write(&app_tmp, b"staged-tmp").expect("write app tmp");
+        fs::write(&app_upd_exe, b"staged-exe").expect("write app upd exe");
+        fs::write(&app_keep, b"{}").expect("write keep");
+
+        fs::write(&temp_upd_exe, b"silent-installer").expect("write temp exe");
+        fs::write(&temp_upd_tmp, b"partial-download").expect("write temp tmp");
+        fs::write(&temp_keep, b"do-not-delete").expect("write unrelated");
+        fs::create_dir_all(&temp_dir_keep).expect("create unrelated dir");
+
+        cleanup_old_binary_with_temp_dir(&exe, Some(&fake_temp_dir));
+
+        // All stale updater artifacts must be removed
+        assert!(!exe_old.exists(), "CastPlay.exe.old should be deleted");
+        assert!(!app_tmp.exists(), "CastPlay_update_*.tmp in app dir should be deleted");
+        assert!(!app_upd_exe.exists(), "CastPlay_update_*.exe in app dir should be deleted");
+        assert!(!temp_upd_exe.exists(), "CastPlay_update_*.exe in %TEMP% should be deleted");
+        assert!(!temp_upd_tmp.exists(), "CastPlay_update_*.tmp in %TEMP% should be deleted");
+
+        // Unrelated files & directories must remain untouched
+        assert!(exe.exists(), "CastPlay.exe must remain");
+        assert!(app_keep.exists(), "unrelated files in app dir must remain");
+        assert!(temp_keep.exists(), "unrelated files in %TEMP% must remain");
+        assert!(temp_dir_keep.is_dir(), "directories must never be deleted");
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

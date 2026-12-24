@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest">
-  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.1 — iOS 26 Liquid Glass Engine" width="100%" />
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.2 — iOS 26 Liquid Glass Engine" width="100%" />
 </a>
 
 <br/><br/>
@@ -11,7 +11,7 @@
 <br/><br/>
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest">
-  <img src="https://img.shields.io/badge/Download-CastPlay%20v1.6.1-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="Download CastPlay v1.6.1" />
+  <img src="https://img.shields.io/badge/Download-CastPlay%20v1.6.2-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="Download CastPlay v1.6.2" />
 </a>
 &nbsp;
 <a href="#architecture">
@@ -35,14 +35,14 @@
 
 <br/>
 
-> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.1`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **iOS 26 spring morphing**, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
+> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.2`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **iOS 26 spring morphing**, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
 
 <br/>
 
 ## Highlights
 
 <div align="center">
-  <img src="docs/features-glass-en.svg" alt="CastPlay v1.6.1 Liquid Glass Highlights" width="100%" />
+  <img src="docs/features-glass-en.svg" alt="CastPlay v1.6.2 Liquid Glass Highlights" width="100%" />
 </div>
 
 <br/>
@@ -85,7 +85,7 @@
 
 ## Quick Start
 
-1. Download **`CastPlay-Setup-v1.6.1.exe`** (`55.8 MB`) from **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)** and run the installer *(automatically configures Windows Firewall and installs to `%LocalAppData%\Programs\CastPlay` for future Zero-UAC auto-updates)*.
+1. Download **`CastPlay-Setup-v1.6.2.exe`** (`55.8 MB`) from **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)** and run the installer *(automatically configures Windows Firewall and installs to `%LocalAppData%\Programs\CastPlay` for future Zero-UAC auto-updates)*.
 2. Connect your **iPhone / iPad / Mac** and **Windows PC** to the **same Wi-Fi / LAN** network.
 3. Open **CastPlay**, pick your network adapter if needed (`Wi-Fi`, `LAN`, or `VPN`), and press the crystal **Power Orb** to **ON**.
 4. On your Apple device, open **Control Center → Screen Mirroring** and choose your CastPlay PC name.
@@ -99,7 +99,7 @@
 ## Architecture
 
 <div align="center">
-  <img src="docs/architecture-glass.svg" alt="CastPlay v1.6.1 Native Rust Architecture" width="100%" />
+  <img src="docs/architecture-glass.svg" alt="CastPlay v1.6.2 Native Rust Architecture" width="100%" />
 </div>
 
 <p align="center">
@@ -124,7 +124,8 @@
 | **v1.4.1** | .NET 9 / WPF (final legacy snapshot) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
 | **v1.5.0** | Rust + Tauri v2 + React | ~55.9 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
 | **v1.6.0** | 100% Native Rust + wgpu Liquid Glass (`rust-glass` + DXGI) | 55.8 MB | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
-| **v1.6.1** | **Native Rust + wgpu (Zero-Wakeup Tray, DXGI Buffer Reuse & Hardened Auto-Updater)** | **55.8 MB** | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
+| **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, DXGI Buffer Reuse & Hardened Auto-Updater) | 55.8 MB | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
+| **v1.6.2** | **Native Rust + wgpu (Discord-Style Silent Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup)** | **55.8 MB** | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
 
 Full release history in **[CHANGELOG.md](CHANGELOG.md)**.
 

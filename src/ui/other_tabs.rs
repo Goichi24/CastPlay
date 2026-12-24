@@ -520,20 +520,20 @@ pub fn draw_about_tab(
     // Card 5: Release Notes
     ui.card(|ui| {
         ui.spacing = 5.0;
-        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.1 Native)", "Release Notes (v1.6.1 Native Rust)"));
+        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.2 Native)", "Release Notes (v1.6.2 Native Rust)"));
         let notes = if is_en {
             [
-                "• Pure event-driven System Tray callbacks (0 background polling threads, 0 idle CPU wakeups/sec) with instant left/right/double-click response",
-                "• Zero-allocation DXGI pixel buffer recycling during 144Hz–240Hz window drags, automatic sleep/wake & resolution-change recovery, and instant capture pause when hidden to Tray",
-                "• Hardened Discord-Style Zero-UAC Auto-Updater: split API/manifest timeouts, deterministic uxplay.exe + Tray teardown before relaunch, and automatic CastPlay.exe.old retry cleanup",
-                "• Added Windows Single-Instance Named Mutex protection (seamlessly coordinates with Auto-Updater relaunches) and zero-warning Rust backend cleanup",
+                "• Discord-style automatic relaunch after Silent Installer updates (/VERYSILENT /NORESTART now immediately reopens CastPlay as the normal non-elevated user via --relaunch)",
+                "• Forced clean migration from legacy Program Files installs (AirPlay Receiver & CastPlay) to %LocalAppData%\\Programs\\CastPlay while keeping settings.json intact — enabling Zero-UAC Fast Swap updates from v1.6.2 onward",
+                "• Automatic startup sweep of leftover CastPlay_update_*.exe and CastPlay_update_*.tmp files in %TEMP% and beside CastPlay.exe (non-blocking retry cleanup)",
+                "• Retains v1.6.1 zero-wakeup Event-Driven System Tray, DXGI buffer recycling, and Windows Single-Instance Named Mutex handoff",
             ]
         } else {
             [
-                "• ปรับ System Tray เป็น Event-Driven Callback แท้ 100% (ตัดลูป Polling 50ms ออก เหลือ 0 Idle CPU Wakeups) ตอบสนองคลิกซ้าย/ขวา/ดับเบิลคลิกทันที",
-                "• รีใช้บัฟเฟอร์ภาพ DXGI ลดการจองหน่วยความจำซ้ำขณะลากหน้าต่าง 144–240Hz พร้อมกู้คืนอัตโนมัติหลังเปลี่ยนความละเอียดจอ/ตื่นจาก Sleep และหยุดจับภาพทันทีเมื่อซ่อนลง Tray",
-                "• อัปเกรดระบบ Discord-Style Zero-UAC Auto-Updater: แยก Timeout ดึง API กับ Manifest, ปิด uxplay.exe และเก็บกวาดไอคอน Tray ก่อนรีลอนช์ พร้อมลบไฟล์ CastPlay.exe.old อัตโนมัติ",
-                "• เพิ่มระบบป้องกันเปิดโปรแกรมซ้อน (Windows Named Mutex) ที่ทำงานร่วมกับ Auto-Updater ได้อย่างราบรื่น และทำความสะอาดโค้ด Rust หลังบ้านครบ 0 Warning",
+                "• แก้บั๊ก Auto-Updater โหมด Silent Installer (/VERYSILENT /NORESTART) ให้เปิด CastPlay กลับขึ้นมาอัตโนมัติทันทีแบบ Discord ด้วยสิทธิ์ผู้ใช้ปกติ (ผ่าน --relaunch)",
+                "• บังคับย้ายโฟลเดอร์ติดตั้งเก่าจาก Program Files (ทั้ง AirPlay Receiver และ CastPlay) ไปยัง %LocalAppData%\\Programs\\CastPlay อย่างสะอาดพร้อมคง settings.json เดิมไว้ครบ — ตั้งแต่ v1.6.2 เป็นต้นไปอัปเดตแบบ Fast Zero-UAC ไม่เด้ง UAC อีก",
+                "• เก็บกวาดไฟล์ติดตั้งชั่วคราว CastPlay_update_*.exe และ CastPlay_update_*.tmp ใน %TEMP% และข้าง CastPlay.exe อัตโนมัติหลังอัปเดตเสร็จ (แบบ non-blocking retry)",
+                "• คงความเสถียรระดับเรือธงจาก v1.6.1 ทั้ง System Tray แบบ Zero-Wakeup, การรีใช้บัฟเฟอร์ DXGI และระบบป้องกันเปิดโปรแกรมซ้อน (Named Mutex)",
             ]
         };
         for note in notes {

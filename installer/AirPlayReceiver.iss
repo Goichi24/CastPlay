@@ -1,10 +1,10 @@
-; CastPlay v1.6.1 — Wireless Screen Mirroring for Windows 11 — Inno Setup Installer Script
+; CastPlay v1.6.2 — Wireless Screen Mirroring for Windows 11 — Inno Setup Installer Script
 ; Installs to %LocalAppData%\Programs\CastPlay so future in-app auto-updates require zero UAC,
-; while cleanly migrating & sweeping away legacy Program Files\CastPlay (v1.4.1 / v1.5.0)
+; while cleanly migrating & sweeping away legacy Program Files\CastPlay and Program Files\AirPlay Receiver
 ; and preserving %LocalAppData%\AirPlayReceiver\settings.json.
 
 #define MyAppName "CastPlay"
-#define MyAppVersion "1.6.1"
+#define MyAppVersion "1.6.2"
 #define MyAppPublisher "By.Goichi24"
 #define MyAppExeName "CastPlay.exe"
 
@@ -15,10 +15,11 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
+UsePreviousAppDir=no
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=..\releases
-OutputBaseFilename=CastPlay-Setup-v1.6.1
+OutputBaseFilename=CastPlay-Setup-v1.6.2
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} — Wireless Screen Mirroring for Windows 11
@@ -102,8 +103,10 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""CastPlay Ux
 ; Refresh Windows Shell icon cache so Taskbar & Desktop shortcuts immediately show the updated icon
 Filename: "ie4uinit.exe"; Parameters: "-show"; Flags: runhidden
 
-; Option to launch app immediately after setup finishes
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+; Option to launch app immediately after interactive setup finishes (as original non-elevated user)
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall runasoriginaluser skipifsilent
+; Auto-relaunch CastPlay immediately after /VERYSILENT auto-update (Discord-style, as original non-elevated user)
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--relaunch"; Flags: nowait runasoriginaluser skipifnotsilent
 
 [UninstallRun]
 ; Stop running instances cleanly before uninstalling
@@ -121,24 +124,31 @@ Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""CastPlay
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""CastPlay UxPlay"""; Flags: runhidden; RunOnceId: "DelFwUxPlay"
 
 [Code]
+procedure RemoveLegacyDir(const LegacyDir, TargetDir: String);
+begin
+  if (CompareText(LegacyDir, TargetDir) <> 0) and DirExists(LegacyDir) then
+  begin
+    DelTree(LegacyDir, True, True, True);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
-  LegacyDir: String;
+  TargetDir: String;
 begin
   // Gracefully terminate any running CastPlay / legacy AirPlayReceiver / uxplay instances
-  // before overwriting binaries so upgrading from v1.4.1 / v1.5.0 never hits locked-file errors.
+  // before overwriting binaries so upgrading from older versions never hits locked-file errors.
   Exec('taskkill.exe', '/F /IM CastPlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM AirPlayReceiver.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM uxplay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(350);
 
-  // Clean up legacy Program Files\CastPlay installation when migrating to %LocalAppData%\Programs\CastPlay
-  LegacyDir := ExpandConstant('{autopf}\{#MyAppName}');
-  if (CompareText(LegacyDir, ExpandConstant('{app}')) <> 0) and DirExists(LegacyDir) then
-  begin
-    DelTree(LegacyDir, True, True, True);
-  end;
+  // Clean up legacy Program Files installs (CastPlay & AirPlay Receiver) when migrating to
+  // %LocalAppData%\Programs\CastPlay, while preserving %LocalAppData%\AirPlayReceiver\settings.json.
+  TargetDir := ExpandConstant('{app}');
+  RemoveLegacyDir(ExpandConstant('{autopf}\{#MyAppName}'), TargetDir);
+  RemoveLegacyDir(ExpandConstant('{autopf}\AirPlay Receiver'), TargetDir);
 
   Result := '';
 end;

@@ -147,7 +147,7 @@
 
       <!-- Floating Version Botanical Glass Badge -->
       <rect x="304" y="12" width="92" height="34" rx="17" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.48" stroke-width="1.2"/>
-      <text x="350" y="34" text-anchor="middle" fill="#047857" font-size="15" font-weight="800">v1.6.1</text>
+      <text x="350" y="34" text-anchor="middle" fill="#047857" font-size="15" font-weight="800">v1.6.2</text>
 
       <text x="2" y="88" fill="#052e16" font-size="19.5" font-weight="600">Wireless Screen Mirroring — Native Rust Liquid Glass</text>
       <text x="2" y="116" fill="#166534" fill-opacity="0.90" font-size="14" font-weight="600">wgpu Optical Refraction  •  DXGI Desktop Duplication  •  Direct3D11 + WASAPI2</text>
