@@ -1,0 +1,757 @@
+//! Real behind-window Windows Desktop Capture Engine for CastPlay Native Rust.
+//!
+//! Uses **DXGI Desktop Duplication (`IDXGIOutputDuplication`)** on Windows 10/11 with
+//! `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` so CastPlay sees and refracts
+//! the REAL live Windows desktop, wallpaper, icons, and windows behind it without any
+//! hall-of-mirrors feedback loop and without the yellow Windows.Graphics.Capture border.
+//!
+//! Key performance & stability design:
+//! - Caches the full monitor surface on the GPU (`D3D11_USAGE_DEFAULT`) and crops ONLY
+//!   the window's physical client rect + `PAD_PX` refraction margin into a small staging texture.
+//! - When the user drags the CastPlay window over a static desktop, re-crops immediately
+//!   from the cached GPU surface (sub-millisecond) so the refracted desktop glides 1:1.
+//! - When neither the desktop nor the window rect changes, performs ZERO GPU copy and ZERO
+//!   waker notifications (0% idle CPU/GPU).
+//! - Automatically recovers from `DXGI_ERROR_ACCESS_LOST` (UAC, sleep, display change),
+//!   switches monitors seamlessly on multi-monitor setups, and falls back to GDI `BitBlt`
+//!   if DXGI Output Duplication is unavailable (e.g. RDP or hybrid GPU edge cases).
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use rust_glass::Waker;
+
+/// Extra physical pixels captured around all 4 edges of the client area so
+/// glass cards near the window border refract real desktop pixels outside the frame.
+pub const CAPTURE_PAD_PX: i32 = 48;
+
+/// A captured RGBA8 frame aligned to `(client_rect.expand(CAPTURE_PAD_PX))`.
+pub struct CapturedBackdrop {
+    pub width: u32,
+    pub height: u32,
+    pub pad_px: i32,
+    pub rgba: Vec<u8>,
+    pub backend: CaptureBackend,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureBackend {
+    DxgiDuplication,
+    GdiBitBlt,
+    Inactive,
+}
+
+impl CaptureBackend {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::DxgiDuplication => "DXGI Output Duplication (GPU)",
+            Self::GdiBitBlt => "GDI BitBlt Fallback",
+            Self::Inactive => "Paused / Wallpaper Mode",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+struct PhysRect {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+struct SharedState {
+    latest: Mutex<Option<CapturedBackdrop>>,
+    enabled: AtomicBool,
+    stop: AtomicBool,
+    moved_seq: AtomicU64,
+    backend_code: AtomicU64, // 0=inactive, 1=dxgi, 2=gdi
+}
+
+pub struct DesktopCapture {
+    hwnd_raw: isize,
+    shared: Arc<SharedState>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl DesktopCapture {
+    /// Starts the background behind-window capture engine for `hwnd_raw`.
+    pub fn start(hwnd_raw: isize, waker: Waker, enabled: bool) -> Self {
+        apply_window_chrome(hwnd_raw);
+        set_exclude_from_capture(hwnd_raw, enabled);
+
+        let shared = Arc::new(SharedState {
+            latest: Mutex::new(None),
+            enabled: AtomicBool::new(enabled),
+            stop: AtomicBool::new(false),
+            moved_seq: AtomicU64::new(1),
+            backend_code: AtomicU64::new(0),
+        });
+
+        let s = shared.clone();
+        let worker = thread::Builder::new()
+            .name("castplay-desktop-cap".into())
+            .spawn(move || {
+                #[cfg(windows)]
+                capture_loop(hwnd_raw, s, waker);
+                #[cfg(not(windows))]
+                let _ = (hwnd_raw, s, waker);
+            })
+            .ok();
+
+        Self { hwnd_raw, shared, worker }
+    }
+
+    /// Toggles live behind-window capture AND `WDA_EXCLUDEFROMCAPTURE`.
+    /// Turning this OFF allows OBS / Discord to capture CastPlay normally.
+    pub fn set_enabled(&self, enabled: bool) {
+        let prev = self.shared.enabled.swap(enabled, Ordering::SeqCst);
+        if prev != enabled {
+            set_exclude_from_capture(self.hwnd_raw, enabled);
+            if enabled {
+                self.notify_moved();
+            } else {
+                self.shared.backend_code.store(0, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.shared.enabled.load(Ordering::Relaxed)
+    }
+
+    pub fn backend(&self) -> CaptureBackend {
+        match self.shared.backend_code.load(Ordering::Relaxed) {
+            1 => CaptureBackend::DxgiDuplication,
+            2 => CaptureBackend::GdiBitBlt,
+            _ => CaptureBackend::Inactive,
+        }
+    }
+
+    /// Call whenever the window moves or resizes to trigger an immediate re-crop.
+    pub fn notify_moved(&self) {
+        self.shared.moved_seq.fetch_add(1, Ordering::Release);
+    }
+
+    /// Takes the newest captured backdrop frame, if one arrived since last poll.
+    pub fn take_latest(&self) -> Option<CapturedBackdrop> {
+        self.shared.latest.lock().ok().and_then(|mut g| g.take())
+    }
+}
+
+impl Drop for DesktopCapture {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(h) = self.worker.take() {
+            let _ = h.join();
+        }
+        set_exclude_from_capture(self.hwnd_raw, false);
+    }
+}
+
+#[cfg(windows)]
+pub fn apply_window_chrome(hwnd_raw: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+
+    if hwnd_raw == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = HWND(hwnd_raw as *mut _);
+        let pref = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const _,
+            std::mem::size_of_val(&pref) as u32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_window_chrome(_hwnd_raw: isize) {}
+
+#[cfg(windows)]
+pub fn set_exclude_from_capture(hwnd_raw: isize, exclude: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    };
+
+    if hwnd_raw == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = HWND(hwnd_raw as *mut _);
+        let affinity = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+        let _ = SetWindowDisplayAffinity(hwnd, affinity);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_exclude_from_capture(_hwnd_raw: isize, _exclude: bool) {}
+
+#[cfg(windows)]
+fn query_client_rect_screen(hwnd_raw: isize) -> Option<PhysRect> {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindowVisible};
+
+    if hwnd_raw == 0 {
+        return None;
+    }
+    unsafe {
+        let hwnd = HWND(hwnd_raw as *mut _);
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        let mut cr = RECT::default();
+        if GetClientRect(hwnd, &mut cr).is_err() {
+            return None;
+        }
+        let w = cr.right - cr.left;
+        let h = cr.bottom - cr.top;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let mut tl = POINT { x: 0, y: 0 };
+        if !ClientToScreen(hwnd, &mut tl).as_bool() {
+            return None;
+        }
+        Some(PhysRect { left: tl.x, top: tl.y, width: w, height: h })
+    }
+}
+
+#[cfg(windows)]
+struct DxgiOutputSession {
+    device: windows::Win32::Graphics::Direct3D11::ID3D11Device,
+    context: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+    duplication: windows::Win32::Graphics::Dxgi::IDXGIOutputDuplication,
+    monitor_rect: windows::Win32::Foundation::RECT,
+    desktop_cache: Option<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D>,
+    staging: Option<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D>,
+    staging_size: (u32, u32),
+    has_frame: bool,
+}
+
+#[cfg(windows)]
+impl DxgiOutputSession {
+    /// Creates a DXGI Output Duplication session for the monitor containing `(cx, cy)`.
+    fn open_for_point(cx: i32, cy: i32) -> Option<Self> {
+        use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0};
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
+        };
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput1,
+        };
+        use windows::core::Interface;
+
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+            let mut fallback = None;
+
+            let mut adapter_idx = 0u32;
+            while let Ok(adapter) = factory.EnumAdapters1(adapter_idx) {
+                adapter_idx += 1;
+                let mut output_idx = 0u32;
+                while let Ok(output) = adapter.EnumOutputs(output_idx) {
+                    output_idx += 1;
+                    let Ok(desc) = output.GetDesc() else { continue };
+                    if !desc.AttachedToDesktop.as_bool() {
+                        continue;
+                    }
+                    let r = desc.DesktopCoordinates;
+                    let contains = cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom;
+                    if contains {
+                        let out1: IDXGIOutput1 = output.cast().ok()?;
+                        let mut device = None;
+                        let mut context = None;
+                        let levels = [D3D_FEATURE_LEVEL_11_0];
+                        D3D11CreateDevice(
+                            &adapter,
+                            D3D_DRIVER_TYPE_UNKNOWN,
+                            None,
+                            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                            Some(&levels),
+                            D3D11_SDK_VERSION,
+                            Some(&mut device),
+                            None,
+                            Some(&mut context),
+                        )
+                        .ok()?;
+                        let device = device?;
+                        let context = context?;
+                        let duplication = out1.DuplicateOutput(&device).ok()?;
+                        return Some(Self {
+                            device,
+                            context,
+                            duplication,
+                            monitor_rect: r,
+                            desktop_cache: None,
+                            staging: None,
+                            staging_size: (0, 0),
+                            has_frame: false,
+                        });
+                    } else if fallback.is_none() {
+                        fallback = Some((adapter.clone(), output, r));
+                    }
+                }
+            }
+
+            // If window center is momentarily off-screen, attach to first desktop output.
+            let (adapter, output, r) = fallback?;
+            let out1: IDXGIOutput1 = output.cast().ok()?;
+            let mut device = None;
+            let mut context = None;
+            let levels = [D3D_FEATURE_LEVEL_11_0];
+            D3D11CreateDevice(
+                &adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                None,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&levels),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .ok()?;
+            let device = device?;
+            let context = context?;
+            let duplication = out1.DuplicateOutput(&device).ok()?;
+            Some(Self {
+                device,
+                context,
+                duplication,
+                monitor_rect: r,
+                desktop_cache: None,
+                staging: None,
+                staging_size: (0, 0),
+                has_frame: false,
+            })
+        }
+    }
+
+    fn contains_point(&self, cx: i32, cy: i32) -> bool {
+        let r = self.monitor_rect;
+        cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom
+    }
+
+    /// Acquires the next desktop frame from DXGI (if any) and copies it into `desktop_cache`.
+    /// Returns `Ok(true)` if a new desktop frame arrived, `Ok(false)` on timeout,
+    /// or `Err(())` if the duplication session was lost and must be recreated.
+    fn poll_desktop(&mut self, timeout_ms: u32) -> Result<bool, ()> {
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
+        };
+        use windows::Win32::Graphics::Dxgi::{
+            DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
+        };
+        use windows::core::Interface;
+
+        unsafe {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource = None;
+            match self.duplication.AcquireNextFrame(timeout_ms, &mut info, &mut resource) {
+                Ok(()) => {
+                    let updated = if let Some(res) = resource {
+                        if let Ok(src_tex) = res.cast::<ID3D11Texture2D>() {
+                            let mut desc = D3D11_TEXTURE2D_DESC::default();
+                            src_tex.GetDesc(&mut desc);
+                            let need_cache = self.desktop_cache.as_ref().is_none_or(|c| {
+                                let mut cd = D3D11_TEXTURE2D_DESC::default();
+                                c.GetDesc(&mut cd);
+                                cd.Width != desc.Width
+                                    || cd.Height != desc.Height
+                                    || cd.Format != desc.Format
+                            });
+                            if need_cache {
+                                let cache_desc = D3D11_TEXTURE2D_DESC {
+                                    Width: desc.Width,
+                                    Height: desc.Height,
+                                    MipLevels: 1,
+                                    ArraySize: 1,
+                                    Format: desc.Format,
+                                    SampleDesc: desc.SampleDesc,
+                                    Usage: D3D11_USAGE_DEFAULT,
+                                    BindFlags: 0,
+                                    CPUAccessFlags: 0,
+                                    MiscFlags: 0,
+                                };
+                                let mut cache_tex = None;
+                                if self
+                                    .device
+                                    .CreateTexture2D(&cache_desc, None, Some(&mut cache_tex))
+                                    .is_ok()
+                                {
+                                    self.desktop_cache = cache_tex;
+                                }
+                            }
+                            if let Some(cache) = &self.desktop_cache {
+                                self.context.CopyResource(cache, &src_tex);
+                                self.has_frame = true;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
+                    let _ = self.duplication.ReleaseFrame();
+                    // Only report a pixel update if DWM actually produced new desktop image data
+                    // (or if this is our very first frame). Mouse-only updates have LastPresentTime == 0.
+                    Ok(updated && (info.LastPresentTime != 0 || info.TotalMetadataBufferSize > 0 || !self.has_frame))
+                }
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => Ok(false),
+                Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => Err(()),
+                Err(_) => Err(()),
+            }
+        }
+    }
+
+    /// Crops the cached GPU desktop surface strictly around `client_rect` expanded by `CAPTURE_PAD_PX`
+    /// and returns tightly packed RGBA8 pixels. Out-of-bounds pixels clamp cleanly to the nearest
+    /// monitor edge pixel.
+    fn crop_to_rgba(&mut self, client_rect: PhysRect) -> Option<(u32, u32, Vec<u8>)> {
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+            D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+        };
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+
+        let cache = self.desktop_cache.as_ref()?;
+        unsafe {
+            let mut cdesc = D3D11_TEXTURE2D_DESC::default();
+            cache.GetDesc(&mut cdesc);
+            let mon_w = cdesc.Width as i32;
+            let mon_h = cdesc.Height as i32;
+            if mon_w <= 0 || mon_h <= 0 {
+                return None;
+            }
+
+            let out_w = (client_rect.width + CAPTURE_PAD_PX * 2).max(1) as u32;
+            let out_h = (client_rect.height + CAPTURE_PAD_PX * 2).max(1) as u32;
+
+            // Desired rect relative to this monitor's top-left corner.
+            let rel_x0 = (client_rect.left - CAPTURE_PAD_PX) - self.monitor_rect.left;
+            let rel_y0 = (client_rect.top - CAPTURE_PAD_PX) - self.monitor_rect.top;
+            let rel_x1 = rel_x0 + out_w as i32;
+            let rel_y1 = rel_y0 + out_h as i32;
+
+            // Clamp source region to monitor bounds.
+            let src_x0 = rel_x0.clamp(0, mon_w - 1);
+            let src_y0 = rel_y0.clamp(0, mon_h - 1);
+            let src_x1 = rel_x1.clamp(src_x0 + 1, mon_w);
+            let src_y1 = rel_y1.clamp(src_y0 + 1, mon_h);
+
+            let copy_w = (src_x1 - src_x0) as u32;
+            let copy_h = (src_y1 - src_y0) as u32;
+            if copy_w == 0 || copy_h == 0 {
+                return None;
+            }
+
+            // Reallocate staging texture only if needed (grow-friendly, never every frame!).
+            if self.staging.is_none()
+                || self.staging_size.0 < copy_w
+                || self.staging_size.1 < copy_h
+                || self.staging_size.0 > copy_w * 2 + 256
+                || self.staging_size.1 > copy_h * 2 + 256
+            {
+                let sw = copy_w.min(cdesc.Width);
+                let sh = copy_h.min(cdesc.Height);
+                let sdesc = D3D11_TEXTURE2D_DESC {
+                    Width: sw,
+                    Height: sh,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: cdesc.Format,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Usage: D3D11_USAGE_STAGING,
+                    BindFlags: 0,
+                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                    MiscFlags: 0,
+                };
+                let mut stex = None;
+                self.device.CreateTexture2D(&sdesc, None, Some(&mut stex)).ok()?;
+                self.staging = stex;
+                self.staging_size = (sw, sh);
+            }
+
+            let staging = self.staging.as_ref()?;
+            let src_box = D3D11_BOX {
+                left: src_x0 as u32,
+                top: src_y0 as u32,
+                front: 0,
+                right: src_x1 as u32,
+                bottom: src_y1 as u32,
+                back: 1,
+            };
+            self.context.CopySubresourceRegion(staging, 0, 0, 0, 0, cache, 0, Some(&src_box));
+
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).ok()?;
+
+            let pitch = mapped.RowPitch as usize;
+            let base_ptr = mapped.pData as *const u8;
+            let mut rgba = vec![0u8; (out_w * out_h * 4) as usize];
+
+            let offset_x = src_x0 - rel_x0;
+            let offset_y = src_y0 - rel_y0;
+            let fast_exact =
+                offset_x == 0 && offset_y == 0 && copy_w == out_w && copy_h == out_h;
+
+            if fast_exact {
+                for y in 0..out_h as usize {
+                    let src_row = std::slice::from_raw_parts(base_ptr.add(y * pitch), out_w as usize * 4);
+                    let dst_row = &mut rgba[y * out_w as usize * 4..(y + 1) * out_w as usize * 4];
+                    bgra_row_to_rgba(src_row, dst_row);
+                }
+            } else {
+                for y in 0..out_h as i32 {
+                    let sy = (y - offset_y).clamp(0, copy_h as i32 - 1) as usize;
+                    let src_row = std::slice::from_raw_parts(base_ptr.add(sy * pitch), copy_w as usize * 4);
+                    let dst_row =
+                        &mut rgba[y as usize * out_w as usize * 4..(y as usize + 1) * out_w as usize * 4];
+                    for x in 0..out_w as i32 {
+                        let sx = (x - offset_x).clamp(0, copy_w as i32 - 1) as usize;
+                        let si = sx * 4;
+                        let di = x as usize * 4;
+                        dst_row[di] = src_row[si + 2];
+                        dst_row[di + 1] = src_row[si + 1];
+                        dst_row[di + 2] = src_row[si];
+                        dst_row[di + 3] = 255;
+                    }
+                }
+            }
+
+            self.context.Unmap(staging, 0);
+            Some((out_w, out_h, rgba))
+        }
+    }
+}
+
+#[inline]
+fn bgra_row_to_rgba(src: &[u8], dst: &mut [u8]) {
+    for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        d[0] = s[2];
+        d[1] = s[1];
+        d[2] = s[0];
+        d[3] = 255;
+    }
+}
+
+/// GDI fallback (`GetDC(NULL)` + `BitBlt`) for environments where DXGI Duplication is unavailable.
+/// On Windows 10 2004+ / Windows 11, `WDA_EXCLUDEFROMCAPTURE` excludes CastPlay from `BitBlt` too.
+#[cfg(windows)]
+fn capture_gdi_fallback(client_rect: PhysRect) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
+        BitBlt,
+    };
+
+    let out_w = (client_rect.width + CAPTURE_PAD_PX * 2).max(1);
+    let out_h = (client_rect.height + CAPTURE_PAD_PX * 2).max(1);
+    let src_x = client_rect.left - CAPTURE_PAD_PX;
+    let src_y = client_rect.top - CAPTURE_PAD_PX;
+
+    unsafe {
+        let screen_dc = GetDC(None);
+        if screen_dc.is_invalid() {
+            return None;
+        }
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        if mem_dc.is_invalid() {
+            ReleaseDC(None, screen_dc);
+            return None;
+        }
+        let bmp = CreateCompatibleBitmap(screen_dc, out_w, out_h);
+        if bmp.is_invalid() {
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(None, screen_dc);
+            return None;
+        }
+        let old = SelectObject(mem_dc, bmp);
+        let ok = BitBlt(mem_dc, 0, 0, out_w, out_h, screen_dc, src_x, src_y, SRCCOPY).is_ok();
+
+        let mut result = None;
+        if ok {
+            let mut bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: out_w,
+                    biHeight: -out_h, // top-down DIB
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut buf = vec![0u8; (out_w * out_h * 4) as usize];
+            let lines = GetDIBits(
+                mem_dc,
+                bmp,
+                0,
+                out_h as u32,
+                Some(buf.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
+            if lines > 0 {
+                for px in buf.chunks_exact_mut(4) {
+                    px.swap(0, 2);
+                    px[3] = 255;
+                }
+                result = Some((out_w as u32, out_h as u32, buf));
+            }
+        }
+
+        SelectObject(mem_dc, old);
+        let _ = DeleteObject(bmp);
+        let _ = DeleteDC(mem_dc);
+        ReleaseDC(None, screen_dc);
+        result
+    }
+}
+
+#[cfg(windows)]
+fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
+    let mut session: Option<DxgiOutputSession> = None;
+    let mut last_rect: Option<PhysRect> = None;
+    let mut last_moved_seq: u64 = 0;
+    let mut dxgi_retry_at = Instant::now();
+    let mut last_gdi_at = Instant::now() - Duration::from_secs(1);
+
+    while !shared.stop.load(Ordering::Relaxed) {
+        if !shared.enabled.load(Ordering::Relaxed) {
+            session = None;
+            last_rect = None;
+            shared.backend_code.store(0, Ordering::Relaxed);
+            thread::sleep(Duration::from_millis(80));
+            continue;
+        }
+
+        let Some(rect) = query_client_rect_screen(hwnd_raw) else {
+            // Window is hidden or minimized: stay 0% idle.
+            thread::sleep(Duration::from_millis(120));
+            continue;
+        };
+
+        let cx = rect.left + rect.width / 2;
+        let cy = rect.top + rect.height / 2;
+
+        // If user dragged CastPlay onto another monitor, reopen DXGI on that monitor.
+        if let Some(s) = &session {
+            if !s.contains_point(cx, cy) {
+                session = None;
+                last_rect = None;
+            }
+        }
+
+        if session.is_none() && Instant::now() >= dxgi_retry_at {
+            if let Some(s) = DxgiOutputSession::open_for_point(cx, cy) {
+                session = Some(s);
+                last_rect = None;
+                shared.backend_code.store(1, Ordering::Relaxed);
+            } else {
+                dxgi_retry_at = Instant::now() + Duration::from_secs(2);
+            }
+        }
+
+        let cur_moved = shared.moved_seq.load(Ordering::Acquire);
+        let rect_changed = last_rect != Some(rect) || cur_moved != last_moved_seq;
+
+        if let Some(s) = &mut session {
+            // Instant 0ms non-blocking poll while dragging so cached GPU re-crop runs at full
+            // native monitor Hz (144Hz/240Hz); 16ms timeout when still so idle CPU stays near 0%.
+            let timeout = if rect_changed && s.has_frame {
+                0
+            } else if rect_changed {
+                4
+            } else {
+                16
+            };
+            match s.poll_desktop(timeout) {
+                Ok(desktop_updated) => {
+                    let need_first = last_rect.is_none() && s.has_frame;
+                    if (desktop_updated || rect_changed || need_first) && s.has_frame {
+                        if let Some((w, h, rgba)) = s.crop_to_rgba(rect) {
+                            last_rect = Some(rect);
+                            last_moved_seq = cur_moved;
+                            if let Ok(mut slot) = shared.latest.lock() {
+                                *slot = Some(CapturedBackdrop {
+                                    width: w,
+                                    height: h,
+                                    pad_px: CAPTURE_PAD_PX,
+                                    rgba,
+                                    backend: CaptureBackend::DxgiDuplication,
+                                });
+                            }
+                            waker.wake();
+                        }
+                    } else if !s.has_frame && Instant::now() >= last_gdi_at + Duration::from_millis(80) {
+                        // Before DXGI delivers its very first desktop update (if the desktop is
+                        // completely static at launch), seed ONE initial frame via GDI so the
+                        // user immediately sees the real desktop on frame 1!
+                        last_gdi_at = Instant::now();
+                        if let Some((w, h, rgba)) = capture_gdi_fallback(rect) {
+                            last_rect = Some(rect);
+                            last_moved_seq = cur_moved;
+                            if let Ok(mut slot) = shared.latest.lock() {
+                                *slot = Some(CapturedBackdrop {
+                                    width: w,
+                                    height: h,
+                                    pad_px: CAPTURE_PAD_PX,
+                                    rgba,
+                                    backend: CaptureBackend::DxgiDuplication,
+                                });
+                            }
+                            waker.wake();
+                        }
+                    }
+                }
+                Err(()) => {
+                    // DXGI_ERROR_ACCESS_LOST (UAC, display change, sleep) — recover cleanly.
+                    session = None;
+                    dxgi_retry_at = Instant::now() + Duration::from_millis(350);
+                }
+            }
+        } else {
+            // GDI BitBlt fallback path (throttled ~30fps when moving, ~4fps when still).
+            shared.backend_code.store(2, Ordering::Relaxed);
+            let interval = if rect_changed {
+                Duration::from_millis(28)
+            } else {
+                Duration::from_millis(250)
+            };
+            if Instant::now() >= last_gdi_at + interval {
+                last_gdi_at = Instant::now();
+                if let Some((w, h, rgba)) = capture_gdi_fallback(rect) {
+                    last_rect = Some(rect);
+                    last_moved_seq = cur_moved;
+                    if let Ok(mut slot) = shared.latest.lock() {
+                        *slot = Some(CapturedBackdrop {
+                            width: w,
+                            height: h,
+                            pad_px: CAPTURE_PAD_PX,
+                            rgba,
+                            backend: CaptureBackend::GdiBitBlt,
+                        });
+                    }
+                    waker.wake();
+                }
+            } else {
+                thread::sleep(Duration::from_millis(12));
+            }
+        }
+    }
+}

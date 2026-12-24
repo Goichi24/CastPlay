@@ -19,7 +19,7 @@
 
 ---
 
-> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — exploring real **Windows 11 Win32 Acrylic**, adapter-bound **Rust mDNS**, **Windows Job Objects**, and a full rewrite from **.NET 9 / WPF** to **Rust + Tauri v2**.
+> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass Engine (`v1.6.0`)** with real behind-window **DXGI Desktop Duplication** optical refraction, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
 
 <br/>
 
@@ -61,13 +61,13 @@
 
 | | What makes it different |
 | :--- | :--- |
-| **Liquid Glass** | Real Windows 11 Acrylic desktop translucency with a continuous **4-level opacity slider** and native rounded corners. |
+| **Native Liquid Glass** | 100% Native Rust **wgpu** GPU-rendered optical Liquid Glass with live behind-window **DXGI Desktop Duplication** refraction, iOS 26 spring morphing, and **0% idle GPU** (zero WebView2 overhead). |
 | **Rust Core** | Non-blocking **Tokio Async** backend with `CancellationToken`, debounce, and **Windows Job Objects** (zero lingering `uxplay.exe`). |
 | **Adapter-Bound mDNS** | Bind AirPlay discovery directly to `Wi-Fi`, `LAN`, or `VPN` (e.g. Radmin VPN). |
 | **GPU Media Engine** | External **UxPlay + GStreamer D3D11** pipeline with H.264/H.265 decoding, **Zero-CPU MP4 recording**, and **Auto-Crop screenshots**. |
-| **Audio & Multi-Monitor** | Synced **WASAPI2 Mute & Volume Slider** (in-app & Tray Flyout), **Target Monitor selector**, and **Window Bounds persistence** with off-screen recovery. |
-| **Live Status & Alerts** | Real-time **session & `REC mm:ss` timers**, **Windows Tray notifications + sound**, **Recent Devices history**, and one-click **Diagnostic Logs**. |
-| **Auto-Updater (No UAC)** | Discord-style startup check with **SHA-256 verification**, fast binary self-swap in `%LocalAppData%\Programs\CastPlay`, and **Mirroring-Only Smart Sleep**. |
+| **Audio & Multi-Monitor** | Synced **WASAPI2 Mute & Volume Slider** (in-app & Native System Tray), **Target Monitor selector**, and **Window Bounds persistence** with off-screen recovery. |
+| **Live Status & Alerts** | Real-time **session & `REC mm:ss` timers**, **connection notifications + sound**, **Recent Devices history**, and one-click **Diagnostic Report**. |
+| **Auto-Updater (No UAC)** | Discord-style startup check with **SHA-256 verification**, fast binary self-swap in `%LocalAppData%\Programs\CastPlay`, `--minimized` silent tray startup, and **Mirroring-Only Smart Sleep**. |
 | **Security & Locale** | Optional **4-digit Access PIN** + bilingual **Thai / English** UI with automatic Windows locale detection. |
 
 <br/>
@@ -116,7 +116,8 @@ Running `uxplay.exe` as a **supervised child process** cleanly decouples the **C
 | **v1.2.0 – v1.2.1** | .NET 9 / WPF (rebranded to **CastPlay**) | ~142–143 MB | Binary archive |
 | **v1.3.0 – v1.4.0** | .NET 9 / WPF | ~119 MB | Binary archive |
 | **v1.4.1** | .NET 9 / WPF (final legacy snapshot) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
-| **v1.5.0** | **Rust + Tauri v2 + React** | **~55 MB** | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
+| **v1.5.0** | Rust + Tauri v2 + React | ~55 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
+| **v1.6.0** | **100% Native Rust + wgpu Liquid Glass (`rust-glass` + DXGI)** | **~55 MB** | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
 
 Full notes in **[CHANGELOG.md](CHANGELOG.md)**.
 
@@ -127,16 +128,14 @@ Full notes in **[CHANGELOG.md](CHANGELOG.md)**.
 <details>
 <summary><b>Show prerequisites & commands</b></summary>
 
-- **Node.js** (LTS) & `npm`
-- **Rust toolchain** (`rustup`, MSVC build tools)
-- **WebView2 Runtime** (built into Windows 11)
+- **Rust toolchain** (`rustup` 1.90+, MSVC build tools) — zero Node.js or WebView2 required
 - **[Inno Setup 6](https://jrsoftware.org/isinfo.php)** *(optional, for installer packaging)*
 - External engine placed in `publish/win-x64/engine/` (`uxplay.exe` + GStreamer DLLs) — excluded from git.
 
 ```bash
-npm install
-npm run tauri dev     # Development
-npm run tauri build   # Production
+cargo run               # Development
+cargo test              # Run unit & lifecycle tests
+cargo build --release   # Production (target/release/CastPlay.exe)
 ```
 
 </details>
@@ -145,7 +144,7 @@ npm run tauri build   # Production
 
 ## License
 
-- **[GNU GPL v3.0](LICENSE)** · Third-party credits (**UxPlay**, **GStreamer**, **FFmpeg**, **Tauri v2**, **React**, Rust crates) in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.
+- **[GNU GPL v3.0](LICENSE)** · Third-party credits (**UxPlay**, **GStreamer**, **FFmpeg**, **rust-glass**, **wgpu**, **winit**, **tray-icon**, Rust crates) in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.
 - *AirPlay is a registered trademark of Apple Inc. CastPlay is an independent student portfolio project.*
 
 <div align="center">

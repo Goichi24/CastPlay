@@ -19,28 +19,23 @@ When distributing prebuilt Windows installers (`CastPlay-Setup-*.exe`), the `eng
 
 ---
 
-## Application Shell & Backend (Rust / Tauri v2)
+## Native Rust Liquid Glass UI Engine & System Integration
 
 | Component | License | Source |
 | :--- | :--- | :--- |
-| **Tauri v2** (`tauri`, `tauri-plugin-*`) | MIT / Apache-2.0 | https://v2.tauri.app/ |
+| **rust-glass** | MIT / Apache-2.0 | https://github.com/MasterKPG/rust-glass |
+| **wgpu** | MIT / Apache-2.0 | https://wgpu.rs/ |
+| **winit** | Apache-2.0 | https://github.com/rust-windowing/winit |
+| **tray-icon** / **muda** | MIT / Apache-2.0 | https://github.com/tauri-apps/tray-icon |
+| **cosmic-text** / **zeno** | MIT / Apache-2.0 | https://github.com/pop-os/cosmic-text |
+| **accesskit** / **accesskit_winit** | MIT / Apache-2.0 | https://accesskit.dev/ |
+| **arboard** / **bytemuck** / **pollster** | MIT / Apache-2.0 | https://crates.io/ |
 | **Tokio** (`tokio`, `tokio-util`) | MIT | https://tokio.rs/ |
 | **windows-rs** (`windows`) | MIT / Apache-2.0 | https://github.com/microsoft/windows-rs |
 | **mdns-sd** | MIT / Apache-2.0 | https://github.com/keepsimple1/mdns-sd |
 | **serde** / **serde_json** | MIT / Apache-2.0 | https://serde.rs/ |
 | **reqwest** / **futures-util** | MIT / Apache-2.0 | https://github.com/seanmonstar/reqwest |
-| **image** / **zip** / **base64** / **chrono** / **uuid** / **winreg** | MIT / Apache-2.0 | https://crates.io/ |
-
----
-
-## Frontend UI
-
-| Component | License | Source |
-| :--- | :--- | :--- |
-| **React** / **React DOM** | MIT | https://react.dev/ |
-| **Vite** | MIT | https://vite.dev/ |
-| **TypeScript** | Apache-2.0 | https://www.typescriptlang.org/ |
-| **Lucide Icons** | ISC | https://lucide.dev/ |
+| **sha2** / **image** / **zip** / **base64** / **chrono** / **uuid** / **winreg** / **winresource** | MIT / Apache-2.0 | https://crates.io/ |
 
 ---
 

@@ -19,7 +19,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=..\releases
 OutputBaseFilename=CastPlay-Setup-v1.6.0
-SetupIconFile=..\src-tauri\icons\icon.ico
+SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} — Wireless Screen Mirroring for Windows 11
 Compression=lzma2/max
@@ -64,10 +64,10 @@ Type: filesandordirs; Name: "{app}\zh-Hans"
 Type: filesandordirs; Name: "{app}\zh-Hant"
 
 [Files]
-; Rust + Tauri v2 optimized CastPlay executable (~5.9 MB)
-Source: "..\src-tauri\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+; Native Rust + wgpu Liquid Glass CastPlay executable
+Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; Official CastPlay icon (used for Volume Mixer branding and shortcuts)
-Source: "..\src-tauri\icons\icon.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
+Source: "..\assets\icon.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 ; Bundled UxPlay + GStreamer D3D11 external Media Engine
 Source: "..\publish\win-x64\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion recursesubdirs createallsubdirs
 

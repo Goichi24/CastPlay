@@ -1,0 +1,1036 @@
+//! Exact CastPlay v1.6.0 8-Card Settings Tab in Native Rust (`rust-glass`).
+//! Preserves 100% of CastPlay v1.6.0's exact card order, controls, Accent swatches + circular
+//! ColorPicker, Deferred Apply banner, and Recent Devices regional พ.ศ./AM-PM formatting.
+
+use std::sync::Arc;
+
+use rust_glass::context::Cursor;
+use rust_glass::prelude::*;
+
+use crate::coordinator::AppCoordinator;
+use crate::models::{
+    AirPlaySettings, AppLanguage, AppStateSnapshot, AppThemeMode, DisplayMode, GlassMaterialStyle,
+};
+use crate::services::uxplay;
+use crate::ui::{
+    color_to_hex, format_date_full, format_duration, format_last_connected, format_time_full,
+    parse_hex_color, tr, UiState, ACCENT_PRESETS,
+};
+use crate::wallpaper::WALLPAPERS;
+
+const RESOLUTIONS: [&str; 4] = ["1280x720", "1920x1080", "2560x1440", "3840x2160"];
+const MATERIAL_STYLES: [GlassMaterialStyle; 4] = [
+    GlassMaterialStyle::Clear,
+    GlassMaterialStyle::Regular,
+    GlassMaterialStyle::Frosted,
+    GlassMaterialStyle::Tinted,
+];
+
+fn commit_settings(coord: &Arc<AppCoordinator>, next: AirPlaySettings) {
+    let c = coord.clone();
+    coord.spawn_bg(async move {
+        let _ = c.update_settings(next).await;
+    });
+}
+
+pub fn draw_settings_tab(
+    ui: &mut Ui,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    snap: &AppStateSnapshot,
+) {
+    let is_en = snap.effective_language == "en";
+    let settings = &snap.settings;
+
+    // Sync drafts when external settings change (e.g. startup load or reset)
+    if ui_state.last_synced_device_name != settings.device_name {
+        ui_state.device_name_draft = settings.device_name.clone();
+        ui_state.last_synced_device_name = settings.device_name.clone();
+    }
+    if ui_state.last_synced_pin != settings.access_pin {
+        ui_state.pin_draft = settings.access_pin.clone();
+        ui_state.last_synced_pin = settings.access_pin.clone();
+    }
+    if ui_state.last_synced_accent != snap.effective_accent_color {
+        ui_state.hex_draft = snap.effective_accent_color.clone();
+        ui_state.custom_picker_color = parse_hex_color(&snap.effective_accent_color);
+        ui_state.last_synced_accent = snap.effective_accent_color.clone();
+    }
+
+    // ==================== CARD 1: AirPlay Device Name & Network Adapter ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        SettingsRow::new(tr(is_en, "ชื่ออุปกรณ์ AirPlay", "AirPlay Device Name"))
+            .subtitle(tr(
+                is_en,
+                "ชื่อที่แสดงบน iPhone / iPad ในเมนู Screen Mirroring",
+                "Name displayed on iPhone / iPad Screen Mirroring list",
+            ))
+            .icon(Icon::Wifi, Color::BLUE)
+            .show(ui, |ui| {
+                let r = ui.add(
+                    TextEdit::new(&mut ui_state.device_name_draft)
+                        .hint("CastPlay TV")
+                        .width(235.0),
+                );
+                if r.changed() {
+                    let trimmed = ui_state.device_name_draft.trim().to_string();
+                    if !trimmed.is_empty() && trimmed != settings.device_name {
+                        let mut next = settings.clone();
+                        next.device_name = trimmed.clone();
+                        ui_state.last_synced_device_name = trimmed;
+                        commit_settings(coord, next);
+                    }
+                }
+            });
+
+        ui.separator();
+
+        let mut net_labels: Vec<String> = vec![tr(
+            is_en,
+            "อัตโนมัติ (แนะนำ: Wi-Fi / LAN หลัก)",
+            "Auto (Recommended: Primary LAN/Wi-Fi)",
+        )
+        .to_string()];
+        for nic in &snap.diagnostics.available_networks {
+            let tag = if nic.is_virtual { " [VPN]" } else { "" };
+            net_labels.push(format!("{} ({}){tag}", nic.name, nic.ip_address));
+        }
+        let mut net_idx = if settings.preferred_network_interface.is_empty() {
+            0
+        } else {
+            snap.diagnostics
+                .available_networks
+                .iter()
+                .position(|n| n.name == settings.preferred_network_interface)
+                .map(|i| i + 1)
+                .unwrap_or(0)
+        };
+        let net_refs: Vec<&str> = net_labels.iter().map(String::as_str).collect();
+
+        SettingsRow::new(tr(is_en, "การ์ดเครือข่าย (Network Adapter)", "Network Adapter"))
+            .subtitle(tr(
+                is_en,
+                "เลือก Wi-Fi / LAN ที่ใช้เชื่อมต่อกับอุปกรณ์ Apple",
+                "Select Wi-Fi / Ethernet shared with your Apple device",
+            ))
+            .icon(Icon::Globe, Color::TEAL)
+            .show(ui, |ui| {
+                if ComboBox::new(&mut net_idx, &net_refs).width(235.0).show(ui) {
+                    let mut next = settings.clone();
+                    next.preferred_network_interface = if net_idx == 0 {
+                        String::new()
+                    } else {
+                        snap.diagnostics
+                            .available_networks
+                            .get(net_idx - 1)
+                            .map(|n| n.name.clone())
+                            .unwrap_or_default()
+                    };
+                    commit_settings(coord, next);
+                }
+            });
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 2: Live Desktop Glass, Opacity, Style, Tint, Theme, Accent & Language ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        // Native Rust Live Behind-Window Windows Desktop toggle (OBS Capture-Safe switch)
+        let mut live_desktop = settings.live_desktop_refraction;
+        SettingsRow::new(tr(
+            is_en,
+            "พื้นหลังกระจกจริง (Live Windows Desktop)",
+            "Real Live Windows Desktop Refraction",
+        ))
+        .subtitle(if live_desktop {
+            tr(
+                is_en,
+                "เห็นและหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ (ปิดหากต้องการอัดหน้าจอด้วย OBS/Discord)",
+                "Refracts real live Windows desktop behind CastPlay (turn OFF to record in OBS/Discord)",
+            )
+        } else {
+            tr(
+                is_en,
+                "โหมดวอลเปเปอร์ในตัว (Capture-Safe) — OBS / Discord จับภาพหน้าต่างได้ปกติ",
+                "Wallpaper Mode (Capture-Safe) — OBS / Discord can capture CastPlay normally",
+            )
+        })
+        .icon(Icon::Window, Color::BLUE)
+        .show(ui, |ui| {
+            if ui.add(Toggle::new(&mut live_desktop)).changed() {
+                coord.set_live_desktop_refraction(live_desktop);
+            }
+        });
+
+        if !live_desktop {
+            let wp_names: Vec<&str> = WALLPAPERS.iter().map(|w| w.name).collect();
+            let has_custom = !settings.custom_wallpaper_path.is_empty();
+            let mut preset_idx = settings
+                .wallpaper_preset_index
+                .min(WALLPAPERS.len().saturating_sub(1));
+            let custom_sub = if has_custom {
+                let fname = std::path::Path::new(&settings.custom_wallpaper_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Custom Image");
+                if is_en {
+                    format!("Custom image: {fname} (or drag & drop any PNG/JPEG onto CastPlay)")
+                } else {
+                    format!("รูปภาพที่เลือก: {fname} (หรือลากไฟล์ PNG/JPEG มาวางในหน้าต่างได้ทันที)")
+                }
+            } else {
+                tr(
+                    is_en,
+                    "เลือกวอลเปเปอร์ในตัว หรืออัปโหลดรูป PNG / JPEG ได้อิสระ (ลากไฟล์มาวางในหน้าต่างได้ทันที)",
+                    "Choose a built-in wallpaper or upload any PNG / JPEG image freely (drag & drop supported)",
+                )
+                .to_string()
+            };
+
+            SettingsRow::new(tr(
+                is_en,
+                "เปลี่ยนภาพพื้นหลัง (Change background wallpaper)",
+                "Change background wallpaper",
+            ))
+            .subtitle(&custom_sub)
+            .icon(Icon::Photo, Color::PURPLE)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing = 6.0;
+                    if ComboBox::new(&mut preset_idx, &wp_names)
+                        .width(168.0)
+                        .show(ui)
+                    {
+                        ui_state.wallpaper_idx = preset_idx;
+                        coord.set_wallpaper_preset(preset_idx);
+                    }
+
+                    if ui
+                        .add(
+                            Button::new(tr(is_en, "เลือกรูป PNG/JPG", "Upload PNG/JPG"))
+                                .icon(Icon::Photo)
+                                .prominent()
+                                .small(),
+                        )
+                        .clicked()
+                    {
+                        let c = coord.clone();
+                        std::thread::spawn(move || {
+                            if let Some(path) = crate::ui::pick_wallpaper_image_dialog() {
+                                match crate::ui::load_custom_wallpaper_rgba(&path) {
+                                    Ok(_) => c.set_custom_wallpaper_path(path),
+                                    Err(err) => c.emit_toast(err, "error", None),
+                                }
+                            }
+                        });
+                    }
+
+                    if has_custom
+                        && ui
+                            .add(Button::new("").icon(Icon::RotateCcw).small().width(28.0))
+                            .clicked()
+                    {
+                        coord.set_custom_wallpaper_path(String::new());
+                    }
+                });
+            });
+        }
+
+        ui.separator();
+
+        // Glass Transparency 0–100% + 4 Presets
+        let mut opacity_f = settings.glass_opacity as f32;
+        SettingsRow::new(tr(is_en, "ความโปร่งใสกระจก (0–100%)", "Glass Transparency (0–100%)"))
+            .subtitle(tr(
+                is_en,
+                "ปรับระดับความใสของหน้าต่างและการ์ดกระจกได้ต่อเนื่องทุก 1%",
+                "Continuous 0–100% glass translucency across cards and window",
+            ))
+            .icon(Icon::Drop, Color::TEAL)
+            .show(ui, |ui| {
+                ui.strong(&format!("{}%", settings.glass_opacity));
+            });
+
+        let sl_resp = ui.add(
+            Slider::new(&mut opacity_f, 0.0..=100.0)
+                .width(ui.available_width()),
+        );
+        if sl_resp.changed() || sl_resp.released {
+            let val = opacity_f.round().clamp(0.0, 100.0) as u8;
+            coord.set_glass_style_live(
+                val,
+                settings.glass_material_style,
+                settings.glass_tint,
+                sl_resp.released,
+            );
+        }
+
+        let mut preset_idx = if settings.glass_opacity <= 10 {
+            0
+        } else if settings.glass_opacity <= 50 {
+            1
+        } else if settings.glass_opacity <= 88 {
+            2
+        } else {
+            3
+        };
+        let preset_labels = if is_en {
+            ["Clear", "Normal", "Frosted", "Solid"]
+        } else {
+            ["ใสสุด", "ปกติ", "ขุ่น", "ทึบ"]
+        };
+        if ui
+            .add(Segmented::new(&mut preset_idx, &preset_labels).width(ui.available_width()))
+            .changed()
+        {
+            let target = [0u8, 33, 66, 100][preset_idx];
+            coord.set_glass_style_live(target, settings.glass_material_style, settings.glass_tint, true);
+        }
+
+        ui.separator();
+
+        // Liquid Glass Material Style (Clear / Regular / Frosted / Tinted)
+        let mut style_idx = MATERIAL_STYLES
+            .iter()
+            .position(|&s| s == settings.glass_material_style)
+            .unwrap_or(1);
+        SettingsRow::new(tr(is_en, "รูปแบบวัสดุ Liquid Glass", "Liquid Glass Material"))
+            .subtitle(tr(
+                is_en,
+                "เลือกคาแร็กเตอร์การหักเหและเนื้อกระจก",
+                "Choose optical refraction and glass surface finish",
+            ))
+            .icon(Icon::Layers, Color::PURPLE)
+            .show(ui, |ui| {
+                if ui
+                    .add(
+                        Segmented::new(&mut style_idx, &["Clear", "Regular", "Frosted", "Tinted"])
+                            .width(348.0),
+                    )
+                    .changed()
+                {
+                    coord.set_glass_style_live(
+                        settings.glass_opacity,
+                        MATERIAL_STYLES[style_idx],
+                        settings.glass_tint,
+                        true,
+                    );
+                }
+            });
+
+        ui.separator();
+
+        // Glass Tint 0–100%
+        let mut tint_f = settings.glass_tint as f32;
+        SettingsRow::new(tr(is_en, "ความเข้มฟิล์มกระจก (Glass Tint)", "Glass Tint"))
+            .subtitle(tr(
+                is_en,
+                "เพิ่มความขุ่นบางๆ ช่วยให้อ่านตัวอักษรคมชัดเหนือพื้นหลังสว่าง",
+                "Subtle glass film balance for sharp text legibility over bright backgrounds",
+            ))
+            .icon(Icon::Sun, Color::ORANGE)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let tr_resp = ui.add(Slider::new(&mut tint_f, 0.0..=100.0).width(160.0));
+                    ui.caption(&format!("{:>3}%", settings.glass_tint));
+                    if tr_resp.changed() || tr_resp.released {
+                        coord.set_glass_style_live(
+                            settings.glass_opacity,
+                            settings.glass_material_style,
+                            tint_f.round().clamp(0.0, 100.0) as u8,
+                            tr_resp.released,
+                        );
+                    }
+                });
+            });
+
+        ui.separator();
+
+        // Theme Mode (System / Light / Dark)
+        let mut theme_idx = match settings.theme {
+            AppThemeMode::System => 0,
+            AppThemeMode::Light => 1,
+            AppThemeMode::Dark => 2,
+        };
+        SettingsRow::new(tr(is_en, "โหมดสีหน้าต่าง (Theme)", "Appearance Theme"))
+            .subtitle(tr(
+                is_en,
+                "ปรับอัตโนมัติตาม Windows หรือบังคับสว่าง/มืด",
+                "Follow Windows theme or force Light / Dark appearance",
+            ))
+            .icon(Icon::Moon, Color::BLUE)
+            .show(ui, |ui| {
+                if ui
+                    .add(Segmented::new(&mut theme_idx, &["System", "Light", "Dark"]).width(252.0))
+                    .changed()
+                {
+                    let mut next = settings.clone();
+                    next.theme = match theme_idx {
+                        1 => AppThemeMode::Light,
+                        2 => AppThemeMode::Dark,
+                        _ => AppThemeMode::System,
+                    };
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        // Accent Color: System button + 7 circular swatches + circular ColorPicker + Hex input + Copy
+        let is_system_accent = settings.accent_color.is_empty();
+        SettingsRow::new(tr(is_en, "สีเน้น (Accent Color)", "Accent Color"))
+            .subtitle(tr(
+                is_en,
+                "เปลี่ยนสี Power Orb, ปุ่มหลัก, สไลเดอร์ และแท็บไฮไลต์ได้อิสระ",
+                "Customize Power Orb, buttons, sliders, and highlights",
+            ))
+            .icon(Icon::Palette, parse_hex_color(&snap.effective_accent_color))
+            .show(ui, |ui| {
+                let badge = if is_system_accent {
+                    format!("{} • {}", tr(is_en, "ตามระบบ", "System"), snap.effective_accent_color)
+                } else {
+                    snap.effective_accent_color.clone()
+                };
+                ui.caption(&badge);
+            });
+
+        ui.horizontal(|ui| {
+            ui.spacing = 6.0;
+            let sys_btn = if is_system_accent {
+                Button::new(tr(is_en, "ตามระบบ", "System")).prominent().small()
+            } else {
+                Button::new(tr(is_en, "ตามระบบ", "System")).small()
+            };
+            if ui.add(sys_btn).clicked() {
+                coord.set_accent_color_live(String::new(), true);
+            }
+
+            // 7 exact v1.6.0 circular swatches
+            for &(hex, _, _) in ACCENT_PRESETS {
+                let sw_col = parse_hex_color(hex);
+                let selected =
+                    !is_system_accent && snap.effective_accent_color.eq_ignore_ascii_case(hex);
+                let r = ui.allocate_response(vec2(26.0, 26.0), Sense::Click);
+                if r.hovered {
+                    ui.ctx.cursor = Cursor::Pointer;
+                }
+                ui.painter().fill(r.rect, Corner::Capsule, sw_col);
+                if selected {
+                    ui.painter()
+                        .stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE);
+                    ui.painter()
+                        .icon(r.rect.center(), 13.0, Icon::Check, Color::WHITE);
+                }
+                if r.clicked() {
+                    coord.set_accent_color_live(hex.to_string(), true);
+                }
+            }
+
+            ui.space(4.0);
+            // Circular free ColorPicker (user explicitly requested circular!)
+            let cp = ui.add(ColorPicker::new(&mut ui_state.custom_picker_color));
+            if cp.changed() {
+                let hex = color_to_hex(ui_state.custom_picker_color);
+                ui_state.hex_draft = hex.clone();
+                ui_state.last_synced_accent = hex.clone();
+                coord.set_accent_color_live(hex, true);
+            }
+
+            let hex_r = ui.add(
+                TextEdit::new(&mut ui_state.hex_draft)
+                    .hint("#38BDF8")
+                    .width(88.0),
+            );
+            if hex_r.changed() {
+                let digits = ui_state.hex_draft.trim().trim_start_matches('#');
+                if digits.len() == 6 {
+                    if let Some(norm) = AirPlaySettings::normalize_hex_color(&ui_state.hex_draft) {
+                        ui_state.last_synced_accent = norm.clone();
+                        ui_state.custom_picker_color = parse_hex_color(&norm);
+                        coord.set_accent_color_live(norm, true);
+                    }
+                }
+            }
+
+            if ui.add(Button::new("").icon(Icon::Copy).small()).clicked() {
+                ui.ctx.copy_text(&snap.effective_accent_color);
+                ui.ctx.toast(
+                    Some(Icon::Check),
+                    if is_en {
+                        format!("Copied {}", snap.effective_accent_color)
+                    } else {
+                        format!("คัดลอกสี {} แล้ว", snap.effective_accent_color)
+                    },
+                );
+            }
+        });
+
+        ui.separator();
+
+        // Language (Auto / ไทย / English)
+        let mut lang_idx = match settings.language {
+            AppLanguage::Auto => 0,
+            AppLanguage::Th => 1,
+            AppLanguage::En => 2,
+        };
+        SettingsRow::new(tr(is_en, "ภาษา (Language)", "Language"))
+            .subtitle(tr(
+                is_en,
+                "อัตโนมัติจะเลือกไทย/อังกฤษตามภูมิภาค Windows (รวมรูปแบบ พ.ศ./AM-PM)",
+                "Auto detects Windows region (including BE 24h / AD AM-PM formatting)",
+            ))
+            .icon(Icon::Globe, Color::BLUE)
+            .show(ui, |ui| {
+                let labels = [tr(is_en, "อัตโนมัติ", "Auto"), "ไทย", "English"];
+                if ui.add(Segmented::new(&mut lang_idx, &labels).width(258.0)).changed() {
+                    let mut next = settings.clone();
+                    next.language = match lang_idx {
+                        1 => AppLanguage::Th,
+                        2 => AppLanguage::En,
+                        _ => AppLanguage::Auto,
+                    };
+                    commit_settings(coord, next);
+                }
+            });
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 3: Display Mode, Target Monitor, Resolution & FPS ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        let mut dm_idx = match settings.display_mode {
+            DisplayMode::Windowed => 0,
+            DisplayMode::FullScreen => 1,
+        };
+        SettingsRow::new(tr(is_en, "โหมดหน้าต่างวิดีโอ", "Display Mode"))
+            .subtitle(tr(
+                is_en,
+                "แสดงผลแบบหน้าต่างย่อขยายได้ หรือเต็มจอไร้ขอบ (กด F11 สลับได้ทันที)",
+                "Windowed resizable view or borderless Full Screen (toggle anytime with F11)",
+            ))
+            .icon(Icon::Monitor, Color::BLUE)
+            .show(ui, |ui| {
+                if ui
+                    .add(Segmented::new(&mut dm_idx, &["Windowed", "Full Screen"]).width(236.0))
+                    .changed()
+                {
+                    let mut next = settings.clone();
+                    next.display_mode = if dm_idx == 1 {
+                        DisplayMode::FullScreen
+                    } else {
+                        DisplayMode::Windowed
+                    };
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        // Multi-Monitor Target Selector
+        let mut mon_labels: Vec<String> = vec![tr(is_en, "อัตโนมัติ (จอหลัก)", "Auto (Primary)").to_string()];
+        for m in &snap.diagnostics.available_monitors {
+            let ptag = if m.is_primary {
+                if is_en { " • Primary" } else { " • จอหลัก" }
+            } else {
+                ""
+            };
+            mon_labels.push(format!("{} ({}×{}){ptag}", m.name, m.width, m.height));
+        }
+        let mut mon_idx = if settings.target_monitor.is_empty() {
+            0
+        } else {
+            snap.diagnostics
+                .available_monitors
+                .iter()
+                .position(|m| m.id == settings.target_monitor)
+                .map(|i| i + 1)
+                .unwrap_or(0)
+        };
+        let mon_refs: Vec<&str> = mon_labels.iter().map(String::as_str).collect();
+
+        SettingsRow::new(tr(is_en, "หน้าจอแสดงผลปลายทาง (Multi-Monitor)", "Target Monitor"))
+            .subtitle(tr(
+                is_en,
+                "เลือกจอที่ต้องการเปิดหน้าต่าง Mirror อัตโนมัติ",
+                "Choose which display opens the AirPlay mirror window",
+            ))
+            .icon(Icon::Window, Color::TEAL)
+            .show(ui, |ui| {
+                if ComboBox::new(&mut mon_idx, &mon_refs).width(235.0).show(ui) {
+                    let mut next = settings.clone();
+                    next.target_monitor = if mon_idx == 0 {
+                        String::new()
+                    } else {
+                        snap.diagnostics
+                            .available_monitors
+                            .get(mon_idx - 1)
+                            .map(|m| m.id.clone())
+                            .unwrap_or_default()
+                    };
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut res_idx = RESOLUTIONS
+            .iter()
+            .position(|&r| r == settings.resolution)
+            .unwrap_or(1);
+        SettingsRow::new(tr(is_en, "ความละเอียดสูงสุด (Resolution)", "Max Resolution"))
+            .subtitle(tr(
+                is_en,
+                "แนะนำ 1920x1080 เพื่อความลื่นไหล หรือ 4K สำหรับหน้าจอความละเอียดสูง",
+                "1920x1080 recommended for smoothness, up to 4K for HiDPI displays",
+            ))
+            .icon(Icon::Sliders, Color::PURPLE)
+            .show(ui, |ui| {
+                if ComboBox::new(&mut res_idx, &RESOLUTIONS).width(155.0).show(ui) {
+                    let mut next = settings.clone();
+                    next.resolution = RESOLUTIONS[res_idx].to_string();
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut fps_idx = if settings.fps == 30 { 0 } else { 1 };
+        SettingsRow::new(tr(is_en, "เฟรมเรต (Frame Rate)", "Target Frame Rate"))
+            .subtitle(tr(
+                is_en,
+                "60 FPS ลื่นที่สุดสำหรับเล่นเกมและวิดีโอ",
+                "60 FPS for silky smooth video & gaming",
+            ))
+            .icon(Icon::Flash, Color::ORANGE)
+            .show(ui, |ui| {
+                if ui
+                    .add(Segmented::new(&mut fps_idx, &["30 FPS", "60 FPS"]).width(192.0))
+                    .changed()
+                {
+                    let mut next = settings.clone();
+                    next.fps = if fps_idx == 0 { 30 } else { 60 };
+                    commit_settings(coord, next);
+                }
+            });
+
+        if snap.pending_engine_restart {
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.caption(tr(
+                    is_en,
+                    "มีการเปลี่ยนความละเอียด/FPS — จะมีผลทันทีหลังจบการเชื่อมต่อ (ไม่ตัดสตรีมกลางคัน)",
+                    "Video settings saved — will apply automatically after disconnect (no drop now)",
+                ));
+                if ui
+                    .add(
+                        Button::new(tr(is_en, "ใช้เลยตอนนี้", "Apply Now"))
+                            .icon(Icon::Refresh)
+                            .prominent()
+                            .small(),
+                    )
+                    .clicked()
+                {
+                    coord.apply_pending_restart_now();
+                }
+            });
+        }
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 4: Video & Audio Quality ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        let mut smooth = settings.smooth_buffer_mode;
+        SettingsRow::new(tr(is_en, "โหมดบัฟเฟอร์ภาพลื่นไหล (Smooth Buffer)", "Smooth Buffer Mode"))
+            .subtitle(tr(
+                is_en,
+                "ลดอาการภาพกระตุกหรือเสียงดีเลย์บน Wi-Fi ไม่นิ่ง",
+                "Reduces stutter & audio drift on congested Wi-Fi",
+            ))
+            .icon(Icon::Flash, Color::ORANGE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut smooth)).changed() {
+                    let mut next = settings.clone();
+                    next.smooth_buffer_mode = smooth;
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut hevc = settings.enable_hevc;
+        SettingsRow::new(tr(is_en, "เปิดใช้งาน HEVC / H.265 Codec", "Enable HEVC / H.265 Codec"))
+            .subtitle(tr(
+                is_en,
+                "ภาพคมชัดขึ้นและรองรับ 4K (ต้องใช้ GPU รองรับถอดรหัส H.265)",
+                "Higher sharpness & 4K efficiency (requires GPU H.265 decode)",
+            ))
+            .icon(Icon::Layers, Color::GREEN)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut hevc)).changed() {
+                    let mut next = settings.clone();
+                    next.enable_hevc = hevc;
+                    commit_settings(coord, next);
+                }
+            });
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 5: Smart Sleep, PIN Protection & Zero-CPU MP4 Recording ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        let mut prevent_sleep = settings.prevent_screen_sleep;
+        SettingsRow::new(tr(is_en, "ป้องกันหน้าจอดับขณะสะท้อนภาพ (Smart Sleep)", "Smart Power Sleep"))
+            .subtitle(tr(
+                is_en,
+                "กันจอดับเฉพาะตอนกำลังเชื่อมต่อ AirPlay เท่านั้น",
+                "Keeps display awake only while actively mirroring",
+            ))
+            .icon(Icon::Sun, Color::ORANGE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut prevent_sleep)).changed() {
+                    let mut next = settings.clone();
+                    next.prevent_screen_sleep = prevent_sleep;
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut pin_on = settings.enable_pin_protection;
+        SettingsRow::new(tr(is_en, "รหัสผ่าน PIN 4 หลักก่อนเชื่อมต่อ", "4-Digit Access PIN"))
+            .subtitle(tr(
+                is_en,
+                "ป้องกันคนอื่นใน Wi-Fi เดียวกันแอบส่งภาพขึ้นจอ",
+                "Require a 4-digit PIN before Apple devices can mirror",
+            ))
+            .icon(Icon::Shield, Color::BLUE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut pin_on)).changed() {
+                    let mut next = settings.clone();
+                    next.enable_pin_protection = pin_on;
+                    commit_settings(coord, next);
+                }
+            });
+
+        if settings.enable_pin_protection {
+            let pin_ok = AirPlaySettings::is_valid_pin(&ui_state.pin_draft);
+            SettingsRow::new(tr(is_en, "รหัส PIN (0001–9999)", "PIN Code (0001–9999)"))
+                .subtitle(if pin_ok {
+                    tr(is_en, "รหัส PIN ใช้งานได้", "Valid 4-digit PIN")
+                } else {
+                    tr(is_en, "กรุณากรอกตัวเลข 4 หลัก (ห้าม 0000)", "Enter 4 digits (0001–9999)")
+                })
+                .show(ui, |ui| {
+                    let pr = ui.add(
+                        TextEdit::new(&mut ui_state.pin_draft)
+                            .hint("1234")
+                            .width(96.0),
+                    );
+                    if pr.changed() {
+                        let digits: String = ui_state
+                            .pin_draft
+                            .chars()
+                            .filter(|c| c.is_ascii_digit())
+                            .take(4)
+                            .collect();
+                        ui_state.pin_draft = digits.clone();
+                        if AirPlaySettings::is_valid_pin(&digits) && digits != settings.access_pin {
+                            let mut next = settings.clone();
+                            next.access_pin = digits.clone();
+                            ui_state.last_synced_pin = digits;
+                            commit_settings(coord, next);
+                        }
+                    }
+                });
+
+            let mut trust = settings.remember_trusted_devices;
+            SettingsRow::new(tr(is_en, "จดจำอุปกรณ์ที่เคยใส่ PIN แล้ว", "Remember Trusted Devices"))
+                .subtitle(tr(
+                    is_en,
+                    "ครั้งต่อไปเชื่อมต่อได้ทันทีไม่ต้องกรอก PIN ซ้ำ",
+                    "Skip PIN prompt on previously trusted Apple devices",
+                ))
+                .show(ui, |ui| {
+                    if ui.add(Toggle::new(&mut trust)).changed() {
+                        let mut next = settings.clone();
+                        next.remember_trusted_devices = trust;
+                        commit_settings(coord, next);
+                    }
+                });
+        }
+
+        ui.separator();
+
+        let mut mp4 = settings.enable_mp4_recording;
+        SettingsRow::new(tr(is_en, "บันทึกวิดีโอ MP4 อัตโนมัติ (Zero-CPU)", "Zero-CPU Native MP4 Recording"))
+            .subtitle(tr(
+                is_en,
+                "บันทึกไฟล์วิดีโอตรงจากสตรีมลงโฟลเดอร์ Videos\\CastPlay",
+                "Remuxes stream directly to Videos\\CastPlay with zero re-encoding",
+            ))
+            .icon(Icon::Camera, Color::RED)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            Button::new(tr(is_en, "เปิดโฟลเดอร์", "Open Folder"))
+                                .icon(Icon::Folder)
+                                .small(),
+                        )
+                        .clicked()
+                    {
+                        let folder = uxplay::get_recordings_folder_path();
+                        let _ = std::process::Command::new("explorer.exe").arg(folder).spawn();
+                    }
+                    if ui.add(Toggle::new(&mut mp4)).changed() {
+                        let mut next = settings.clone();
+                        next.enable_mp4_recording = mp4;
+                        commit_settings(coord, next);
+                    }
+                });
+            });
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 6: Window, Ports & Windows Startup ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        let mut aot = settings.always_on_top;
+        SettingsRow::new(tr(is_en, "ปักหมุดหน้าต่างให้อยู่บนสุดเสมอ", "Always on Top"))
+            .subtitle(tr(
+                is_en,
+                "ตรึงหน้าต่างสตรีมให้อยู่เหนือโปรแกรมอื่นตลอดเวลา",
+                "Pin the mirroring window above other windows",
+            ))
+            .icon(Icon::Pin, Color::BLUE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut aot)).changed() {
+                    let mut next = settings.clone();
+                    next.always_on_top = aot;
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut fixed = settings.use_fixed_ports;
+        SettingsRow::new(tr(is_en, "ใช้พอร์ตคงที่ (7000–7100)", "Use Fixed Ports (7000–7100)"))
+            .subtitle(tr(
+                is_en,
+                "ช่วยให้ผ่านกฎ Windows Firewall ได้เสถียรยิ่งขึ้น",
+                "Improves reliability through Windows Firewall rules",
+            ))
+            .icon(Icon::Shield, Color::TEAL)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut fixed)).changed() {
+                    let mut next = settings.clone();
+                    next.use_fixed_ports = fixed;
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut win_startup = snap.run_at_windows_startup;
+        SettingsRow::new(tr(is_en, "เปิดโปรแกรมพร้อม Windows", "Start with Windows"))
+            .subtitle(tr(
+                is_en,
+                "รัน CastPlay อัตโนมัติทันทีเมื่อเปิดเครื่อง",
+                "Launch CastPlay automatically on Windows sign-in",
+            ))
+            .icon(Icon::Power, Color::GREEN)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut win_startup)).changed() {
+                    let c = coord.clone();
+                    coord.spawn_bg(async move {
+                        let _ = c.set_run_at_startup(win_startup).await;
+                    });
+                }
+            });
+
+        ui.separator();
+
+        let mut auto_start = settings.auto_start_receiver;
+        SettingsRow::new(tr(is_en, "เปิดรับสัญญาณ AirPlay อัตโนมัติ", "Auto-Start AirPlay Receiver"))
+            .subtitle(tr(
+                is_en,
+                "เปิดโหมดพร้อมรับสัญญาณทันทีที่เปิดโปรแกรม",
+                "Start AirPlay receiver immediately when CastPlay launches",
+            ))
+            .icon(Icon::Play, Color::BLUE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut auto_start)).changed() {
+                    let mut next = settings.clone();
+                    next.auto_start_receiver = auto_start;
+                    commit_settings(coord, next);
+                }
+            });
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 7: Connection Notifications & Sound ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+
+        let mut notif = settings.enable_connection_notifications;
+        SettingsRow::new(tr(is_en, "แจ้งเตือนเมื่อเชื่อมต่อ/ตัดการเชื่อมต่อ", "Connection Notifications"))
+            .subtitle(tr(
+                is_en,
+                "แสดงแถบแจ้งเตือนเมื่อ iPhone / iPad เริ่มหรือหยุดสะท้อนหน้าจอ",
+                "Show toast when an Apple device connects or disconnects",
+            ))
+            .icon(Icon::Bell, Color::BLUE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut notif)).changed() {
+                    let mut next = settings.clone();
+                    next.enable_connection_notifications = notif;
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        let mut sound = settings.enable_connection_sound;
+        SettingsRow::new(tr(is_en, "เสียงเสียบ/ถอดอุปกรณ์ Windows", "Windows Connect/Disconnect Sound"))
+            .subtitle(tr(
+                is_en,
+                "เล่นเสียง DeviceConnect / DeviceDisconnect เมื่อเชื่อมต่อและตัดการเชื่อมต่อ",
+                "Play native Windows DeviceConnect / DeviceDisconnect audio cues",
+            ))
+            .icon(Icon::Volume, Color::PURPLE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut sound)).changed() {
+                    let mut next = settings.clone();
+                    next.enable_connection_sound = sound;
+                    commit_settings(coord, next);
+                }
+            });
+    });
+
+    ui.space(10.0);
+
+    // ==================== CARD 8: Recent Devices History ====================
+    ui.card(|ui| {
+        ui.spacing = 8.0;
+
+        SettingsRow::new(tr(
+            is_en,
+            "ประวัติอุปกรณ์ที่เคยเชื่อมต่อล่าสุด (Recent Devices)",
+            "Recent Devices History",
+        ))
+        .subtitle(tr(
+            is_en,
+            "คลิกดูรายละเอียดรุ่นจริง เวลา พ.ศ./ค.ศ. และระยะเวลาเชื่อมต่อแต่ละครั้ง",
+            "Click any device for real model name, timestamps & session duration history",
+        ))
+        .icon(Icon::Smartphone, Color::BLUE)
+        .show(ui, |ui| {
+            if !settings.recent_devices.is_empty()
+                && ui
+                    .add(
+                        Button::new(tr(is_en, "ล้างประวัติ", "Clear History"))
+                            .icon(Icon::Trash)
+                            .small(),
+                    )
+                    .clicked()
+            {
+                let _ = coord.clear_recent_devices();
+                ui_state.expanded_device_idx = None;
+                ui.ctx.toast(
+                    Some(Icon::Info),
+                    tr(is_en, "ล้างประวัติอุปกรณ์แล้ว", "Recent devices cleared"),
+                );
+            }
+        });
+
+        if settings.recent_devices.is_empty() {
+            ui.caption(tr(
+                is_en,
+                "ยังไม่มีประวัติอุปกรณ์ที่เคยเชื่อมต่อ — ลองเชื่อมต่อ iPhone หรือ iPad ผ่าน AirPlay",
+                "No devices connected yet — mirror from an iPhone or iPad to record history.",
+            ));
+        } else {
+            for (idx, dev) in settings.recent_devices.iter().enumerate() {
+                ui.separator();
+                let is_open = ui_state.expanded_device_idx == Some(idx);
+                let title = if !dev.model.is_empty() && !dev.name.contains(&dev.model) {
+                    format!("{} ({})", dev.name, dev.model)
+                } else {
+                    dev.name.clone()
+                };
+                let count_str = if is_en {
+                    format!("{}x", dev.connection_count.max(1))
+                } else {
+                    format!("{} ครั้ง", dev.connection_count.max(1))
+                };
+                let last_str = format_last_connected(dev.last_connected_at_ms, is_en);
+
+                ui.horizontal(|ui| {
+                    ui.strong(&title);
+                    let right_w = 225.0;
+                    let sp = (ui.available_width() - right_w).max(4.0);
+                    ui.space(sp);
+                    ui.caption(&format!("{count_str}  •  {last_str}"));
+                    let chev = if is_open { Icon::ChevronUp } else { Icon::ChevronDown };
+                    if ui.add(Button::new("").icon(chev).small()).clicked() {
+                        ui_state.expanded_device_idx = if is_open { None } else { Some(idx) };
+                    }
+                });
+
+                if is_open {
+                    let model_txt = if !dev.model.is_empty() {
+                        if !dev.model_id.is_empty() && dev.model_id != dev.model {
+                            format!("{} ({})", dev.model, dev.model_id)
+                        } else {
+                            dev.model.clone()
+                        }
+                    } else {
+                        tr(is_en, "ไม่ทราบรุ่น", "Unknown model").to_string()
+                    };
+                    let first_ms = if dev.first_connected_at_ms > 0 {
+                        dev.first_connected_at_ms
+                    } else {
+                        dev.last_connected_at_ms
+                    };
+                    ui.caption(&format!(
+                        "  {} {}  •  {} {}  •  {} {}",
+                        tr(is_en, "รุ่น:", "Model:"),
+                        model_txt,
+                        tr(is_en, "ล่าสุด:", "Last:"),
+                        format_duration(dev.last_duration_sec, is_en),
+                        tr(is_en, "สะสม:", "Total:"),
+                        format_duration(dev.total_duration_sec, is_en),
+                    ));
+                    ui.caption(&format!(
+                        "  {} {} {}",
+                        tr(is_en, "เชื่อมต่อครั้งแรก:", "First seen:"),
+                        format_date_full(first_ms, is_en),
+                        format_time_full(first_ms, is_en, true),
+                    ));
+                    for sess in &dev.sessions {
+                        ui.caption(&format!(
+                            "    • {} {}  —  {}",
+                            format_date_full(sess.connected_at_ms, is_en),
+                            format_time_full(sess.connected_at_ms, is_en, true),
+                            format_duration(sess.duration_sec, is_en),
+                        ));
+                    }
+                }
+            }
+        }
+    });
+}

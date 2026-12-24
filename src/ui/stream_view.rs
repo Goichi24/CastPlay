@@ -1,0 +1,706 @@
+//! CastPlay v1.6.0 Unified Stream Mode (`44px` Top Bar + Embedded Direct3D11 Video Host
+//! + Paused Frame Preview + Disconnect Confirmation Modal + Keyboard Shortcuts).
+
+use std::sync::Arc;
+
+use rust_glass::input::Key;
+use rust_glass::prelude::*;
+
+use crate::coordinator::AppCoordinator;
+use crate::models::{AppStateSnapshot, DisplayMode, DisplayStatePayload};
+use crate::ui::{format_elapsed_clock, tr, GearTabId, UiState};
+
+/// Handles Stream Mode keyboard shortcuts (`M`, `Space`/`P`, `S`, `F11`/`Esc`).
+pub fn handle_stream_shortcuts(
+    ctx: &mut Context,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    disp: &DisplayStatePayload,
+) {
+    if !disp.visible || ui_state.gear_open || ui_state.disconnect_confirm_open {
+        if ctx.input.take_key(Key::Escape) {
+            if ui_state.disconnect_confirm_open {
+                ui_state.disconnect_confirm_open = false;
+                coord.set_display_overlay_open(ui_state.gear_open);
+            } else if ui_state.gear_open {
+                ui_state.gear_open = false;
+                coord.set_display_overlay_open(false);
+            }
+        }
+        return;
+    }
+
+    if ctx.input.take_key(Key::Char('m')) {
+        let muted = coord.toggle_stream_mute();
+        let is_en = disp.effective_language == "en";
+        ctx.toast(
+            Some(if muted { Icon::VolumeMute } else { Icon::Volume }),
+            if muted {
+                tr(is_en, "ปิดเสียงสตรีมแล้ว", "Stream muted")
+            } else {
+                tr(is_en, "เปิดเสียงสตรีมแล้ว", "Stream unmuted")
+            },
+        );
+    }
+
+    if ctx.input.take_key(Key::Space) || ctx.input.take_key(Key::Char('p')) {
+        let c = coord.clone();
+        coord.spawn_bg(async move {
+            let _ = c.toggle_pause().await;
+        });
+    }
+
+    if ctx.input.take_key(Key::Char('s')) {
+        trigger_screenshot(coord, disp.effective_language == "en");
+    }
+
+    if ctx.input.take_key(Key::F11) {
+        let next = if disp.display_mode == DisplayMode::FullScreen {
+            DisplayMode::Windowed
+        } else {
+            DisplayMode::FullScreen
+        };
+        let c = coord.clone();
+        coord.spawn_bg(async move {
+            c.set_display_mode_from_display(next).await;
+        });
+    }
+
+    if ctx.input.take_key(Key::Escape) && disp.display_mode == DisplayMode::FullScreen {
+        let c = coord.clone();
+        coord.spawn_bg(async move {
+            c.set_display_mode_from_display(DisplayMode::Windowed).await;
+        });
+    }
+}
+
+fn trigger_screenshot(coord: &Arc<AppCoordinator>, is_en: bool) {
+    let c = coord.clone();
+    coord.spawn_bg(async move {
+        match c.capture_and_save_screenshot(None).await {
+            Ok((w, h, path)) => {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("CastPlay.png");
+                let msg = if is_en {
+                    format!("Screenshot saved ({w}×{h}): {name}")
+                } else {
+                    format!("บันทึกภาพหน้าจอแล้ว ({w}×{h}): {name}")
+                };
+                c.emit_toast(msg, "success", None);
+            }
+            Err(e) => {
+                c.emit_toast(e, "error", None);
+            }
+        }
+    });
+}
+
+/// Draws CastPlay v1.6.0's exact `44px` Stream Mode Top Toolbar (single-line, pixel-aligned).
+pub fn draw_stream_topbar(
+    ctx: &mut Context,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    snap: &AppStateSnapshot,
+    disp: &DisplayStatePayload,
+    on_drag_started: impl FnOnce(),
+) {
+    let is_en = disp.effective_language == "en";
+    let bar_rect = rect(0.0, 0.0, ctx.screen.width(), 44.0);
+
+    Panel::new("stream_topbar", bar_rect)
+        .corner(0.0)
+        .padding(0.0)
+        .show(ctx, |ui| {
+            let cy = bar_rect.center().y;
+            let is_dark = ui.ctx.theme.dark;
+            let text_primary = if is_dark { Color::WHITE } else { Color::gray(0.08) };
+            let text_muted = if is_dark {
+                Color::white(0.70)
+            } else {
+                Color::gray(0.36)
+            };
+            let divider_col = if is_dark {
+                Color::white(0.14)
+            } else {
+                Color::black(0.12)
+            };
+
+            // Crisp 1px bottom border separating the 44px glass bar from the Direct3D11 video canvas
+            ui.painter().fill(
+                rect(0.0, bar_rect.max.y - 1.0, bar_rect.width(), 1.0),
+                0.0,
+                if is_dark {
+                    Color::white(0.09)
+                } else {
+                    Color::black(0.08)
+                },
+            );
+
+            // Exact symmetric inner band (`12px` left/right, `7.6px` top/bottom -> 28.8px = Button::small())
+            let inner = rect(12.0, 7.6, (bar_rect.width() - 24.0).max(200.0), 28.8);
+
+            // ── Right Controls Cluster (flush to right edge with exact measured width) ──
+            let mut right_used_w = 540.0f32;
+            ui.in_rect("stream_bar_right", inner, |ui| {
+                ui.horizontal_right(|ui| {
+                    let start_x = ui.cursor.x;
+                    ui.spacing = 6.0;
+
+                    // 1) WASAPI2 Mute (M) + Volume Slider + fixed-width % readout
+                    let mute_icon = if disp.stream_muted || disp.stream_volume == 0 {
+                        Icon::VolumeMute
+                    } else {
+                        Icon::Volume
+                    };
+                    let mute_btn = if disp.stream_muted {
+                        Button::new("")
+                            .icon(mute_icon)
+                            .tinted(Color::ORANGE)
+                            .small()
+                            .width(28.8)
+                    } else {
+                        Button::new("").icon(mute_icon).small().width(28.8)
+                    };
+                    if ui.add(mute_btn).clicked() {
+                        coord.toggle_stream_mute();
+                    }
+
+                    let mut vol = if disp.stream_muted {
+                        0.0
+                    } else {
+                        disp.stream_volume as f32
+                    };
+                    let vr = ui.add(Slider::new(&mut vol, 0.0..=100.0).width(74.0).scale(0.80));
+                    if vr.changed() || vr.released {
+                        coord.set_stream_volume(vol.round().clamp(0.0, 100.0) as u8, vr.released);
+                    }
+
+                    let vol_txt = format!(
+                        "{}%",
+                        if disp.stream_muted { 0 } else { disp.stream_volume }
+                    );
+                    let vol_style = TextStyle::new(12.0).weight(Weight::Medium);
+                    let vol_layout = ui.layout_text(&vol_txt, &vol_style);
+                    let vol_rect = ui.allocate(vec2(34.0, 20.0));
+                    ui.painter()
+                        .text_centered(vol_rect, &vol_layout, text_muted, 1.0);
+
+                    // Subtle vertical divider between Audio & Stream Controls
+                    let div1 = ui.allocate(vec2(5.0, 16.0));
+                    ui.painter().fill(
+                        rect(div1.center().x - 0.5, div1.min.y, 1.0, div1.height()),
+                        0.5,
+                        divider_col,
+                    );
+
+                    // 2) Pause / Resume
+                    let pause_btn = if disp.is_paused {
+                        Button::new(tr(is_en, "เล่นต่อ", "Resume"))
+                            .icon(Icon::Play)
+                            .tinted(Color::ORANGE)
+                            .small()
+                            .width(76.0)
+                    } else {
+                        Button::new(tr(is_en, "พัก", "Pause"))
+                            .icon(Icon::Pause)
+                            .small()
+                            .width(66.0)
+                    };
+                    if ui.add(pause_btn).clicked() {
+                        let c = coord.clone();
+                        coord.spawn_bg(async move {
+                            let _ = c.toggle_pause().await;
+                        });
+                    }
+
+                    // 3) Auto-Crop Screenshot
+                    if ui
+                        .add(
+                            Button::new(tr(is_en, "แคป", "Snap"))
+                                .icon(Icon::Camera)
+                                .small()
+                                .width(64.0),
+                        )
+                        .clicked()
+                    {
+                        trigger_screenshot(coord, is_en);
+                    }
+
+                    // 4) Always on Top Pin
+                    let pin_btn = if disp.always_on_top {
+                        Button::new("").icon(Icon::Pin).prominent().small().width(28.8)
+                    } else {
+                        Button::new("").icon(Icon::Pin).small().width(28.8)
+                    };
+                    if ui.add(pin_btn).clicked() {
+                        let c = coord.clone();
+                        coord.spawn_bg(async move {
+                            let _ = c.toggle_always_on_top_from_display().await;
+                        });
+                    }
+
+                    // 5) Fullscreen F11
+                    if ui
+                        .add(
+                            Button::new("F11")
+                                .icon(Icon::Maximize)
+                                .prominent()
+                                .small()
+                                .width(58.0),
+                        )
+                        .clicked()
+                    {
+                        let next_mode = if disp.display_mode == DisplayMode::FullScreen {
+                            DisplayMode::Windowed
+                        } else {
+                            DisplayMode::FullScreen
+                        };
+                        let c = coord.clone();
+                        coord.spawn_bg(async move {
+                            c.set_display_mode_from_display(next_mode).await;
+                        });
+                    }
+
+                    // 6) Gear Settings overlay
+                    if ui.add(Button::new("").icon(Icon::Gear).small().width(28.8)).clicked() {
+                        ui_state.gear_open = true;
+                        ui_state.active_tab = GearTabId::Settings;
+                        coord.set_display_overlay_open(true);
+                    }
+
+                    // 7) Red Disconnect Button -> Confirmation Modal
+                    if ui
+                        .add(
+                            Button::new("")
+                                .icon(Icon::LogOut)
+                                .tinted(Color::RED)
+                                .small()
+                                .width(28.8),
+                        )
+                        .clicked()
+                    {
+                        ui_state.disconnect_confirm_open = true;
+                        coord.set_display_overlay_open(true);
+                    }
+
+                    // Subtle vertical divider between Stream Controls & Window Controls
+                    let div2 = ui.allocate(vec2(5.0, 16.0));
+                    ui.painter().fill(
+                        rect(div2.center().x - 0.5, div2.min.y, 1.0, div2.height()),
+                        0.5,
+                        divider_col,
+                    );
+
+                    // 8) Minimize & Hide-to-Tray (flush to right margin)
+                    if ui.add(Button::new("").icon(Icon::Minus).small().width(28.8)).clicked() {
+                        ui.ctx.minimize_window();
+                    }
+                    if ui.add(Button::new("").icon(Icon::Close).small().width(28.8)).clicked() {
+                        ui.ctx.hide_window();
+                    }
+
+                    right_used_w = (ui.cursor.x - start_x).max(420.0);
+                });
+            });
+
+            // ── Left Brand + Connected Device + Live Clock + Pulsing REC Dot ──
+            // Optically centered on the exact `cy = 22.0` centerline and cleanly clipped
+            // before the right controls so long device names NEVER collide!
+            let left_max_x = (inner.max.x - right_used_w - 14.0).max(inner.min.x + 90.0);
+            let old_clip = ui.clip;
+            ui.clip = ui.clip.intersect(rect(0.0, 0.0, left_max_x, bar_rect.height()));
+
+            let mut x = inner.min.x;
+
+            // CastPlay Logo (`20×20`, crisp rounded square centered at `cy`)
+            if let Some(logo) = ui_state.logo_image {
+                let lr = rect(x, cy - 10.0, 20.0, 20.0);
+                ui.painter()
+                    .image(lr, 5.0, logo, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+                x += 28.0;
+            }
+
+            // Brand Name ("CastPlay")
+            let brand_style = TextStyle::new(14.0).weight(Weight::Bold);
+            let brand_layout = ui.layout_text("CastPlay", &brand_style);
+            let brand_rect = rect(x, cy - 11.0, brand_layout.size.x + 2.0, 22.0);
+            ui.painter()
+                .text_centered(brand_rect, &brand_layout, text_primary, 1.0);
+            x += brand_layout.size.x + 11.0;
+
+            // Live Connection Status Dot (`8×8`)
+            let dot_col = if disp.is_paused {
+                Color::ORANGE
+            } else {
+                Color::GREEN
+            };
+            ui.painter()
+                .fill(rect(x, cy - 4.0, 8.0, 8.0), Corner::Capsule, dot_col);
+            x += 15.0;
+
+            // Real Device Model Name (e.g. "Polamet-iPad (iPad Air 5)")
+            if !disp.device_name.is_empty() {
+                let dev_style = TextStyle::new(13.5).weight(Weight::Medium);
+                let dev_layout = ui.layout_text(&disp.device_name, &dev_style);
+                let dev_rect = rect(x, cy - 11.0, dev_layout.size.x + 2.0, 22.0);
+                ui.painter()
+                    .text_centered(dev_rect, &dev_layout, text_primary.alpha(0.92), 1.0);
+                x += dev_layout.size.x + 10.0;
+            }
+
+            // Live Elapsed Timer Pill (`00:32`) centered optically on `cy`
+            if let Some(started) = disp.connected_started_at_ms.or(snap.connected_started_at_ms) {
+                let clock_txt = format_elapsed_clock(started);
+                let clk_style = TextStyle::new(12.0).weight(Weight::Medium);
+                let clk_layout = ui.layout_text(&clock_txt, &clk_style);
+                let pill_w = clk_layout.size.x + 14.0;
+                let pill_rect = rect(x, cy - 10.5, pill_w, 21.0);
+                let pill_bg = if is_dark {
+                    Color::white(0.08)
+                } else {
+                    Color::black(0.06)
+                };
+                ui.painter().fill(pill_rect, Corner::Capsule, pill_bg);
+                ui.painter()
+                    .text_centered(pill_rect, &clk_layout, text_muted, 1.0);
+                x += pill_w + 8.0;
+                ui.ctx
+                    .request_repaint_after(std::time::Duration::from_secs(1));
+            }
+
+            // Pulsing Red REC Dot (clean indicator with zero colliding text!)
+            if disp.is_recording {
+                let pulse = 0.55 + 0.45 * (ui.ctx.time as f32 * 4.0).sin().abs();
+                ui.painter().fill(
+                    rect(x, cy - 4.5, 9.0, 9.0),
+                    Corner::Capsule,
+                    Color::RED.alpha(pulse),
+                );
+                ui.ctx.request_repaint();
+            }
+
+            ui.clip = old_clip;
+        });
+
+    // Trigger native OS window drag when pressing anywhere on the 44px stream bar not owned by a control!
+    if ctx.input.pressed
+        && !ctx.any_active()
+        && ctx.input.pointer.is_some_and(|p| bar_rect.contains(p))
+    {
+        ctx.drag_window();
+        on_drag_started();
+    }
+}
+
+/// Draws the Stream Mode canvas area below the `44px` top bar (paused frame preview, connecting
+/// indicator while Direct3D11 attaches, and the `"จะออกใช่ไหม?"` / `"Are you sure?"` modal).
+pub fn draw_stream_canvas(
+    ctx: &mut Context,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    disp: &DisplayStatePayload,
+) {
+    let is_en = disp.effective_language == "en";
+    let top_offset = if disp.display_mode == DisplayMode::FullScreen {
+        0.0
+    } else {
+        44.0
+    };
+    let canvas_rect = Rect {
+        min: vec2(0.0, top_offset),
+        max: ctx.screen.max,
+    };
+
+    // Sync paused frame GPU image if paused
+    if disp.is_paused {
+        if !ui_state.paused_image_loaded {
+            if let Some((w, h, rgba)) = coord.take_paused_frame_rgba() {
+                let id = *ui_state
+                    .paused_image
+                    .get_or_insert_with(|| ctx.add_image(1, 1, vec![0, 0, 0, 255]));
+                ctx.update_image(id, w, h, rgba);
+                ui_state.paused_image_loaded = true;
+            }
+        }
+        if let Some(img) = ui_state.paused_image {
+            let full_c = canvas_rect;
+            ctx.background().fill(full_c, 0.0, Color::BLACK);
+            ctx.background()
+                .image(full_c, 0.0, img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+        }
+
+        // Sleek floating glass Paused Control Pill centered near bottom (exact v1.6.0 UX!)
+        let pill_w = 340.0f32.min(ctx.screen.width() - 32.0);
+        let pill_rect = rect(
+            ctx.screen.center().x - pill_w * 0.5,
+            ctx.screen.max.y - 62.0,
+            pill_w,
+            42.0,
+        );
+        Panel::new("paused_control_pill", pill_rect)
+            .corner(21.0)
+            .padding(6.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing = 8.0;
+                    ui.strong(tr(is_en, "หยุดภาพชั่วคราว", "Paused"));
+                    let sp = (ui.available_width() - 186.0).max(4.0);
+                    ui.space(sp);
+                    if ui
+                        .add(
+                            Button::new(tr(is_en, "เล่นต่อ", "Resume"))
+                                .icon(Icon::Play)
+                                .prominent()
+                                .small(),
+                        )
+                        .clicked()
+                    {
+                        let c = coord.clone();
+                        coord.spawn_bg(async move {
+                            let _ = c.toggle_pause().await;
+                        });
+                    }
+                    if ui
+                        .add(
+                            Button::new(tr(is_en, "แคปภาพ", "Snap"))
+                                .icon(Icon::Camera)
+                                .small(),
+                        )
+                        .clicked()
+                    {
+                        trigger_screenshot(coord, is_en);
+                    }
+                });
+            });
+    } else {
+        ui_state.paused_image_loaded = false;
+        if !disp.has_video {
+            region(ctx, "stream_waiting", canvas_rect, |ui| {
+                let c = ui.max_rect.center();
+                let box_r = Rect::from_center_size(c, vec2(320.0, 120.0));
+                ui.in_rect("wait_box", box_r, |ui| {
+                    ui.card(|ui| {
+                        ui.spacing = 6.0;
+                        ui.subheading(tr(
+                            is_en,
+                            "กำลังเชื่อมต่อภาพจากอุปกรณ์ Apple...",
+                            "Connecting video stream...",
+                        ));
+                        ui.caption(tr(
+                            is_en,
+                            "คีย์ลัด: F11 เต็มจอ • Space พักภาพ • S แคปภาพ • M ปิดเสียง",
+                            "Shortcuts: F11 Fullscreen • Space Pause • S Snap • M Mute",
+                        ));
+                    });
+                });
+            });
+        }
+    }
+
+    // Fullscreen floating exit pill (top-center, clickable to return to Windowed)
+    if disp.display_mode == DisplayMode::FullScreen && !ui_state.disconnect_confirm_open && !disp.has_video {
+        let hint_w = 270.0;
+        let hint_rect = rect(ctx.screen.center().x - hint_w * 0.5, 16.0, hint_w, 34.0);
+        Panel::new("fullscreen_exit_hint", hint_rect)
+            .corner(17.0)
+            .padding(4.0)
+            .show(ctx, |ui| {
+                if ui
+                    .add(
+                        Button::new(tr(
+                            is_en,
+                            "กด F11 หรือ Esc เพื่อออกจากเต็มจอ",
+                            "Press F11 or Esc to exit Full Screen",
+                        ))
+                        .small()
+                        .width(ui.available_width()),
+                    )
+                    .clicked()
+                {
+                    let c = coord.clone();
+                    coord.spawn_bg(async move {
+                        c.set_display_mode_from_display(DisplayMode::Windowed).await;
+                    });
+                }
+            });
+    }
+
+    // Disconnect confirmation modal ("จะออกใช่ไหม?" / "Are you sure?")
+    if ui_state.disconnect_confirm_open {
+        let title = tr(is_en, "จะออกใช่ไหม?", "Are you sure?");
+        let msg = tr(
+            is_en,
+            "ต้องการยกเลิกการเชื่อมต่ออุปกรณ์นี้ใช่หรือไม่? (CastPlay จะยังเปิดรอรับการเชื่อมต่อครั้งถัดไป)",
+            "Disconnect the currently mirroring device? (CastPlay stays ready for the next connection.)",
+        );
+        let buttons = if is_en {
+            ["Cancel", "Disconnect"]
+        } else {
+            ["ยกเลิก", "ตัดการเชื่อมต่อ"]
+        };
+        if let Some(choice) = alert(
+            ctx,
+            Id::new("disconnect_confirm_modal"),
+            &mut ui_state.disconnect_confirm_open,
+            title,
+            msg,
+            &buttons,
+        ) {
+            coord.set_display_overlay_open(ui_state.gear_open);
+            if choice == 1 {
+                let c = coord.clone();
+                coord.spawn_bg(async move {
+                    c.disconnect_active_device().await;
+                });
+            }
+        }
+    }
+}
+
+#[inline]
+fn smoothstep_f(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Draws the Settings Overlay with a silky Apple iOS 26 Liquid Glass Bubble Morph:
+/// - The bubble physically blooms out of the bottom-center Gear orb (`48×48` → full sheet)
+/// - Settings cards lay out at their stable final width (ZERO text reflow jitter!), revealed
+///   smoothly inside a GPU SDF rounded-rect mask with soft opacity crossfade & upward float
+/// - The bottom-center floating iPhone `TabBar` glides smoothly up with choreographed stagger!
+pub fn draw_settings_overlay(
+    ctx: &mut Context,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    snap: &AppStateSnapshot,
+    in_stream_mode: bool,
+) {
+    let is_en = snap.effective_language == "en";
+
+    let raw_t = if in_stream_mode {
+        1.0
+    } else {
+        ui_state.gear_morph.value
+    };
+    let morph_t = raw_t.clamp(0.0, 1.0);
+    let animating = !in_stream_mode && (raw_t < 0.992 || ui_state.gear_morph.velocity.abs() > 0.02);
+
+    // Bubble rect expands organically out of the exact Gear button position -> full Settings sheet
+    let gear_origin = vec2(ctx.screen.center().x, ctx.screen.center().y + 220.0);
+    let full_sheet = Rect {
+        min: vec2(12.0, 48.0),
+        max: vec2(ctx.screen.max.x - 12.0, ctx.screen.max.y - 6.0),
+    };
+    let bubble_t = raw_t.clamp(0.0, 1.025);
+    let bubble_center = gear_origin.lerp(full_sheet.center(), bubble_t.min(1.0));
+    let bubble_size = vec2(48.0, 48.0).lerp(full_sheet.size(), bubble_t);
+    let bubble_rect = Rect::from_center_size(bubble_center, bubble_size.max(vec2(48.0, 48.0)));
+    let bubble_radius = 24.0 + (1.0 - morph_t) * 14.0;
+
+    // Subtle Liquid Glass morph shell behind the revealing sheet while blooming/collapsing
+    if animating && morph_t > 0.01 {
+        let shell_presence = (smoothstep_f(0.0, 0.22, morph_t) * (1.0 - smoothstep_f(0.55, 1.0, morph_t))).clamp(0.0, 0.92);
+        if shell_presence > 0.01 {
+            let shell_layer = ctx.layer(Id::new("gear_morph_shell"), Order::Content);
+            let mut shell = Glass::new(bubble_rect, Corner::Radius(bubble_radius), ctx.theme.thick)
+                .presence(shell_presence);
+            shell.material.refraction = 24.0 * (1.0 - morph_t * 0.65);
+            shell.material.blur = 8.0 * (1.0 - morph_t * 0.5);
+            shell.material.rim = 1.05;
+            shell.material.dispersion = 0.0;
+            ctx.prepare_glass(Id::new("gear_morph_shell"), &mut shell, false);
+            ctx.painter(shell_layer, Rect::EVERYTHING).glass(&shell);
+        }
+    }
+
+    // Settings body ALWAYS lays out at its full final width (ZERO text reflow/jitter!),
+    // revealed through the expanding GPU bubble mask + silky opacity fade + gentle upward float.
+    let content_alpha = if in_stream_mode {
+        1.0
+    } else {
+        smoothstep_f(0.14, 0.72, morph_t)
+    };
+    if content_alpha > 0.01 {
+        let float_y = (1.0 - smoothstep_f(0.05, 1.0, morph_t)) * 30.0;
+        let body_rect = Rect {
+            min: vec2(16.0, 50.0 + float_y),
+            max: vec2(ctx.screen.max.x - 16.0, ctx.screen.max.y - 4.0 + float_y),
+        };
+        let layer_id = Id::new(("region", Id::new("gear_scroll_region").0));
+        let layer = ctx.layer(layer_id, Order::Content);
+        let mask_id = if animating {
+            ctx.painter(layer, Rect::EVERYTHING).add_mask(
+                bubble_rect,
+                Corner::Radius(bubble_radius),
+                false,
+                rust_glass::paint::Feather { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 },
+            )
+        } else {
+            0
+        };
+        let mut ui = Ui::new(ctx, layer, layer_id, body_rect);
+        ui.mask = mask_id;
+        ui.opacity = content_alpha;
+        ui.enabled = morph_t > 0.75;
+        ScrollArea::new()
+            .id("gear_scroll")
+            .insets(10.0, 96.0)
+            .show(&mut ui, |ui| match ui_state.active_tab {
+                GearTabId::Settings => {
+                    crate::ui::settings_tab::draw_settings_tab(ui, coord, ui_state, snap);
+                }
+                GearTabId::Guide => {
+                    crate::ui::other_tabs::draw_guide_tab(ui, is_en);
+                }
+                GearTabId::System => {
+                    crate::ui::other_tabs::draw_system_tab(ui, coord, snap);
+                }
+                GearTabId::About => {
+                    crate::ui::other_tabs::draw_about_tab(ui, coord, ui_state, snap);
+                }
+                GearTabId::Licenses => {
+                    crate::ui::other_tabs::draw_licenses_tab(ui, is_en);
+                }
+            });
+    }
+
+    // Bottom-center floating iPhone iOS 26 Liquid Glass TabBar glides smoothly up with choreographed stagger!
+    let dock_t = if in_stream_mode {
+        1.0
+    } else {
+        smoothstep_f(0.18, 1.0, morph_t)
+    };
+    if dock_t > 0.02 {
+        let mut tab_idx = ui_state.active_tab as usize;
+        let tabs: [(Icon, &str); 5] = if is_en {
+            [
+                (Icon::Sliders, "Settings"),
+                (Icon::BookOpen, "Guide"),
+                (Icon::Wrench, "System"),
+                (Icon::Info, "About"),
+                (Icon::Scale, "Licenses"),
+            ]
+        } else {
+            [
+                (Icon::Sliders, "ตั้งค่า"),
+                (Icon::BookOpen, "วิธีใช้งาน"),
+                (Icon::Wrench, "ระบบ"),
+                (Icon::Info, "เกี่ยวกับ"),
+                (Icon::Scale, "โอเพนซอร์ส"),
+            ]
+        };
+        let max_bar_w = (ctx.screen.width() - 48.0).min(520.0);
+        let pitch = (max_bar_w / 5.4).clamp(76.0, 94.0);
+        let pill_w = (pitch * 1.10).clamp(84.0, 102.0);
+        let dock_rise = (1.0 - dock_t) * 78.0;
+        let dock_center = vec2(ctx.screen.center().x, ctx.screen.max.y - 46.0 + dock_rise);
+        if TabBar::new(&mut tab_idx, &tabs)
+            .spacing(pitch, pill_w)
+            .show_at(ctx, Id::new("castplay_ios_tabbar"), dock_center)
+        {
+            ui_state.active_tab = GearTabId::from_index(tab_idx);
+        }
+    }
+}

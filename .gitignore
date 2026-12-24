@@ -1,19 +1,31 @@
-# Legacy .NET
+# Rust build outputs
+/target/
+target/
+**/*.rs.bk
+*.pdb
+*.old
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Bundled media engine & release artifacts (distributed via GitHub Releases)
+publish/
+releases/
+installer/output/
+
+# Archived legacy architectures (.NET WPF / Tauri + React)
+legacy/
+
+# IDE / Legacy artifacts
+.vs/
 bin/
 obj/
-publish/
-installer/output/
-releases/
-legacy/
-.vs/
-*.user
-*.suo
-
-# Node / Frontend
 node_modules/
 dist/
+*.user
+*.suo
 *.local
-
-# Rust / Tauri
-src-tauri/target/
-src-tauri/gen/

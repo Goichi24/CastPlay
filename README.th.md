@@ -19,7 +19,7 @@
 
 ---
 
-> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — ศึกษาการทำงานกับ **Windows 11 Win32 Acrylic**, ระบบ **Rust mDNS** แบบเลือกการ์ดเครือข่าย, **Windows Job Objects** และการยกเครื่องทั้งหมดจาก **.NET 9 / WPF** มาเป็น **Rust + Tauri v2**
+> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass Engine แท้ 100% (`v1.6.0`)** พร้อมการหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, **Rust mDNS** แบบเลือกการ์ดเครือข่าย และ **Windows Job Objects**
 
 <br/>
 
@@ -61,13 +61,13 @@
 
 | | จุดเด่นของ CastPlay |
 | :--- | :--- |
-| **Liquid Glass** | ความโปร่งใส **Windows 11 Acrylic** ของจริง ปรับความใสได้อิสระ **4 ระดับ** ขอบมนเนียนตา |
+| **Native Liquid Glass** | กระจก **wgpu Liquid Glass** เขียนด้วย Rust แท้ 100% หักเหพื้นหลังเดสก์ท็อปจริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication** พร้อมแอนิเมชันสปริง iOS 26 และ **0% Idle GPU** (ไม่ใช้ WebView2) |
 | **Rust Core** | หลังบ้าน **Tokio Async** พร้อม `CancellationToken`, debounce และ **Windows Job Objects** ไม่เหลือโปรเซส `uxplay.exe` ค้าง |
 | **mDNS เลือกการ์ดได้** | ผูกการกระจายสัญญาณตรงกับ `Wi-Fi`, `LAN` หรือ `VPN` (เช่น Radmin VPN) |
 | **เอนจินภาพ GPU** | **UxPlay + GStreamer D3D11** รองรับ H.264/H.265, **อัดวิดีโอ MP4 แบบ Zero-CPU** และ **แคปหน้าจอ Auto-Crop** |
-| **เสียง & หลายหน้าจอ** | ปุ่ม **Mute & Volume Slider (WASAPI2)** ซิงก์ระหว่างหน้าหลักกับ Tray Flyout, **เลือกจอมอนิเตอร์แสดงผล**, และ **จำตำแหน่งหน้าต่างล่าสุด** (กันหน้าต่างหลุดจอ) |
-| **สถานะสด & แจ้งเตือน** | ตัวนับเวลาเชื่อมต่อ + ป้าย **`REC mm:ss`**, **แจ้งเตือน/เสียงตอนเชื่อมต่อ-หลุด**, **ประวัติอุปกรณ์ล่าสุด 10 เครื่อง**, และ **คัดลอก Diagnostic Log** ในคลิกเดียว |
-| **Auto-Updater (ไม่ติด UAC)** | เช็กอัปเดตสไตล์ Discord ตรวจ **SHA-256** ทุกครั้ง อัปเดตตัวเองใน `%LocalAppData%\Programs\CastPlay` พร้อมโหมด **กันคอม Sleep เฉพาะตอน Mirror จริง** |
+| **เสียง & หลายหน้าจอ** | ปุ่ม **Mute & Volume Slider (WASAPI2)** ซิงก์ระหว่างหน้าหลักกับ Native System Tray, **เลือกจอมอนิเตอร์แสดงผล**, และ **จำตำแหน่งหน้าต่างล่าสุด** (กันหน้าต่างหลุดจอ) |
+| **สถานะสด & แจ้งเตือน** | ตัวนับเวลาเชื่อมต่อ + ป้าย **`REC mm:ss`**, **แจ้งเตือน/เสียงตอนเชื่อมต่อ-หลุด**, **ประวัติอุปกรณ์ล่าสุด 10 เครื่อง**, และ **คัดลอกรายงานวินิจฉัย (Diagnostic Report)** ในคลิกเดียว |
+| **Auto-Updater (ไม่ติด UAC)** | เช็กอัปเดตสไตล์ Discord ตรวจ **SHA-256** ทุกครั้ง อัปเดตตัวเองใน `%LocalAppData%\Programs\CastPlay`, รองรับเปิดซ่อนลง Tray (`--minimized`) และ **กันคอม Sleep เฉพาะตอน Mirror จริง** |
 | **ความปลอดภัย & ภาษา** | ตั้ง **PIN 4 หลัก** ได้ + รองรับ **ไทย / อังกฤษ** ตรวจจับภาษา Windows อัตโนมัติ |
 
 <br/>
@@ -116,7 +116,8 @@
 | **v1.2.0 – v1.2.1** | .NET 9 / WPF (เปลี่ยนชื่อเป็น **CastPlay**) | ~142–143 MB | เก็บไฟล์ติดตั้งแยก |
 | **v1.3.0 – v1.4.0** | .NET 9 / WPF | ~119 MB | เก็บไฟล์ติดตั้งแยก |
 | **v1.4.1** | .NET 9 / WPF (เวอร์ชันสุดท้ายก่อนย้ายระบบ) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
-| **v1.5.0** | **Rust + Tauri v2 + React** | **~55 MB** | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
+| **v1.5.0** | Rust + Tauri v2 + React | ~55 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
+| **v1.6.0** | **Native Rust + wgpu Liquid Glass แท้ 100% (`rust-glass` + DXGI)** | **~55 MB** | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
 
 ดูประวัติเต็มได้ที่ **[CHANGELOG.md](CHANGELOG.md)**
 
@@ -127,16 +128,14 @@
 <details>
 <summary><b>กดเพื่อดูสิ่งที่ต้องมีและคำสั่ง Build</b></summary>
 
-- **Node.js** (LTS) & `npm`
-- **Rust toolchain** (`rustup`, MSVC build tools)
-- **WebView2 Runtime** (มีมากับ Windows 11 อยู่แล้ว)
+- **Rust toolchain** (`rustup` 1.90+, MSVC build tools) — ไม่ต้องใช้ Node.js หรือ WebView2
 - **[Inno Setup 6](https://jrsoftware.org/isinfo.php)** *(ตัวเลือกเสริมสำหรับสร้างตัวติดตั้ง)*
 - ไฟล์เอนจินวางใน `publish/win-x64/engine/` (`uxplay.exe` + GStreamer DLLs) — ไม่ได้นำขึ้น Git
 
 ```bash
-npm install
-npm run tauri dev     # โหมดพัฒนา
-npm run tauri build   # Build ใช้งานจริง
+cargo run               # โหมดพัฒนา
+cargo test              # รัน Unit & Lifecycle Tests
+cargo build --release   # Build ใช้งานจริง (target/release/CastPlay.exe)
 ```
 
 </details>
@@ -145,7 +144,7 @@ npm run tauri build   # Build ใช้งานจริง
 
 ## สัญญาอนุญาต
 
-- **[GNU GPL v3.0](LICENSE)** · เครดิตโอเพนซอร์ส (**UxPlay**, **GStreamer**, **FFmpeg**, **Tauri v2**, **React**, Rust crates) ดูได้ที่ **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**
+- **[GNU GPL v3.0](LICENSE)** · เครดิตโอเพนซอร์ส (**UxPlay**, **GStreamer**, **FFmpeg**, **rust-glass**, **wgpu**, **winit**, **tray-icon**, Rust crates) ดูได้ที่ **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**
 - *AirPlay เป็นเครื่องหมายการค้าของ Apple Inc. CastPlay เป็นโปรเจกต์ Portfolio เพื่อการศึกษา*
 
 <div align="center">

@@ -4,19 +4,20 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
-## [v1.6.0] — 2026-12-23
-### Quality-of-Life, Multi-Monitor, Audio Controls & Discord-Style Auto-Updater
-- **Diagnostic Logs:** Added a bounded Rust ring buffer capturing app lifecycle, network/mDNS, power, audio, updater, and `uxplay.exe` events with automatic PIN & user-path redaction, plus a one-click **Copy Diagnostic Log** button and collapsible viewer in **About**.
-- **Mirroring-Only Smart Screen Sleep:** Refactored `power_sleep.rs` onto a dedicated Win32 OS thread so `SetThreadExecutionState` prevents display/system sleep **only while an Apple device is actively mirroring** (idle standby lets Windows sleep normally).
-- **Stream Mute & Synced Volume Slider:** Extended Windows WASAPI2 (`ISimpleAudioVolume`) to provide instant **Mute** (shortcut `M`) and a persistent **Volume Slider** synced in real time between the Stream Toolbar and System Tray Flyout.
-- **Window Bounds Persistence:** Saves last Home and Mirror window size/position to `settings.json` (500ms debounced) with off-screen monitor recovery so unplugging a monitor never leaves a hidden window.
-- **Multi-Monitor Target Selector:** Enumerates all connected Windows displays and lets you pick which monitor opens Mirror / Full Screen sessions.
-- **Live Status (`REC mm:ss` & Session Duration):** Displays real-time connection duration and recording timer badges in both the Main Window and Tray Flyout.
-- **Connection Notifications & Sound:** Optional Windows Toast notifications (works even when minimized to System Tray) and subtle system sound alerts on device connect/disconnect.
-- **Recent Devices History:** Persists up to 10 recently connected Apple devices with connection counts, timestamps, and a one-click Clear History action.
+## [v1.6.0] — 2026-12-25
+### Native Rust + Liquid Glass Engine (wgpu + DXGI Live Refraction), Multi-Monitor, Audio & Zero-UAC Auto-Updater
+- **100% Native Rust + wgpu Liquid Glass Engine (`rust-glass`):** Replaced Tauri v2 + WebView2 + React with a pure Native Rust GPU-rendered UI (`wgpu` + `winit` + `cosmic-text`) featuring zero WebView2 RAM overhead, native 120Hz/144Hz/240Hz frame pacing, and 0% idle GPU usage.
+- **Live Behind-Window Desktop Refraction (DXGI Desktop Duplication):** Captures and refracts the real Windows desktop behind CastPlay in real time via `IDXGIOutputDuplication` + `WDA_EXCLUDEFROMCAPTURE` (with automatic GDI fallback and toggleable Capture-Safe / custom wallpaper mode for OBS & Discord).
+- **iOS 26 Spring Morphing UI & Floating TabBar:** Fluid GPU-driven spring morph from Compact Home (`440×540`) to Settings (`820×620`) with floating bottom-center optical BLOB TabBar, real optical corner chromatic dispersion, and native Win32 rounded corners.
+- **Native Windows System Tray & `--minimized` Auto-Start:** Built-in `tray-icon` + `muda` System Tray menu with zero-GPU background event bridge, Windows Startup `--minimized` silent tray launch, and embedded Windows icon/version resources (`winresource`).
+- **Diagnostic Logs:** Added a bounded Rust ring buffer capturing app lifecycle, network/mDNS, power, audio, updater, and `uxplay.exe` events with automatic PIN & user-path redaction, plus a one-click **Copy Diagnostic Report** button and collapsible viewer in **About**.
+- **Mirroring-Only Smart Screen Sleep:** Dedicated Win32 OS thread calling `SetThreadExecutionState` to prevent display/system sleep **only while an Apple device is actively mirroring** (idle standby lets Windows sleep normally).
+- **Stream Mute & Synced Volume Slider:** Extended Windows WASAPI2 (`ISimpleAudioVolume`) to provide instant **Mute** (shortcut `M`) and a persistent **Volume Slider** synced in real time between the Stream Toolbar and System Tray.
+- **Window Bounds Persistence & Multi-Monitor Target Selector:** Saves last window size/position to `%LocalAppData%\AirPlayReceiver\settings.json` (500ms debounced) with off-screen monitor recovery, and lets you pick which connected Windows monitor opens Mirror / Full Screen sessions.
+- **Live Status (`REC mm:ss` & Session Duration) & Recent Devices:** Real-time connection duration and recording timer badges, optional connection notifications/sound, and persistent Recent Devices history (up to 10 Apple devices).
 - **Discord-Style Auto-Updater & `%LocalAppData%` Migration:**
   - Migrated Inno Setup install path to `%LocalAppData%\Programs\CastPlay` (cleaning up legacy `Program Files\CastPlay` while keeping Windows Firewall rules and `settings.json`) so future in-app updates require **zero UAC**.
-  - Non-blocking startup update check (3.5s max timeout) against GitHub Releases with **mandatory SHA-256 checksum verification**, fast binary swap (`CastPlay.exe` -> `CastPlay.exe.old`) + automatic relaunch, silent installer fallback, and a manual **Check for Updates** button in **About**.
+  - Non-blocking startup update check against GitHub Releases with **mandatory SHA-256 checksum verification**, fast binary swap (`CastPlay.exe` -> `CastPlay.exe.old`) + automatic relaunch, silent installer fallback, and manual **Check Updates** in **About**.
 
 ---
 
