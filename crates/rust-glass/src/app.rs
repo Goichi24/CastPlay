@@ -111,6 +111,13 @@ pub trait App {
     fn window_moved(&mut self, _pos: (i32, i32)) {}
     /// Called whenever the window is resized (physical inner size).
     fn window_resized(&mut self, _size: (u32, u32)) {}
+    /// Called at the start of each frame before `inner_size()` is queried, allowing smooth
+    /// programmatic window expand/shrink animations to apply `SetWindowPos` and present the
+    /// exact matching swapchain dimensions in a single frame with zero flash or double-render.
+    /// Return `true` while the animation is still moving to keep pacing frames at monitor Hz.
+    fn animate_window(&mut self, _dt: f32) -> bool {
+        false
+    }
 }
 
 /// An image for the window and the task bar, in RGBA order with 8 bits per
@@ -268,6 +275,7 @@ struct Host<A: App> {
     presented_frame: bool,
     last_frame_at: Instant,
     last_refresh_check: Instant,
+    suppress_resize_frame: bool,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -299,6 +307,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         presented_frame: false,
         last_frame_at: Instant::now() - Duration::from_secs(1),
         last_refresh_check: Instant::now(),
+        suppress_resize_frame: false,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -411,6 +420,19 @@ impl<A: App> Host<A> {
     }
 
     fn frame(&mut self) -> bool {
+        let now = Instant::now();
+        let refresh_hz = self.live.as_ref().map_or(60.0, |l| l.refresh_hz);
+        let anim_dt = if self.was_animating {
+            (now - self.last).as_secs_f32().clamp(0.001, 0.05)
+        } else {
+            (1.0 / refresh_hz.max(60.0)).min(0.016)
+        };
+        // Step any programmatic window size animation BEFORE querying `inner_size()` so
+        // SetWindowPos + swapchain reconfigure + GPU render/present happen in one crisp pass!
+        self.suppress_resize_frame = true;
+        let window_animating = self.app.animate_window(anim_dt);
+        self.suppress_resize_frame = false;
+
         let Some(live) = &mut self.live else { return false };
         let PhysicalSize { width, height } = live.window.inner_size();
         if width == 0 || height == 0 {
@@ -421,7 +443,6 @@ impl<A: App> Host<A> {
             live.config.height = height;
             live.surface.configure(&live.gpu.device, &live.config);
         }
-        let now = Instant::now();
         let mut interval = 0.0;
         if self.was_animating {
             interval = (now - self.last).as_secs_f32() * 1000.0;
@@ -559,7 +580,7 @@ impl<A: App> Host<A> {
                 Cursor::NotAllowed => CursorIcon::NotAllowed,
             });
         }
-        self.was_animating = self.ctx.wants_repaint();
+        self.was_animating = self.ctx.wants_repaint() || window_animating;
         self.redraw |= self.was_animating;
         self.wake_at =
             self.ctx.repaint_deadline().map(|at| self.start + Duration::from_secs_f64(at.max(0.0)));
@@ -917,13 +938,14 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     .live
                     .as_ref()
                     .is_some_and(|l| l.window.is_visible().unwrap_or(false));
-                if visible && size.width > 0 && size.height > 0 {
+                if !self.suppress_resize_frame && visible && size.width > 0 && size.height > 0 {
                     // Present immediately at the new swapchain dimensions during modal resize
                     // so glass refraction and borders never freeze or lag behind the cursor.
                     self.redraw = false;
                     self.frame();
                     dirty = false;
-                } else if visible
+                } else if !self.suppress_resize_frame
+                    && visible
                     && let Some(l) = &self.live
                 {
                     l.window.request_redraw();
@@ -972,6 +994,16 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 }
                 el.set_control_flow(ControlFlow::Wait);
                 return;
+            }
+            // With non-blocking Mailbox present, pace continuous animation frames cleanly to
+            // the monitor's native refresh rate so animations stay silky without spinning CPU/GPU.
+            if live.config.present_mode == wgpu::PresentMode::Mailbox && self.was_animating {
+                let frame_period = Duration::from_secs_f32(1.0 / live.refresh_hz.max(60.0));
+                let next_at = self.last_frame_at + frame_period;
+                if now < next_at {
+                    el.set_control_flow(ControlFlow::WaitUntil(next_at));
+                    return;
+                }
             }
             live.window.request_redraw();
             el.set_control_flow(ControlFlow::Wait);

@@ -663,24 +663,32 @@ pub fn draw_settings_overlay(
         }
     }
 
-    // Settings body ALWAYS lays out at its full final width (ZERO text reflow/jitter!),
-    // revealed through the expanding GPU bubble mask + silky opacity fade + gentle upward float.
+    // Settings body ALWAYS lays out at its stable final width (ZERO text reflow/jitter while
+    // the OS window smoothly expands/shrinks!), clipped cleanly to the live window sheet with
+    // soft opacity crossfade & gentle upward float.
     let content_alpha = if in_stream_mode {
         1.0
     } else {
-        smoothstep_f(0.14, 0.72, morph_t)
+        smoothstep_f(0.22, 0.82, morph_t)
     };
     if content_alpha > 0.01 {
-        let float_y = (1.0 - smoothstep_f(0.05, 1.0, morph_t)) * 30.0;
+        let float_y = (1.0 - smoothstep_f(0.10, 1.0, morph_t)) * 24.0;
+        let stable_w = if animating {
+            (ui_state.settings_logical_size.0 - 32.0).max(ctx.screen.width() - 32.0)
+        } else {
+            ctx.screen.width() - 32.0
+        };
+        let cx = ctx.screen.center().x;
         let body_rect = Rect {
-            min: vec2(16.0, 50.0 + float_y),
-            max: vec2(ctx.screen.max.x - 16.0, ctx.screen.max.y - 4.0 + float_y),
+            min: vec2(cx - stable_w * 0.5, 50.0 + float_y),
+            max: vec2(cx + stable_w * 0.5, ctx.screen.max.y - 4.0 + float_y),
         };
         let layer_id = Id::new(("region", Id::new("gear_scroll_region").0));
         let layer = ctx.layer(layer_id, Order::Content);
+        let clip_sheet = full_sheet.intersect(bubble_rect);
         let mask_id = if animating {
             ctx.painter(layer, Rect::EVERYTHING).add_mask(
-                bubble_rect,
+                clip_sheet,
                 Corner::Radius(bubble_radius),
                 false,
                 rust_glass::paint::Feather { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 },

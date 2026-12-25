@@ -163,9 +163,10 @@ struct CastPlayNativeApp {
     // Track previous stream visibility for clean auto-close of Settings on new connect
     prev_stream_visible: bool,
 
-    // Window DPI & user-resize tracking (BUG-05) and free-drag threshold (BUG-07)
+    // Window DPI & user-resize tracking (BUG-05), smooth expand/shrink anchor, and free-drag threshold (BUG-07)
     last_ppp: f32,
     programmatic_resize: bool,
+    morph_anchor_center: Option<(i32, i32)>,
     pending_bg_drag_origin: Option<Vec2>,
 }
 
@@ -204,6 +205,7 @@ impl CastPlayNativeApp {
             prev_stream_visible: false,
             last_ppp: 1.0,
             programmatic_resize: false,
+            morph_anchor_center: None,
             pending_bg_drag_origin: None,
         }
     }
@@ -733,7 +735,11 @@ impl App for CastPlayNativeApp {
         }
         // Remember user-resized Home / Settings dimensions so opening/closing Settings
         // never snaps back over their custom window size (BUG-05)
-        if !self.programmatic_resize && !self.prev_stream_visible && size.0 >= 320 && size.1 >= 240
+        if !self.programmatic_resize
+            && self.morph_anchor_center.is_none()
+            && !self.prev_stream_visible
+            && size.0 >= 320
+            && size.1 >= 240
         {
             let scale = self.last_ppp.max(0.5);
             let lw = (size.0 as f32 / scale).max(420.0);
@@ -744,8 +750,91 @@ impl App for CastPlayNativeApp {
                 self.ui_state.home_logical_size = (lw, lh);
             }
         }
-        if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
-            self.coord.schedule_persist_window_bounds(bounds);
+        if !self.programmatic_resize {
+            if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+                self.coord.schedule_persist_window_bounds(bounds);
+            }
+        }
+    }
+
+    fn animate_window(&mut self, dt: f32) -> bool {
+        if !self.window_visible || self.prev_stream_visible || self.hwnd_raw == 0 {
+            self.morph_anchor_center = None;
+            return false;
+        }
+
+        let target = if self.ui_state.gear_open { 1.0 } else { 0.0 };
+        let at_rest = self.morph_anchor_center.is_none()
+            && (self.ui_state.gear_morph.value - target).abs() <= 0.001
+            && self.ui_state.gear_morph.velocity.abs() <= 0.001;
+        if at_rest {
+            return false;
+        }
+
+        // Capture the window's exact center & starting dimension once when a transition begins
+        // (supports reversing cleanly mid-flight if the user clicks Gear / Back rapidly!).
+        if self.morph_anchor_center.is_none() {
+            if let Some(cur) = query_outer_bounds_win32(self.hwnd_raw) {
+                let cx = cur.x + (cur.width as i32) / 2;
+                let cy = cur.y + (cur.height as i32) / 2;
+                self.morph_anchor_center = Some((cx, cy));
+                let scale = self.last_ppp.max(0.5);
+                let cur_logical = (
+                    (cur.width as f32 / scale).max(420.0),
+                    (cur.height as f32 / scale).max(480.0),
+                );
+                if self.ui_state.gear_open {
+                    self.ui_state.home_logical_size = cur_logical;
+                } else {
+                    self.ui_state.settings_logical_size = cur_logical;
+                }
+            }
+        }
+
+        // Silky critically-damped Apple macOS/iOS spring (fast, fluid, zero awkward wobble!)
+        let tuning = if self.ui_state.gear_open {
+            Tuning::new(0.28, 0.94)
+        } else {
+            Tuning::new(0.26, 0.96)
+        };
+        let moving = self
+            .ui_state
+            .gear_morph
+            .step_within(target, tuning, dt, 0.0015);
+        let t = self.ui_state.gear_morph.value.clamp(0.0, 1.0);
+
+        if let Some((cx, cy)) = self.morph_anchor_center {
+            let b = clamp_bounds_to_monitor(
+                self.hwnd_raw,
+                interpolate_window_bounds(
+                    (cx, cy),
+                    self.ui_state.home_logical_size,
+                    self.ui_state.settings_logical_size,
+                    t,
+                    self.last_ppp,
+                ),
+            );
+            self.programmatic_resize = true;
+            apply_physical_bounds_win32(self.hwnd_raw, &b);
+            self.programmatic_resize = false;
+        }
+
+        if !moving {
+            self.ui_state.gear_morph = Spring::new(target);
+            self.ui_state.is_expanded_size = self.ui_state.gear_open;
+            self.morph_anchor_center = None;
+            if let Some(cap) = &self.capture {
+                cap.notify_moved();
+            }
+            if !self.ui_state.gear_open {
+                if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+                    self.coord.schedule_persist_window_bounds(bounds);
+                }
+            }
+            false
+        } else {
+            self.ui_state.is_expanded_size = t > 0.5;
+            true
         }
     }
 
@@ -912,64 +1001,19 @@ impl App for CastPlayNativeApp {
         self.apply_glass_material(ctx, &snap);
         self.sync_and_draw_backdrop(ctx, &snap, in_live_video);
 
-        // iOS 26 Spring Bubble Morph (100% GPU-driven, ZERO per-frame SwapChain resize = ZERO black void!):
-        // Remembers user-resized Home & Settings window sizes instead of forcing fixed snap-backs (BUG-05).
-        if !in_stream_mode {
-            if self.ui_state.gear_open && !self.ui_state.is_expanded_size {
-                self.ui_state.home_logical_size = (
-                    ctx.screen.width().max(420.0),
-                    ctx.screen.height().max(480.0),
-                );
-                self.ui_state.is_expanded_size = true;
-                let target_sz = self.ui_state.settings_logical_size;
-                if (ctx.screen.width() - target_sz.0).abs() > 4.0
-                    || (ctx.screen.height() - target_sz.1).abs() > 4.0
-                {
-                    self.programmatic_resize = true;
-                    resize_centered_once(self.hwnd_raw, target_sz, ctx.pixels_per_point);
-                    self.programmatic_resize = false;
-                }
-                if let Some(cap) = &self.capture {
-                    cap.notify_moved();
-                }
-            }
-
+        // Synchronized smooth spring expand/shrink (`Home ↔ Settings`) is stepped inside
+        // `App::animate_window()` right before swapchain configure so every frame renders
+        // at the exact OS window dimensions with zero black edge or double-render!
+        if in_stream_mode {
+            self.morph_anchor_center = None;
+            self.ui_state.gear_morph = Spring::new(if self.ui_state.gear_open { 1.0 } else { 0.0 });
+        } else {
             let morph_target = if self.ui_state.gear_open { 1.0 } else { 0.0 };
-            let tuning = if self.ui_state.gear_open {
-                // Organic, fluid Apple iOS 26 spring (smooth gentle overshoot, never stiff!)
-                ctx.tuning(Tuning::new(0.48, 0.80))
-            } else {
-                ctx.tuning(Tuning::new(0.36, 0.88))
-            };
-            let morph_moving =
-                self.ui_state
-                    .gear_morph
-                    .step_within(morph_target, tuning, ctx.dt, 0.002);
-            if morph_moving {
+            if (self.ui_state.gear_morph.value - morph_target).abs() > 0.001
+                || self.morph_anchor_center.is_some()
+            {
                 ctx.request_repaint();
             }
-
-            // Once closing collapse finishes melting back into the Gear orb, restore Home size cleanly
-            if !self.ui_state.gear_open
-                && self.ui_state.is_expanded_size
-                && self.ui_state.gear_morph.value <= 0.025
-            {
-                self.ui_state.is_expanded_size = false;
-                self.ui_state.gear_morph = Spring::new(0.0);
-                let target_sz = self.ui_state.home_logical_size;
-                if (ctx.screen.width() - target_sz.0).abs() > 4.0
-                    || (ctx.screen.height() - target_sz.1).abs() > 4.0
-                {
-                    self.programmatic_resize = true;
-                    resize_centered_once(self.hwnd_raw, target_sz, ctx.pixels_per_point);
-                    self.programmatic_resize = false;
-                }
-                if let Some(cap) = &self.capture {
-                    cap.notify_moved();
-                }
-            }
-        } else {
-            self.ui_state.gear_morph = Spring::new(if self.ui_state.gear_open { 1.0 } else { 0.0 });
         }
 
         // Render active view matching CastPlay Native Rust layout (with silky crossfade morph!)
@@ -1142,23 +1186,26 @@ fn compute_desktop_backdrop_uv(
     rect(x0 / sw, y0 / sh, w / sw, h / sh)
 }
 
-fn resize_centered_once(hwnd_raw: isize, logical: (f32, f32), ppp: f32) {
+/// Interpolates centered physical [`WindowBounds`] smoothly between `home_logical` (`t = 0.0`)
+/// and `settings_logical` (`t = 1.0`) around `anchor_center`.
+fn interpolate_window_bounds(
+    anchor_center: (i32, i32),
+    home_logical: (f32, f32),
+    settings_logical: (f32, f32),
+    t: f32,
+    ppp: f32,
+) -> WindowBounds {
+    let k = t.clamp(0.0, 1.0);
     let scale = ppp.max(0.5);
-    let pw = (logical.0 * scale).round().max(320.0) as u32;
-    let ph = (logical.1 * scale).round().max(320.0) as u32;
-    if let Some(cur) = query_outer_bounds_win32(hwnd_raw) {
-        let cx = cur.x + (cur.width as i32) / 2;
-        let cy = cur.y + (cur.height as i32) / 2;
-        let b = clamp_bounds_to_monitor(
-            hwnd_raw,
-            WindowBounds {
-                x: cx - (pw as i32) / 2,
-                y: cy - (ph as i32) / 2,
-                width: pw,
-                height: ph,
-            },
-        );
-        apply_physical_bounds_win32(hwnd_raw, &b);
+    let lw = home_logical.0 + (settings_logical.0 - home_logical.0) * k;
+    let lh = home_logical.1 + (settings_logical.1 - home_logical.1) * k;
+    let pw = (lw * scale).round().max(320.0) as u32;
+    let ph = (lh * scale).round().max(320.0) as u32;
+    WindowBounds {
+        x: anchor_center.0 - (pw as i32) / 2,
+        y: anchor_center.1 - (ph as i32) / 2,
+        width: pw,
+        height: ph,
     }
 }
 
@@ -1412,5 +1459,27 @@ mod tests {
         let uv2 = compute_desktop_backdrop_uv(1920, 0, 2560, 1440, 2120, 100, 800, 600, 48);
         assert!((uv2.min.x - (152.0 / 2560.0)).abs() < 1e-5);
         assert!((uv2.min.y - (52.0 / 1440.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn interpolates_centered_window_bounds_smoothly_between_home_and_settings() {
+        let home = (440.0, 540.0);
+        let settings = (820.0, 620.0);
+        let anchor = (960, 540);
+
+        let b0 = interpolate_window_bounds(anchor, home, settings, 0.0, 1.0);
+        assert_eq!((b0.width, b0.height), (440, 540));
+        assert_eq!(b0.x + (b0.width as i32) / 2, anchor.0);
+        assert_eq!(b0.y + (b0.height as i32) / 2, anchor.1);
+
+        let b_mid = interpolate_window_bounds(anchor, home, settings, 0.5, 1.0);
+        assert_eq!((b_mid.width, b_mid.height), (630, 580));
+        assert_eq!(b_mid.x + (b_mid.width as i32) / 2, anchor.0);
+        assert_eq!(b_mid.y + (b_mid.height as i32) / 2, anchor.1);
+
+        let b1 = interpolate_window_bounds(anchor, home, settings, 1.0, 1.0);
+        assert_eq!((b1.width, b1.height), (820, 620));
+        assert_eq!(b1.x + (b1.width as i32) / 2, anchor.0);
+        assert_eq!(b1.y + (b1.height as i32) / 2, anchor.1);
     }
 }
