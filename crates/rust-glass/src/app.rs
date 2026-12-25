@@ -161,6 +161,10 @@ pub struct Options {
     /// Allow the window's OS Maximize button. Set `false` to disable accidental maximize
     /// while still permitting explicit fullscreen transitions.
     pub maximizable: bool,
+    /// Rounded window corner radius in logical points for frameless windows (`decorations: false`).
+    /// On Windows 10/11 this uses hardware-accelerated DirectComposition (`IDCompositionRectangleClip`)
+    /// with `WS_EX_NOREDIRECTIONBITMAP` for smooth GPU anti-aliased corners and zero DWM corner artifacts.
+    pub corner_radius: f32,
 }
 
 impl Default for Options {
@@ -177,6 +181,7 @@ impl Default for Options {
             title_bar_colors: None,
             decorations: true,
             maximizable: true,
+            corner_radius: 0.0,
         }
     }
 }
@@ -239,10 +244,136 @@ pub(crate) fn run_ui(
     }
 }
 
+#[cfg(windows)]
+fn apply_pure_popup_style(window: &Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{HRGN, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION,
+        WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_WINDOWEDGE,
+        WS_POPUP, WS_THICKFRAME,
+    };
+
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
+    let hwnd = HWND(h.hwnd.get() as *mut _);
+    unsafe {
+        // Strip WS_CAPTION / WS_THICKFRAME / WS_BORDER / WS_DLGFRAME and replace with pure
+        // WS_POPUP so Windows 11 DWM never allocates a rectangular shadow/frame plate or
+        // uxtheme window region behind our DirectComposition 28px rounded clip!
+        let old_style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let strip_style = WS_CAPTION.0 | WS_BORDER.0 | WS_DLGFRAME.0 | WS_THICKFRAME.0;
+        let new_style = (old_style & !strip_style) | WS_POPUP.0;
+        if new_style != old_style {
+            let _ = SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
+        }
+
+        let old_ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let strip_ex =
+            WS_EX_WINDOWEDGE.0 | WS_EX_DLGMODALFRAME.0 | WS_EX_CLIENTEDGE.0 | WS_EX_STATICEDGE.0;
+        let new_ex = old_ex & !strip_ex;
+        if new_ex != old_ex {
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex as i32);
+        }
+
+        let _ = SetWindowRgn(hwnd, HRGN::default(), false);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+#[cfg(windows)]
+struct DCompClip {
+    device: windows::Win32::Graphics::DirectComposition::IDCompositionDevice,
+    _target: windows::Win32::Graphics::DirectComposition::IDCompositionTarget,
+    visual: windows::Win32::Graphics::DirectComposition::IDCompositionVisual,
+    clip: windows::Win32::Graphics::DirectComposition::IDCompositionRectangleClip,
+    last_key: Option<(u32, u32, u32)>,
+}
+
+#[cfg(windows)]
+impl DCompClip {
+    fn new(window: &Window) -> Option<Self> {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::DirectComposition::{
+            DCOMPOSITION_BORDER_MODE_SOFT, DCompositionCreateDevice, IDCompositionDevice,
+        };
+        use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+
+        let hwnd_raw = match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(h) => h.hwnd.get(),
+            _ => return None,
+        };
+        unsafe {
+            let device: IDCompositionDevice =
+                DCompositionCreateDevice(None::<&IDXGIDevice>).ok()?;
+            // topmost = false keeps our glass UI visual behind embedded child HWNDs (e.g. D3D11 video).
+            let target = device.CreateTargetForHwnd(HWND(hwnd_raw as *mut _), false).ok()?;
+            let visual = device.CreateVisual().ok()?;
+            let _ = visual.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT);
+            let clip = device.CreateRectangleClip().ok()?;
+            visual.SetClip(&clip).ok()?;
+            target.SetRoot(&visual).ok()?;
+            Some(Self {
+                device,
+                _target: target,
+                visual,
+                clip,
+                last_key: None,
+            })
+        }
+    }
+
+    fn visual_ptr(&self) -> *mut core::ffi::c_void {
+        use windows::core::Interface;
+        self.visual.as_raw()
+    }
+
+    fn sync(&mut self, width: u32, height: u32, radius_px: f32, force_commit: bool) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        let max_r = (width.min(height) as f32 * 0.5).max(0.0);
+        let r = radius_px.clamp(0.0, max_r);
+        let key = (width, height, (r * 100.0).round() as u32);
+        if !force_commit && self.last_key == Some(key) {
+            return;
+        }
+        self.last_key = Some(key);
+        unsafe {
+            let _ = self.clip.SetLeft2(0.0);
+            let _ = self.clip.SetTop2(0.0);
+            let _ = self.clip.SetRight2(width as f32);
+            let _ = self.clip.SetBottom2(height as f32);
+            let _ = self.clip.SetTopLeftRadiusX2(r);
+            let _ = self.clip.SetTopLeftRadiusY2(r);
+            let _ = self.clip.SetTopRightRadiusX2(r);
+            let _ = self.clip.SetTopRightRadiusY2(r);
+            let _ = self.clip.SetBottomLeftRadiusX2(r);
+            let _ = self.clip.SetBottomLeftRadiusY2(r);
+            let _ = self.clip.SetBottomRightRadiusX2(r);
+            let _ = self.clip.SetBottomRightRadiusY2(r);
+            let _ = self.device.Commit();
+        }
+    }
+}
+
 struct Live {
     window: Arc<Window>,
     gpu: Gpu,
     surface: wgpu::Surface<'static>,
+    #[cfg(windows)]
+    dcomp: Option<DCompClip>,
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
     cursor: Cursor,
@@ -286,9 +417,12 @@ struct Host<A: App> {
 pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
     let start = Instant::now();
     let el = EventLoop::<HostEvent>::with_user_event().build().map_err(|e| e.to_string())?;
+    let initial_corner_radius = options.corner_radius;
+    let mut ctx = Context::new();
+    ctx.window_corner_radius = initial_corner_radius;
     let mut host = Host {
         app,
-        ctx: Context::new(),
+        ctx,
         options,
         live: None,
         proxy: el.create_proxy(),
@@ -324,7 +458,8 @@ impl<A: App> Host<A> {
         } else {
             WindowButtons::CLOSE | WindowButtons::MINIMIZE
         };
-        let attrs = Window::default_attributes()
+        #[allow(unused_mut)]
+        let mut attrs = Window::default_attributes()
             .with_title(&o.title)
             .with_inner_size(LogicalSize::new(o.size.0, o.size.1))
             .with_min_inner_size(LogicalSize::new(o.min_size.0, o.min_size.1))
@@ -332,6 +467,18 @@ impl<A: App> Host<A> {
             .with_enabled_buttons(buttons)
             // Shown after the first frame, so there is no flash.
             .with_visible(false);
+        #[cfg(windows)]
+        let use_dcomp_clip = !o.decorations && o.corner_radius > 0.0;
+        #[cfg(windows)]
+        if use_dcomp_clip {
+            use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+            // Disable the Win32 GDI redirection surface & DWM shadow so DirectComposition's
+            // hardware anti-aliased rounded clip renders with 100% transparent exterior corners.
+            attrs = attrs
+                .with_no_redirection_bitmap(true)
+                .with_undecorated_shadow(false)
+                .with_corner_preference(CornerPreference::DoNotRound);
+        }
         let attrs = match &o.icon {
             Some(i) => match winit::window::Icon::from_rgba(i.rgba.clone(), i.width, i.height) {
                 Ok(icon) => attrs.with_window_icon(Some(icon)),
@@ -343,6 +490,10 @@ impl<A: App> Host<A> {
             None => attrs,
         };
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
+        #[cfg(windows)]
+        if use_dcomp_clip {
+            apply_pure_popup_style(&window);
+        }
         let proxy = self.proxy.clone();
         self.ctx.set_waker(Waker(Arc::new(move || {
             let _ = proxy.send_event(HostEvent::Wake);
@@ -351,6 +502,27 @@ impl<A: App> Host<A> {
         let access = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
         fit_on_screen(&window);
         let instance = Gpu::instance();
+        #[cfg(windows)]
+        let (mut dcomp, surface) = if use_dcomp_clip {
+            if let Some(dc) = DCompClip::new(&window) {
+                match unsafe {
+                    instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(
+                        dc.visual_ptr(),
+                    ))
+                } {
+                    Ok(s) => (Some(dc), s),
+                    Err(e) => {
+                        log::warn!("DirectComposition surface fallback: {e}");
+                        (None, instance.create_surface(window.clone()).map_err(|e| e.to_string())?)
+                    }
+                }
+            } else {
+                (None, instance.create_surface(window.clone()).map_err(|e| e.to_string())?)
+            }
+        } else {
+            (None, instance.create_surface(window.clone()).map_err(|e| e.to_string())?)
+        };
+        #[cfg(not(windows))]
         let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
         let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
         let caps = surface.get_capabilities(&gpu.adapter);
@@ -365,6 +537,10 @@ impl<A: App> Host<A> {
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
             .ok_or("the surface is not supported by the adapter")?;
         config.format = format;
+        #[cfg(windows)]
+        if dcomp.is_some() && caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
+            config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+        }
         // Prefer Mailbox (triple-buffered, tear-free, non-blocking present) over Fifo when
         // available so Win32 modal window dragging NEVER stalls waiting on VBlank!
         config.present_mode = if o.vsync {
@@ -380,6 +556,11 @@ impl<A: App> Host<A> {
         // stalling behind single-frame swapchain serialization.
         config.desired_maximum_frame_latency = 2;
         surface.configure(&gpu.device, &config);
+        #[cfg(windows)]
+        if let Some(dc) = &mut dcomp {
+            let ppp = window.scale_factor() as f32;
+            dc.sync(config.width, config.height, self.ctx.window_corner_radius * ppp, true);
+        }
         let renderer = Renderer::new(&gpu, format);
         let refresh_hz = monitor_refresh_hz(&window);
         log::info!(
@@ -392,6 +573,8 @@ impl<A: App> Host<A> {
             window,
             gpu,
             surface,
+            #[cfg(windows)]
+            dcomp,
             config,
             renderer,
             cursor: Cursor::Default,
@@ -438,10 +621,16 @@ impl<A: App> Host<A> {
         if width == 0 || height == 0 {
             return false;
         }
+        #[cfg(windows)]
+        let mut dcomp_needs_commit = false;
         if (width, height) != (live.config.width, live.config.height) {
             live.config.width = width;
             live.config.height = height;
             live.surface.configure(&live.gpu.device, &live.config);
+            #[cfg(windows)]
+            {
+                dcomp_needs_commit = true;
+            }
         }
         let mut interval = 0.0;
         if self.was_animating {
@@ -522,6 +711,10 @@ impl<A: App> Host<A> {
                 live.config.width = target_w;
                 live.config.height = target_h;
                 live.surface.configure(&live.gpu.device, &live.config);
+                #[cfg(windows)]
+                {
+                    dcomp_needs_commit = true;
+                }
                 match live.surface.get_current_texture() {
                     C::Success(t) | C::Suboptimal(t) => t,
                     _ => {
@@ -540,6 +733,11 @@ impl<A: App> Host<A> {
         live.renderer.render(&self.ctx.paint.data, &view, target_w, target_h);
         live.window.pre_present_notify();
         live.gpu.queue.present(frame);
+        #[cfg(windows)]
+        if let Some(dcomp) = &mut live.dcomp {
+            let radius_px = self.ctx.window_corner_radius * ppp;
+            dcomp.sync(target_w, target_h, radius_px, dcomp_needs_commit);
+        }
         self.presented_frame = true;
         self.last_frame_at = Instant::now();
         let encode_ms = enc.elapsed().as_secs_f32() * 1000.0;
@@ -652,6 +850,10 @@ impl<A: App> Host<A> {
                     self.sync_window_theme();
                     if let Some(l) = &self.live {
                         l.window.set_visible(true);
+                        #[cfg(windows)]
+                        if l.dcomp.is_some() {
+                            apply_pure_popup_style(&l.window);
+                        }
                         l.window.set_minimized(false);
                         l.window.focus_window();
                         self.redraw = true;
@@ -791,6 +993,10 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     self.ensure_rendered_frame();
                     if let Some(l) = &self.live {
                         l.window.set_visible(true);
+                        #[cfg(windows)]
+                        if l.dcomp.is_some() {
+                            apply_pure_popup_style(&l.window);
+                        }
                     }
                 }
                 self.redraw = true;

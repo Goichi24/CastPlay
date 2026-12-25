@@ -331,6 +331,9 @@ pub struct Context {
     /// When `true`, renders toasts compactly inside the top `44px` bar band (`y = 4..40`)
     /// so embedded native child HWNDs (e.g. Direct3D11 video at `y >= 44`) never clip them.
     pub toast_compact_topbar: bool,
+    /// Dynamic outer window corner radius in logical points (used on Windows DirectComposition
+    /// frameless windows so Windowed mode has smooth GPU anti-aliased curves and Full Screen uses `0.0`).
+    pub window_corner_radius: f32,
     next_image: u32,
     /// State by id: the value, and the frame and time it was last used.
     states: HashMap<(Id, TypeId), Stored>,
@@ -421,6 +424,7 @@ impl Context {
             recycled_image_buffer: None,
             ime_area: None,
             toast_compact_topbar: false,
+            window_corner_radius: 0.0,
             next_image: 1,
             states: HashMap::new(),
             retention: 300.0,

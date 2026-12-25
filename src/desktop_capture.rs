@@ -274,49 +274,6 @@ pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
     }
 }
 
-/// Applies a deeply rounded (`WINDOW_CORNER_RADIUS_LOGICAL`, DPI-scaled) Win32 window region
-/// in Windowed mode, or clears the region (`0px` sharp corners) in Full Screen mode.
-#[cfg(windows)]
-pub fn apply_rounded_window_region(
-    hwnd_raw: isize,
-    width: u32,
-    height: u32,
-    scale: f32,
-    is_fullscreen: bool,
-) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, HRGN, SetWindowRgn};
-
-    if hwnd_raw == 0 || width == 0 || height == 0 {
-        return;
-    }
-    let hwnd = HWND(hwnd_raw as *mut _);
-    unsafe {
-        if is_fullscreen {
-            let _ = SetWindowRgn(hwnd, HRGN::default(), true);
-            return;
-        }
-        let diam = ((WINDOW_CORNER_RADIUS_LOGICAL * 2.0) * scale.max(0.5)).round() as i32;
-        let max_diam = (width.min(height) as i32).max(2);
-        let d = diam.clamp(8, max_diam);
-        // Pass (width + 1, height + 1) to compensate for Win32 CreateRoundRectRgn exclusive right/bottom arc.
-        let rgn = CreateRoundRectRgn(0, 0, width as i32 + 1, height as i32 + 1, d, d);
-        if !rgn.is_invalid() && SetWindowRgn(hwnd, rgn, true) == 0 {
-            let _ = DeleteObject(rgn);
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn apply_rounded_window_region(
-    _hwnd_raw: isize,
-    _width: u32,
-    _height: u32,
-    _scale: f32,
-    _is_fullscreen: bool,
-) {
-}
-
 #[cfg(not(windows))]
 pub fn apply_window_chrome(_hwnd_raw: isize) {}
 

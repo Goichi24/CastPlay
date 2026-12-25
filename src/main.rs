@@ -167,8 +167,16 @@ struct CastPlayNativeApp {
     last_ppp: f32,
     programmatic_resize: bool,
     morph_anchor_center: Option<(i32, i32)>,
-    last_rgn_key: Option<(u32, u32, u32, bool)>,
     pending_bg_drag_origin: Option<Vec2>,
+    manual_resize: Option<ManualResizeDrag>,
+}
+
+#[derive(Clone)]
+struct ManualResizeDrag {
+    edge: ResizeEdge,
+    start_cursor: (i32, i32),
+    start_bounds: WindowBounds,
+    last_applied: WindowBounds,
 }
 
 impl CastPlayNativeApp {
@@ -207,28 +215,9 @@ impl CastPlayNativeApp {
             last_ppp: 1.0,
             programmatic_resize: false,
             morph_anchor_center: None,
-            last_rgn_key: None,
             pending_bg_drag_origin: None,
+            manual_resize: None,
         }
-    }
-
-    fn sync_rounded_window_region(&mut self, width: u32, height: u32, scale: f32, is_fullscreen: bool) {
-        if self.hwnd_raw == 0 || width == 0 || height == 0 {
-            return;
-        }
-        let scale_milli = (scale.max(0.5) * 1000.0).round() as u32;
-        let key = (width, height, scale_milli, is_fullscreen);
-        if self.last_rgn_key == Some(key) {
-            return;
-        }
-        self.last_rgn_key = Some(key);
-        desktop_capture::apply_rounded_window_region(
-            self.hwnd_raw,
-            width,
-            height,
-            scale,
-            is_fullscreen,
-        );
     }
 
     fn show_main_window(&mut self, ctx: &mut Context) {
@@ -746,12 +735,6 @@ impl App for CastPlayNativeApp {
         if let Some(cap) = &self.capture {
             cap.notify_moved();
         }
-        self.sync_rounded_window_region(
-            size.0,
-            size.1,
-            self.last_ppp,
-            self.coord.is_stream_fullscreen(),
-        );
         // Immediately synchronize Direct3D11 video layout during Stream Mode resize (BUG-03)
         if self.hwnd_raw != 0 && self.coord.video_host.has_embedded_video() {
             self.coord.video_host.update_layout(
@@ -844,7 +827,6 @@ impl App for CastPlayNativeApp {
             self.programmatic_resize = true;
             apply_physical_bounds_win32(self.hwnd_raw, &b);
             self.programmatic_resize = false;
-            self.sync_rounded_window_region(b.width, b.height, self.last_ppp, false);
         }
 
         if !moving {
@@ -904,10 +886,9 @@ impl App for CastPlayNativeApp {
             }
         }
 
-        if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+        if query_outer_bounds_win32(self.hwnd_raw).is_some() {
             let dpi = services::native_window::get_window_dpi_scale(self.hwnd_raw) as f32;
             self.last_ppp = dpi.max(0.5);
-            self.sync_rounded_window_region(bounds.width, bounds.height, self.last_ppp, false);
         }
 
         // Initialize Native Windows System Tray INSIDE winit's active Win32 EventLoop (resumed/setup)
@@ -1008,9 +989,11 @@ impl App for CastPlayNativeApp {
         let in_stream_mode = disp.visible;
         let is_fullscreen =
             in_stream_mode && disp.display_mode == DisplayMode::FullScreen && !self.ui_state.gear_open;
-        let phys_w = (ctx.screen.width() * self.last_ppp).round().max(1.0) as u32;
-        let phys_h = (ctx.screen.height() * self.last_ppp).round().max(1.0) as u32;
-        self.sync_rounded_window_region(phys_w, phys_h, self.last_ppp, is_fullscreen);
+        ctx.window_corner_radius = if is_fullscreen {
+            0.0
+        } else {
+            desktop_capture::WINDOW_CORNER_RADIUS_LOGICAL
+        };
         let in_live_video = in_stream_mode
             && !self.ui_state.gear_open
             && !disconnect_overlay
@@ -1132,16 +1115,70 @@ impl App for CastPlayNativeApp {
             );
         }
 
-        // Interactive frameless edge/corner resizing (all 4 edges + 4 corners) across Home,
-        // Settings, and Windowed Stream Mode, plus threshold-guarded empty-area dragging on Home
-        // so normal clicks inside Settings cards NEVER steal focus or enter Win32 modal drag (BUG-07).
-        if !is_fullscreen && !ctx.any_active() && !ctx.any_popup_open() {
+        // Smooth non-modal 8-way interactive resize (works cleanly on pure WS_POPUP windows without
+        // requiring WS_THICKFRAME, and keeps 120/144/240Hz GPU rendering alive during resize!).
+        if let Some(mut drag) = self.manual_resize.take() {
+            if is_fullscreen || !is_left_mouse_button_down() {
+                if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+                    let scale = self.last_ppp.max(0.5);
+                    if !in_stream_mode && bounds.width >= 320 && bounds.height >= 240 {
+                        let lw = (bounds.width as f32 / scale).max(420.0);
+                        let lh = (bounds.height as f32 / scale).max(480.0);
+                        if self.ui_state.gear_open {
+                            self.ui_state.settings_logical_size = (lw, lh);
+                        } else {
+                            self.ui_state.home_logical_size = (lw, lh);
+                        }
+                    }
+                    self.coord.schedule_persist_window_bounds(bounds);
+                }
+            } else {
+                ctx.cursor = cursor_for_resize_edge(drag.edge);
+                if let Some((cx, cy)) = query_cursor_screen_pos() {
+                    let scale = self.last_ppp.max(0.5);
+                    let min_w = (420.0 * scale).round() as i32;
+                    let min_h = (480.0 * scale).round() as i32;
+                    let next = compute_resized_bounds(
+                        drag.edge,
+                        &drag.start_bounds,
+                        cx - drag.start_cursor.0,
+                        cy - drag.start_cursor.1,
+                        min_w,
+                        min_h,
+                    );
+                    if next != drag.last_applied {
+                        drag.last_applied = next.clone();
+                        self.programmatic_resize = true;
+                        apply_physical_bounds_win32(self.hwnd_raw, &next);
+                        self.programmatic_resize = false;
+                        if let Some(c) = &self.capture {
+                            c.notify_moved();
+                        }
+                    }
+                }
+                self.manual_resize = Some(drag);
+                ctx.request_repaint();
+            }
+            self.pending_bg_drag_origin = None;
+        } else if !is_fullscreen && !ctx.any_active() && !ctx.any_popup_open() {
             if let Some(pointer) = ctx.input.pointer {
                 if let Some(edge) = detect_resize_edge(pointer, ctx.screen) {
                     self.pending_bg_drag_origin = None;
                     ctx.cursor = cursor_for_resize_edge(edge);
                     if ctx.input.pressed {
-                        ctx.drag_resize_window(edge);
+                        if let (Some(cursor_pos), Some(bounds)) =
+                            (query_cursor_screen_pos(), query_outer_bounds_win32(self.hwnd_raw))
+                        {
+                            self.manual_resize = Some(ManualResizeDrag {
+                                edge,
+                                start_cursor: cursor_pos,
+                                start_bounds: bounds.clone(),
+                                last_applied: bounds,
+                            });
+                            ctx.request_repaint();
+                        } else {
+                            ctx.drag_resize_window(edge);
+                        }
                         if let Some(c) = &self.capture {
                             c.notify_moved();
                         }
@@ -1244,6 +1281,79 @@ fn interpolate_window_bounds(
         width: pw,
         height: ph,
     }
+}
+
+/// Computes new physical [`WindowBounds`] for an 8-way non-modal resize drag with minimum-size clamping.
+fn compute_resized_bounds(
+    edge: ResizeEdge,
+    start: &WindowBounds,
+    dx: i32,
+    dy: i32,
+    min_w: i32,
+    min_h: i32,
+) -> WindowBounds {
+    let mut left = start.x;
+    let mut top = start.y;
+    let mut right = start.x + start.width as i32;
+    let mut bottom = start.y + start.height as i32;
+    let min_w = min_w.max(120);
+    let min_h = min_h.max(120);
+
+    match edge {
+        ResizeEdge::West | ResizeEdge::NorthWest | ResizeEdge::SouthWest => {
+            left = (start.x + dx).min(right - min_w);
+        }
+        ResizeEdge::East | ResizeEdge::NorthEast | ResizeEdge::SouthEast => {
+            right = (right + dx).max(left + min_w);
+        }
+        ResizeEdge::North | ResizeEdge::South => {}
+    }
+    match edge {
+        ResizeEdge::North | ResizeEdge::NorthWest | ResizeEdge::NorthEast => {
+            top = (start.y + dy).min(bottom - min_h);
+        }
+        ResizeEdge::South | ResizeEdge::SouthWest | ResizeEdge::SouthEast => {
+            bottom = (bottom + dy).max(top + min_h);
+        }
+        ResizeEdge::East | ResizeEdge::West => {}
+    }
+
+    WindowBounds {
+        x: left,
+        y: top,
+        width: (right - left).max(min_w) as u32,
+        height: (bottom - top).max(min_h) as u32,
+    }
+}
+
+#[cfg(windows)]
+fn query_cursor_screen_pos() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() {
+            Some((pt.x, pt.y))
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn query_cursor_screen_pos() -> Option<(i32, i32)> {
+    None
+}
+
+#[cfg(windows)]
+fn is_left_mouse_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+fn is_left_mouse_button_down() -> bool {
+    false
 }
 
 #[cfg(windows)]
@@ -1393,6 +1503,7 @@ fn main() {
         min_size: (420.0, 480.0),
         decorations: false,
         maximizable: false,
+        corner_radius: desktop_capture::WINDOW_CORNER_RADIUS_LOGICAL,
         // Use the primary High-Performance GPU driving the user's monitor (144Hz/240Hz ready);
         // idle GPU usage remains 0% because rust-glass only renders on input/animation.
         low_power: false,
@@ -1518,5 +1629,24 @@ mod tests {
         assert_eq!((b1.width, b1.height), (820, 620));
         assert_eq!(b1.x + (b1.width as i32) / 2, anchor.0);
         assert_eq!(b1.y + (b1.height as i32) / 2, anchor.1);
+    }
+
+    #[test]
+    fn computes_eight_way_manual_resize_bounds_with_min_size_clamping() {
+        let start = WindowBounds {
+            x: 200,
+            y: 150,
+            width: 600,
+            height: 500,
+        };
+        // Drag SouthEast outward
+        let se = compute_resized_bounds(ResizeEdge::SouthEast, &start, 80, 40, 420, 480);
+        assert_eq!((se.x, se.y, se.width, se.height), (200, 150, 680, 540));
+
+        // Drag NorthWest inward past minimum size -> right & bottom stay pinned, clamped to min_w/min_h
+        let nw = compute_resized_bounds(ResizeEdge::NorthWest, &start, 400, 300, 420, 480);
+        assert_eq!(nw.x + nw.width as i32, 800);
+        assert_eq!(nw.y + nw.height as i32, 650);
+        assert_eq!((nw.width, nw.height), (420, 480));
     }
 }
