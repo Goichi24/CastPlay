@@ -155,6 +155,62 @@ pub fn get_monitor_bounds_for_window(hwnd_raw: isize) -> WinRect {
     }
 }
 
+/// Logical pixel inset reserved on left, right, and bottom edges of the Stream Mode
+/// Direct3D11 video container in Windowed mode so the parent frameless window always
+/// receives mouse hover & drag events across all 8 resize directions (0 in Full Screen).
+pub const STREAM_WINDOWED_RESIZE_INSET_LOGICAL_PX: i32 = 6;
+
+/// Physical client-area rectangle for the embedded Direct3D11 video container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanvasClientRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Pure calculation of the Direct3D11 video container rect inside the parent window's client area.
+/// - In Windowed mode: starts below `top_bar_logical_px` and leaves a `6px` logical resize inset
+///   along the left, right, and bottom edges so all 8 frameless resize edges/corners work freely.
+/// - In Full Screen mode: fills 100% of the client area with `0px` inset.
+pub fn compute_canvas_client_rect_from_dims(
+    client_w: i32,
+    client_h: i32,
+    scale: f64,
+    top_bar_logical_px: i32,
+    is_fullscreen: bool,
+) -> CanvasClientRect {
+    let safe_scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    if is_fullscreen {
+        return CanvasClientRect {
+            x: 0,
+            y: 0,
+            width: client_w.max(1),
+            height: client_h.max(1),
+        };
+    }
+
+    let top_px = ((top_bar_logical_px.max(0) as f64) * safe_scale).round() as i32;
+    let inset_px = ((STREAM_WINDOWED_RESIZE_INSET_LOGICAL_PX as f64) * safe_scale)
+        .round()
+        .max(1.0) as i32;
+    let max_inset_x = ((client_w - 1) / 2).max(0);
+    let inset_x = inset_px.min(max_inset_x);
+    let avail_h = (client_h - top_px).max(1);
+    let inset_bottom = inset_px.min((avail_h - 1).max(0));
+
+    CanvasClientRect {
+        x: inset_x,
+        y: top_px,
+        width: (client_w - inset_x * 2).max(1),
+        height: (avail_h - inset_bottom).max(1),
+    }
+}
+
 /// Computes the physical screen rect of the video canvas region inside the Display window
 /// (used for GDI BitBlt screenshot fallback).
 #[cfg(windows)]
@@ -173,19 +229,22 @@ pub fn get_video_canvas_screen_rect(
             return None;
         }
         let scale = get_window_dpi_scale(parent_hwnd_raw);
-        let top_px = if is_fullscreen {
-            0
-        } else {
-            ((top_bar_logical_px as f64) * scale).round() as i32
-        };
+        let canvas = compute_canvas_client_rect_from_dims(
+            rc.right - rc.left,
+            rc.bottom - rc.top,
+            scale,
+            top_bar_logical_px,
+            is_fullscreen,
+        );
 
-        let mut pt = POINT { x: 0, y: top_px };
+        let mut pt = POINT {
+            x: canvas.x,
+            y: canvas.y,
+        };
         if !ClientToScreen(parent, &mut pt).as_bool() {
             return None;
         }
-        let w = (rc.right - rc.left).max(1);
-        let h = (rc.bottom - rc.top - top_px).max(1);
-        Some((pt.x, pt.y, w, h))
+        Some((pt.x, pt.y, canvas.width, canvas.height))
     }
 }
 
@@ -215,9 +274,9 @@ struct VideoHostInner {
     visible: bool,
     top_bar_logical_px: i32,
     is_fullscreen: bool,
-    /// Cached last layout `(top_px, width, height, mode, video_hwnd)` so periodic watcher ticks
+    /// Cached last layout `(canvas_rect, mode, video_hwnd)` so periodic watcher ticks
     /// do NOT spam `SetWindowPos` / `ShowWindowAsync` on Direct3D11 every 240ms (prevents DXGI stutter!).
-    last_applied: Option<(i32, i32, i32, VideoLayerMode, isize)>,
+    last_applied: Option<(CanvasClientRect, VideoLayerMode, isize)>,
 }
 
 /// Manages embedding `uxplay.exe`'s Direct3D11 video HWND cleanly inside a child Win32 container
@@ -286,7 +345,7 @@ impl VideoHostController {
         guard.is_fullscreen = is_fullscreen;
 
         let parent = HWND(parent_hwnd_raw as *mut _);
-        let (top_px, width, height) =
+        let canvas =
             compute_canvas_client_rect(parent_hwnd_raw, top_bar_logical_px, is_fullscreen);
 
         // Create child container HWND on the Main UI Thread if not yet created
@@ -297,10 +356,10 @@ impl VideoHostController {
                     w!("static"),
                     w!(""),
                     WS_CHILD | WS_CLIPCHILDREN,
-                    0,
-                    top_px,
-                    width,
-                    height,
+                    canvas.x,
+                    canvas.y,
+                    canvas.width,
+                    canvas.height,
                     parent,
                     None,
                     None,
@@ -346,8 +405,8 @@ impl VideoHostController {
                 HWND(std::ptr::null_mut()),
                 0,
                 0,
-                width,
-                height,
+                canvas.width,
+                canvas.height,
                 SWP_NOZORDER
                     | SWP_NOACTIVATE
                     | SWP_FRAMECHANGED
@@ -355,15 +414,15 @@ impl VideoHostController {
                     | SWP_ASYNCWINDOWPOS,
             );
 
-            // Position container strictly below the 44px Liquid Glass control bar in Windowed mode
+            // Position container below the 44px Liquid Glass control bar with 6px resize border inset in Windowed mode
             let _ = SetWindowPos(
                 container,
                 HWND_TOP,
-                0,
-                top_px,
-                width,
-                height,
-                SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                canvas.x,
+                canvas.y,
+                canvas.width,
+                canvas.height,
+                SWP_NOACTIVATE,
             );
             let _ = ShowWindowAsync(container, if show_immediately { SW_SHOW } else { SW_HIDE });
         }
@@ -372,9 +431,7 @@ impl VideoHostController {
         guard.ever_attached_this_session = true;
         guard.visible = show_immediately;
         guard.last_applied = Some((
-            top_px,
-            width,
-            height,
+            canvas,
             if show_immediately {
                 VideoLayerMode::Top
             } else {
@@ -419,12 +476,11 @@ impl VideoHostController {
             return;
         }
 
-        let (top_px, width, height) =
-            compute_canvas_client_rect(parent_raw, top_bar_logical, is_fullscreen);
+        let canvas = compute_canvas_client_rect(parent_raw, top_bar_logical, is_fullscreen);
 
         // Skip redundant Win32 resize/show calls when layout & visibility haven't changed
         // so D3D11 swapchain presents smoothly at full 60 FPS with zero periodic stutter.
-        let next_key = (top_px, width, height, mode, video_raw);
+        let next_key = (canvas, mode, video_raw);
         if prev_applied == Some(next_key) {
             return;
         }
@@ -445,11 +501,11 @@ impl VideoHostController {
                     let _ = SetWindowPos(
                         container,
                         HWND_TOP,
-                        0,
-                        top_px,
-                        width,
-                        height,
-                        SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                        canvas.x,
+                        canvas.y,
+                        canvas.width,
+                        canvas.height,
+                        SWP_NOACTIVATE,
                     );
                 }
             }
@@ -459,8 +515,8 @@ impl VideoHostController {
                     HWND(std::ptr::null_mut()),
                     0,
                     0,
-                    width,
-                    height,
+                    canvas.width,
+                    canvas.height,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
                 );
             }
@@ -534,21 +590,20 @@ fn compute_canvas_client_rect(
     parent_hwnd_raw: isize,
     top_bar_logical_px: i32,
     is_fullscreen: bool,
-) -> (i32, i32, i32) {
+) -> CanvasClientRect {
     let parent = HWND(parent_hwnd_raw as *mut _);
     let mut rc = RECT::default();
     unsafe {
         let _ = GetClientRect(parent, &mut rc);
     }
     let scale = get_window_dpi_scale(parent_hwnd_raw);
-    let top_px = if is_fullscreen {
-        0
-    } else {
-        ((top_bar_logical_px as f64) * scale).round() as i32
-    };
-    let width = (rc.right - rc.left).max(1);
-    let height = (rc.bottom - rc.top - top_px).max(1);
-    (top_px, width, height)
+    compute_canvas_client_rect_from_dims(
+        rc.right - rc.left,
+        rc.bottom - rc.top,
+        scale,
+        top_bar_logical_px,
+        is_fullscreen,
+    )
 }
 
 
@@ -795,5 +850,34 @@ mod tests {
         .unwrap();
         assert_eq!(resolved.x, 1920 + (2560 - 1120) / 2);
         assert_eq!(resolved.y, (1400 - 680) / 2);
+    }
+
+    #[test]
+    fn canvas_client_rect_reserves_resize_border_in_windowed_mode_and_zero_in_fullscreen() {
+        // 100% DPI windowed (1120x680, 44px topbar) -> 6px left/right/bottom inset
+        let win_100 = compute_canvas_client_rect_from_dims(1120, 680, 1.0, 44, false);
+        assert_eq!(win_100.x, 6);
+        assert_eq!(win_100.y, 44);
+        assert_eq!(win_100.width, 1120 - 12);
+        assert_eq!(win_100.height, 680 - 44 - 6);
+
+        // 150% DPI windowed -> 9px physical inset, 66px topbar
+        let win_150 = compute_canvas_client_rect_from_dims(1680, 1020, 1.5, 44, false);
+        assert_eq!(win_150.x, 9);
+        assert_eq!(win_150.y, 66);
+        assert_eq!(win_150.width, 1680 - 18);
+        assert_eq!(win_150.height, 1020 - 66 - 9);
+
+        // Fullscreen -> 0px inset, 100% edge-to-edge
+        let fs = compute_canvas_client_rect_from_dims(1920, 1080, 1.5, 44, true);
+        assert_eq!(
+            fs,
+            CanvasClientRect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            }
+        );
     }
 }

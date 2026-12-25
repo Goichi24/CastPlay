@@ -50,15 +50,22 @@ pub fn alert(
     out
 }
 
+#[derive(Clone, Copy, Default)]
+struct ModalState {
+    t: Spring,
+    h: f32,
+    init: bool,
+}
+
+/// Returns `true` while the modal `id` is visibly open or playing its closing animation.
+pub fn modal_is_visible(ctx: &mut Context, id: Id) -> bool {
+    ctx.try_get::<ModalState>(id)
+        .is_some_and(|s| s.init && s.t.value >= 0.004)
+}
+
 /// Centered glass panel over a dimmed window.
 pub fn modal(ctx: &mut Context, id: Id, open: &mut bool, width: f32, f: impl FnOnce(&mut Ui)) {
-    #[derive(Clone, Copy, Default)]
-    struct St {
-        t: Spring,
-        h: f32,
-        init: bool,
-    }
-    let mut s: St = ctx.get(id);
+    let mut s: ModalState = ctx.get(id);
     if !s.init {
         s.t = Spring::new(0.0);
         s.init = true;

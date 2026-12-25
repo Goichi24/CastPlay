@@ -19,7 +19,7 @@ use services::tray::{NativeTray, TrayAction};
 use services::updater::RELAUNCH_ARG;
 use ui::{
     cursor_for_resize_edge, detect_resize_edge, home, parse_hex_color, stream_view, GearTabId,
-    UiState, COMPACT_SIZE, EXPANDED_SIZE,
+    UiState, COMPACT_SIZE,
 };
 use wallpaper::WALLPAPERS;
 
@@ -157,6 +157,11 @@ struct CastPlayNativeApp {
 
     // Track previous stream visibility for clean auto-close of Settings on new connect
     prev_stream_visible: bool,
+
+    // Window DPI & user-resize tracking (BUG-05) and free-drag threshold (BUG-07)
+    last_ppp: f32,
+    programmatic_resize: bool,
+    pending_bg_drag_origin: Option<Vec2>,
 }
 
 impl CastPlayNativeApp {
@@ -187,6 +192,9 @@ impl CastPlayNativeApp {
             pending_wallpaper: Arc::new(Mutex::new(None)),
             last_chrome_dark: None,
             prev_stream_visible: false,
+            last_ppp: 1.0,
+            programmatic_resize: false,
+            pending_bg_drag_origin: None,
         }
     }
 
@@ -400,8 +408,8 @@ impl CastPlayNativeApp {
 
         if in_live_video_stream {
             let full = ctx.screen.expand(64.0);
-            ctx.background()
-                .fill(full, 0.0, Color::rgb(0.05, 0.06, 0.09));
+            // Pure black behind the 6px windowed resize border so it blends seamlessly with video
+            ctx.background().fill(full, 0.0, Color::BLACK);
             return;
         }
 
@@ -440,12 +448,13 @@ impl CastPlayNativeApp {
             {
                 self.custom_wp_loading_path = custom_path.to_string();
                 let path_owned = custom_path.to_string();
+                let is_en = snap.effective_language == "en";
                 let slot = self.pending_wallpaper.clone();
                 let waker = ctx.waker();
                 let _ = std::thread::Builder::new()
                     .name("castplay-wp-load".into())
                     .spawn(move || {
-                        let result = ui::load_custom_wallpaper_rgba(&path_owned);
+                        let result = ui::load_custom_wallpaper_rgba(&path_owned, is_en);
                         if let Ok(mut g) = slot.lock() {
                             *g = Some(AsyncWallpaper::Custom {
                                 path: path_owned,
@@ -584,6 +593,13 @@ impl CastPlayNativeApp {
                         }
                     }
                 }
+                UiCommand::CopyText(s) => {
+                    ctx.copy_text(s);
+                }
+                UiCommand::OpenUrl(url) => {
+                    ctx.host_commands
+                        .push(rust_glass::context::HostCommand::OpenUrl(url));
+                }
                 UiCommand::FinalizeUpdateAndExit(prepared) => {
                     // Drop capture, NativeTray icon, and Single-Instance Mutex BEFORE spawning
                     // the updated binary so zero ghost tray icons or mutex locks remain!
@@ -674,9 +690,30 @@ impl App for CastPlayNativeApp {
         }
     }
 
-    fn window_resized(&mut self, _size: (u32, u32)) {
+    fn window_resized(&mut self, size: (u32, u32)) {
         if let Some(cap) = &self.capture {
             cap.notify_moved();
+        }
+        // Immediately synchronize Direct3D11 video layout during Stream Mode resize (BUG-03)
+        if self.hwnd_raw != 0 && self.coord.video_host.has_embedded_video() {
+            self.coord.video_host.update_layout(
+                self.hwnd_raw,
+                self.coord.is_stream_fullscreen(),
+                self.coord.current_video_layer_mode(),
+            );
+        }
+        // Remember user-resized Home / Settings dimensions so opening/closing Settings
+        // never snaps back over their custom window size (BUG-05)
+        if !self.programmatic_resize && !self.prev_stream_visible && size.0 >= 320 && size.1 >= 240
+        {
+            let scale = self.last_ppp.max(0.5);
+            let lw = (size.0 as f32 / scale).max(420.0);
+            let lh = (size.1 as f32 / scale).max(480.0);
+            if self.ui_state.gear_open && self.ui_state.is_expanded_size {
+                self.ui_state.settings_logical_size = (lw, lh);
+            } else if !self.ui_state.gear_open && !self.ui_state.is_expanded_size {
+                self.ui_state.home_logical_size = (lw, lh);
+            }
         }
         if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
             self.coord.schedule_persist_window_bounds(bounds);
@@ -708,14 +745,26 @@ impl App for CastPlayNativeApp {
                 COMPACT_SIZE.0 as u32,
                 COMPACT_SIZE.1 as u32,
             ) {
+                self.programmatic_resize = true;
                 apply_physical_bounds_win32(self.hwnd_raw, &valid);
+                self.programmatic_resize = false;
+                let dpi = services::native_window::get_window_dpi_scale(self.hwnd_raw) as f32;
+                let scale = dpi.max(0.5);
+                self.last_ppp = scale;
+                self.ui_state.home_logical_size = (
+                    (valid.width as f32 / scale).max(420.0),
+                    (valid.height as f32 / scale).max(480.0),
+                );
             }
         }
 
         // Initialize Native Windows System Tray INSIDE winit's active Win32 EventLoop (resumed/setup)
-        // so Shell_NotifyIconW registers reliably on Windows 10/11!
-        match NativeTray::create() {
-            Ok(t) => {
+        // so Shell_NotifyIconW registers reliably on Windows 10/11 — localized immediately!
+        let is_en = snap.effective_language == "en";
+        match NativeTray::create(is_en) {
+            Ok(mut t) => {
+                let tooltip = self.coord.tray_tooltip();
+                t.update_status(&tooltip, snap.is_running, snap.stream_muted, is_en);
                 let reg = t.is_registered_in_shell();
                 self.coord.log_event(
                     "TRAY",
@@ -773,6 +822,7 @@ impl App for CastPlayNativeApp {
             return;
         }
 
+        self.last_ppp = ctx.pixels_per_point.max(0.5);
         let disp = self.coord.display_snapshot();
         let is_en = snap.effective_language == "en";
 
@@ -780,23 +830,28 @@ impl App for CastPlayNativeApp {
         if disp.visible && !self.prev_stream_visible {
             self.ui_state.gear_open = false;
             self.ui_state.disconnect_confirm_open = false;
+            self.ui_state.disconnect_modal_animating = false;
         } else if !disp.visible {
             self.ui_state.disconnect_confirm_open = false;
+            self.ui_state.disconnect_modal_animating = false;
         }
         self.prev_stream_visible = disp.visible;
 
+        let disconnect_overlay =
+            self.ui_state.disconnect_confirm_open || self.ui_state.disconnect_modal_animating;
         let in_stream_mode = disp.visible;
         let is_fullscreen =
             in_stream_mode && disp.display_mode == DisplayMode::FullScreen && !self.ui_state.gear_open;
         let in_live_video = in_stream_mode
             && !self.ui_state.gear_open
-            && !self.ui_state.disconnect_confirm_open
+            && !disconnect_overlay
             && !disp.is_paused
             && disp.has_video;
 
         // Keep Direct3D11 child video HWND synchronized cleanly with window resize / overlay state
+        // (including while Disconnect Modal is playing its closing animation, BUG-04)
         self.coord
-            .set_display_overlay_open(self.ui_state.gear_open || self.ui_state.disconnect_confirm_open);
+            .set_display_overlay_open(self.ui_state.gear_open || disconnect_overlay);
         if in_stream_mode && self.coord.video_host.has_embedded_video() && self.hwnd_raw != 0 {
             self.coord.video_host.update_layout(
                 self.hwnd_raw,
@@ -815,13 +870,22 @@ impl App for CastPlayNativeApp {
         self.sync_and_draw_backdrop(ctx, &snap, in_live_video);
 
         // iOS 26 Spring Bubble Morph (100% GPU-driven, ZERO per-frame SwapChain resize = ZERO black void!):
-        // - Opening Gear: resize Win32 window ONCE centered to `820×620`, then spring-bloom Settings UI
-        //   outward smoothly at full GPU framerate!
-        // - Closing (`< Back`): spring-collapse Settings UI inward inside GPU first, then snap ONCE to `440×540`!
+        // Remembers user-resized Home & Settings window sizes instead of forcing fixed snap-backs (BUG-05).
         if !in_stream_mode {
             if self.ui_state.gear_open && !self.ui_state.is_expanded_size {
+                self.ui_state.home_logical_size = (
+                    ctx.screen.width().max(420.0),
+                    ctx.screen.height().max(480.0),
+                );
                 self.ui_state.is_expanded_size = true;
-                resize_centered_once(self.hwnd_raw, EXPANDED_SIZE, ctx.pixels_per_point);
+                let target_sz = self.ui_state.settings_logical_size;
+                if (ctx.screen.width() - target_sz.0).abs() > 4.0
+                    || (ctx.screen.height() - target_sz.1).abs() > 4.0
+                {
+                    self.programmatic_resize = true;
+                    resize_centered_once(self.hwnd_raw, target_sz, ctx.pixels_per_point);
+                    self.programmatic_resize = false;
+                }
                 if let Some(cap) = &self.capture {
                     cap.notify_moved();
                 }
@@ -842,14 +906,21 @@ impl App for CastPlayNativeApp {
                 ctx.request_repaint();
             }
 
-            // Once closing collapse finishes melting back into the Gear orb, snap window ONCE to `440×540`
+            // Once closing collapse finishes melting back into the Gear orb, restore Home size cleanly
             if !self.ui_state.gear_open
                 && self.ui_state.is_expanded_size
                 && self.ui_state.gear_morph.value <= 0.025
             {
                 self.ui_state.is_expanded_size = false;
                 self.ui_state.gear_morph = Spring::new(0.0);
-                resize_centered_once(self.hwnd_raw, COMPACT_SIZE, ctx.pixels_per_point);
+                let target_sz = self.ui_state.home_logical_size;
+                if (ctx.screen.width() - target_sz.0).abs() > 4.0
+                    || (ctx.screen.height() - target_sz.1).abs() > 4.0
+                {
+                    self.programmatic_resize = true;
+                    resize_centered_once(self.hwnd_raw, target_sz, ctx.pixels_per_point);
+                    self.programmatic_resize = false;
+                }
                 if let Some(cap) = &self.capture {
                     cap.notify_moved();
                 }
@@ -885,6 +956,12 @@ impl App for CastPlayNativeApp {
                 );
             } else {
                 stream_view::draw_stream_canvas(ctx, &self.coord, &mut self.ui_state, &disp);
+                // Re-sync overlay state right after modal step so video returns the exact frame
+                // the closing animation finishes (BUG-04).
+                let still_overlay = self.ui_state.gear_open
+                    || self.ui_state.disconnect_confirm_open
+                    || self.ui_state.disconnect_modal_animating;
+                self.coord.set_display_overlay_open(still_overlay);
                 if !is_fullscreen {
                     let cap = &self.capture;
                     stream_view::draw_stream_topbar(
@@ -931,11 +1008,13 @@ impl App for CastPlayNativeApp {
             );
         }
 
-        // Interactive frameless edge/corner resizing (all 4 edges + 4 corners) & free empty-area
-        // window dragging across Home and Settings (respecting active controls & open popups).
+        // Interactive frameless edge/corner resizing (all 4 edges + 4 corners) across Home,
+        // Settings, and Windowed Stream Mode, plus threshold-guarded empty-area dragging on Home
+        // so normal clicks inside Settings cards NEVER steal focus or enter Win32 modal drag (BUG-07).
         if !is_fullscreen && !ctx.any_active() && !ctx.any_popup_open() {
             if let Some(pointer) = ctx.input.pointer {
                 if let Some(edge) = detect_resize_edge(pointer, ctx.screen) {
+                    self.pending_bg_drag_origin = None;
                     ctx.cursor = cursor_for_resize_edge(edge);
                     if ctx.input.pressed {
                         ctx.drag_resize_window(edge);
@@ -943,17 +1022,30 @@ impl App for CastPlayNativeApp {
                             c.notify_moved();
                         }
                     }
-                } else if ctx.input.pressed
-                    && (!in_stream_mode || self.ui_state.gear_open)
-                    && ctx.screen.contains(pointer)
-                    && pointer.y > 48.0
-                {
-                    ctx.drag_window();
-                    if let Some(c) = &self.capture {
-                        c.notify_moved();
+                } else if !in_stream_mode && !self.ui_state.gear_open {
+                    if ctx.input.pressed && ctx.screen.contains(pointer) && pointer.y > 48.0 {
+                        self.pending_bg_drag_origin = Some(pointer);
+                    } else if ctx.input.down {
+                        if let Some(origin) = self.pending_bg_drag_origin {
+                            if (pointer - origin).length() >= 5.0 {
+                                self.pending_bg_drag_origin = None;
+                                ctx.drag_window();
+                                if let Some(c) = &self.capture {
+                                    c.notify_moved();
+                                }
+                            }
+                        }
+                    } else {
+                        self.pending_bg_drag_origin = None;
                     }
+                } else {
+                    self.pending_bg_drag_origin = None;
                 }
+            } else {
+                self.pending_bg_drag_origin = None;
             }
+        } else {
+            self.pending_bg_drag_origin = None;
         }
     }
 
@@ -965,8 +1057,9 @@ impl App for CastPlayNativeApp {
             .unwrap_or_default();
         if matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
             let p = path.to_string_lossy().to_string();
+            let is_en = self.coord.effective_language() == "en";
             let c = self.coord.clone();
-            std::thread::spawn(move || match ui::load_custom_wallpaper_rgba(&p) {
+            std::thread::spawn(move || match ui::load_custom_wallpaper_rgba(&p, is_en) {
                 Ok(_) => c.set_custom_wallpaper_path(p),
                 Err(err) => c.emit_toast(err, "error", None),
             });

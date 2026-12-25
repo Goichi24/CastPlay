@@ -12,6 +12,98 @@ use tray_icon::{
     Icon as TrayIconImage, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 
+use crate::models::ReceiverState;
+
+/// Localized text for every System Tray menu item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrayMenuLabels {
+    pub show: &'static str,
+    pub toggle: &'static str,
+    pub mute: &'static str,
+    pub vol_100: &'static str,
+    pub vol_50: &'static str,
+    pub settings: &'static str,
+    pub exit: &'static str,
+}
+
+/// Computes localized labels for all System Tray menu items (100% EN or 100% TH).
+pub fn tray_menu_labels(is_running: bool, is_muted: bool, is_en: bool) -> TrayMenuLabels {
+    TrayMenuLabels {
+        show: if is_en {
+            "Show CastPlay"
+        } else {
+            "เปิดหน้าต่าง CastPlay"
+        },
+        toggle: match (is_running, is_en) {
+            (true, true) => "Stop AirPlay Receiver",
+            (true, false) => "หยุดรับสัญญาณ AirPlay",
+            (false, true) => "Start AirPlay Receiver",
+            (false, false) => "เริ่มรับสัญญาณ AirPlay",
+        },
+        mute: match (is_muted, is_en) {
+            (true, true) => "Unmute Stream Audio",
+            (true, false) => "เปิดเสียงสตรีม",
+            (false, true) => "Mute Stream Audio",
+            (false, false) => "ปิดเสียงสตรีม (Mute)",
+        },
+        vol_100: if is_en {
+            "Volume: 100%"
+        } else {
+            "ระดับเสียง: 100%"
+        },
+        vol_50: if is_en {
+            "Volume: 50%"
+        } else {
+            "ระดับเสียง: 50%"
+        },
+        settings: if is_en {
+            "Settings"
+        } else {
+            "ตั้งค่า (Settings)"
+        },
+        exit: if is_en {
+            "Exit CastPlay"
+        } else {
+            "ออกจากโปรแกรม (Exit)"
+        },
+    }
+}
+
+/// Formats the System Tray tooltip across all 5 receiver states in Thai or English.
+pub fn format_tray_tooltip(
+    state: ReceiverState,
+    device_name: &str,
+    connected_device_name: &str,
+    is_en: bool,
+) -> String {
+    match (state, is_en) {
+        (ReceiverState::Stopped, true) => "CastPlay — Receiver Off".to_string(),
+        (ReceiverState::Stopped, false) => "CastPlay — ยังไม่เปิดรับสัญญาณ".to_string(),
+        (ReceiverState::Starting, true) => "CastPlay — Starting...".to_string(),
+        (ReceiverState::Starting, false) => "CastPlay — กำลังเริ่มต้น...".to_string(),
+        (ReceiverState::WaitingForDevice, true) => format!("CastPlay — Ready: {device_name}"),
+        (ReceiverState::WaitingForDevice, false) => {
+            format!("CastPlay — พร้อมรับสัญญาณ: {device_name}")
+        }
+        (ReceiverState::Connected, true) => {
+            if connected_device_name.is_empty() {
+                "CastPlay — Connected".to_string()
+            } else {
+                format!("CastPlay — Connected to {connected_device_name}")
+            }
+        }
+        (ReceiverState::Connected, false) => {
+            if connected_device_name.is_empty() {
+                "CastPlay — กำลังเชื่อมต่อ AirPlay".to_string()
+            } else {
+                format!("CastPlay — เชื่อมต่อกับ {connected_device_name}")
+            }
+        }
+        (ReceiverState::Error, true) => "CastPlay — Error".to_string(),
+        (ReceiverState::Error, false) => "CastPlay — เกิดข้อผิดพลาด".to_string(),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     ShowMain,
@@ -75,6 +167,8 @@ pub struct NativeTray {
     item_show: MenuItem,
     item_toggle: MenuItem,
     item_mute: MenuItem,
+    item_vol_100: MenuItem,
+    item_vol_50: MenuItem,
     item_settings: MenuItem,
     item_exit: MenuItem,
     last_tooltip: String,
@@ -84,16 +178,17 @@ pub struct NativeTray {
 }
 
 impl NativeTray {
-    pub fn create() -> Result<Self, String> {
+    pub fn create(is_en: bool) -> Result<Self, String> {
         let icon = load_embedded_tray_icon()?;
+        let labels = tray_menu_labels(false, false, is_en);
 
-        let item_show = MenuItem::new("เปิดหน้าต่าง CastPlay", true, None);
-        let item_toggle = MenuItem::new("เริ่มรับสัญญาณ AirPlay", true, None);
-        let item_mute = MenuItem::new("ปิดเสียงสตรีม (Mute)", true, None);
-        let item_vol_100 = MenuItem::new("ระดับเสียง: 100%", true, None);
-        let item_vol_50 = MenuItem::new("ระดับเสียง: 50%", true, None);
-        let item_settings = MenuItem::new("ตั้งค่า (Settings)", true, None);
-        let item_exit = MenuItem::new("ออกจากโปรแกรม (Exit)", true, None);
+        let item_show = MenuItem::new(labels.show, true, None);
+        let item_toggle = MenuItem::new(labels.toggle, true, None);
+        let item_mute = MenuItem::new(labels.mute, true, None);
+        let item_vol_100 = MenuItem::new(labels.vol_100, true, None);
+        let item_vol_50 = MenuItem::new(labels.vol_50, true, None);
+        let item_settings = MenuItem::new(labels.settings, true, None);
+        let item_exit = MenuItem::new(labels.exit, true, None);
 
         let id_show = item_show.id().clone();
         let id_toggle = item_toggle.id().clone();
@@ -115,7 +210,7 @@ impl NativeTray {
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&item_exit);
 
-        let tooltip = "CastPlay — ยังไม่เปิดรับสัญญาณ".to_string();
+        let tooltip = format_tray_tooltip(ReceiverState::Stopped, "", "", is_en);
         let tray = TrayIconBuilder::new()
             .with_id("castplay-native-tray")
             .with_icon(icon)
@@ -142,10 +237,12 @@ impl NativeTray {
             item_show,
             item_toggle,
             item_mute,
+            item_vol_100,
+            item_vol_50,
             item_settings,
             item_exit,
             last_tooltip: tooltip,
-            last_state: None,
+            last_state: Some((false, false, is_en)),
             pending: Arc::new(Mutex::new(Vec::new())),
             bridge_installed: false,
         })
@@ -221,34 +318,15 @@ impl NativeTray {
             return;
         }
         self.last_state = Some(next_state);
+        let labels = tray_menu_labels(is_running, is_muted, is_en);
 
-        self.item_show.set_text(if is_en {
-            "Show CastPlay"
-        } else {
-            "เปิดหน้าต่าง CastPlay"
-        });
-        self.item_toggle.set_text(match (is_running, is_en) {
-            (true, true) => "Stop AirPlay Receiver",
-            (true, false) => "หยุดรับสัญญาณ AirPlay",
-            (false, true) => "Start AirPlay Receiver",
-            (false, false) => "เริ่มรับสัญญาณ AirPlay",
-        });
-        self.item_mute.set_text(match (is_muted, is_en) {
-            (true, true) => "Unmute Stream Audio",
-            (true, false) => "เปิดเสียงสตรีม",
-            (false, true) => "Mute Stream Audio",
-            (false, false) => "ปิดเสียงสตรีม (Mute)",
-        });
-        self.item_settings.set_text(if is_en {
-            "Settings"
-        } else {
-            "ตั้งค่า (Settings)"
-        });
-        self.item_exit.set_text(if is_en {
-            "Exit CastPlay"
-        } else {
-            "ออกจากโปรแกรม (Exit)"
-        });
+        self.item_show.set_text(labels.show);
+        self.item_toggle.set_text(labels.toggle);
+        self.item_mute.set_text(labels.mute);
+        self.item_vol_100.set_text(labels.vol_100);
+        self.item_vol_50.set_text(labels.vol_50);
+        self.item_settings.set_text(labels.settings);
+        self.item_exit.set_text(labels.exit);
     }
 
     /// Drains any pending tray actions queued by the event-driven callbacks.
@@ -295,10 +373,96 @@ mod tests {
 
     #[test]
     fn native_tray_registers_in_windows_shell() {
-        let tray = NativeTray::create().expect("NativeTray::create failed");
+        let mut tray = NativeTray::create(true).expect("NativeTray::create failed");
         assert!(
             tray.is_registered_in_shell(),
             "Tray icon did not report a valid Shell_NotifyIconGetRect on Windows"
         );
+        tray.update_status("CastPlay — Ready: DeskTV", true, true, true);
+        assert_eq!(tray.item_vol_100.text(), "Volume: 100%");
+        assert_eq!(tray.item_vol_50.text(), "Volume: 50%");
+        assert_eq!(tray.item_toggle.text(), "Stop AirPlay Receiver");
+        assert_eq!(tray.item_mute.text(), "Unmute Stream Audio");
+
+        tray.update_status("CastPlay — พร้อมรับสัญญาณ: DeskTV", false, false, false);
+        assert_eq!(tray.item_vol_100.text(), "ระดับเสียง: 100%");
+        assert_eq!(tray.item_vol_50.text(), "ระดับเสียง: 50%");
+        assert_eq!(tray.item_toggle.text(), "เริ่มรับสัญญาณ AirPlay");
+        assert_eq!(tray.item_mute.text(), "ปิดเสียงสตรีม (Mute)");
+    }
+
+    #[test]
+    fn tray_menu_labels_are_fully_localized_with_no_thai_in_english_mode() {
+        let has_thai = |s: &str| s.chars().any(|c| ('\u{0E00}'..='\u{0E7F}').contains(&c));
+
+        for running in [false, true] {
+            for muted in [false, true] {
+                let en = tray_menu_labels(running, muted, true);
+                assert_eq!(en.show, "Show CastPlay");
+                assert_eq!(en.vol_100, "Volume: 100%");
+                assert_eq!(en.vol_50, "Volume: 50%");
+                assert_eq!(en.settings, "Settings");
+                assert_eq!(en.exit, "Exit CastPlay");
+                for text in [
+                    en.show,
+                    en.toggle,
+                    en.mute,
+                    en.vol_100,
+                    en.vol_50,
+                    en.settings,
+                    en.exit,
+                ] {
+                    assert!(!has_thai(text), "English tray item leaked Thai: {text}");
+                }
+
+                let th = tray_menu_labels(running, muted, false);
+                assert_eq!(th.vol_100, "ระดับเสียง: 100%");
+                assert_eq!(th.vol_50, "ระดับเสียง: 50%");
+                assert!(has_thai(th.show));
+                assert!(has_thai(th.toggle));
+                assert!(has_thai(th.mute));
+                assert!(has_thai(th.settings));
+                assert!(has_thai(th.exit));
+            }
+        }
+    }
+
+    #[test]
+    fn tray_tooltips_translate_all_five_states_in_en_and_th() {
+        let has_thai = |s: &str| s.chars().any(|c| ('\u{0E00}'..='\u{0E7F}').contains(&c));
+
+        assert_eq!(
+            format_tray_tooltip(ReceiverState::Stopped, "DeskTV", "", true),
+            "CastPlay — Receiver Off"
+        );
+        assert_eq!(
+            format_tray_tooltip(ReceiverState::Starting, "DeskTV", "", true),
+            "CastPlay — Starting..."
+        );
+        assert_eq!(
+            format_tray_tooltip(ReceiverState::WaitingForDevice, "DeskTV", "", true),
+            "CastPlay — Ready: DeskTV"
+        );
+        assert_eq!(
+            format_tray_tooltip(ReceiverState::Connected, "DeskTV", "iPhone 16 Pro", true),
+            "CastPlay — Connected to iPhone 16 Pro"
+        );
+        assert_eq!(
+            format_tray_tooltip(ReceiverState::Error, "DeskTV", "", true),
+            "CastPlay — Error"
+        );
+
+        for state in [
+            ReceiverState::Stopped,
+            ReceiverState::Starting,
+            ReceiverState::WaitingForDevice,
+            ReceiverState::Connected,
+            ReceiverState::Error,
+        ] {
+            let en = format_tray_tooltip(state, "DeskTV", "iPad", true);
+            assert!(!has_thai(&en), "English tooltip leaked Thai: {en}");
+            let th = format_tray_tooltip(state, "DeskTV", "iPad", false);
+            assert!(has_thai(&th), "Thai tooltip missing Thai text: {th}");
+        }
     }
 }

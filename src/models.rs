@@ -607,7 +607,7 @@ impl Default for SystemDiagnostics {
             engine_path: String::new(),
             bonjour_installed: false,
             bonjour_running: false,
-            local_ip_address: "ไม่พบการเชื่อมต่อเครือข่าย".to_string(),
+            local_ip_address: String::new(),
             network_interface_name: "-".to_string(),
             physical_mac_address: String::new(),
             available_networks: Vec::new(),

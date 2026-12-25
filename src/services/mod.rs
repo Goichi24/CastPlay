@@ -1,6 +1,7 @@
 pub mod audio_branding;
 pub mod diag_log;
 pub mod engine_installer;
+pub mod feedback;
 pub mod mdns;
 pub mod native_window;
 pub mod power_sleep;

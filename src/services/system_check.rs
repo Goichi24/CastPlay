@@ -240,11 +240,7 @@ pub fn get_primary_network_info(preferred_interface: &str) -> (String, String, S
             return (ip.to_string(), best.name.clone(), best.mac.clone());
         }
     }
-    (
-        "ไม่พบการเชื่อมต่อเครือข่าย".to_string(),
-        "-".to_string(),
-        String::new(),
-    )
+    (String::new(), "-".to_string(), String::new())
 }
 
 pub fn find_uxplay_executable(

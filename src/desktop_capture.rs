@@ -727,6 +727,7 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
     let mut dxgi_backoff_ms: u64 = 250;
     let mut last_gdi_at = Instant::now() - Duration::from_secs(1);
     let mut last_tick = Instant::now();
+    let mut recent_move_until = Instant::now();
 
     while !shared.stop.load(Ordering::Acquire) {
         // Park with ZERO CPU wakeups whenever capture is disabled or the window is hidden in tray!
@@ -792,24 +793,32 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
 
         let cur_moved = shared.moved_seq.load(Ordering::Acquire);
         let rect_changed = last_rect != Some(rect) || cur_moved != last_moved_seq;
+        if rect_changed {
+            recent_move_until = now + Duration::from_millis(300);
+        }
 
         if let Some(s) = &mut session {
             // Instant 0ms non-blocking poll while dragging so cached GPU re-crop runs at full
-            // native monitor Hz (144Hz/240Hz); 16ms timeout when still so idle CPU stays near 0%.
+            // native monitor Hz (144Hz/240Hz); 4ms right after a move; 8ms when still so
+            // first-move latency is minimal while idle CPU stays near 0%.
             let timeout = if rect_changed && s.has_frame {
                 0
-            } else if rect_changed {
+            } else if rect_changed || now < recent_move_until {
                 4
             } else {
-                16
+                8
             };
             match s.poll_desktop(timeout) {
                 Ok(desktop_updated) => {
                     let need_first = last_rect.is_none() && s.has_frame;
                     if (desktop_updated || rect_changed || need_first) && s.has_frame {
-                        if let Some((w, h, rgba)) = s.crop_to_rgba_into(rect, &shared) {
-                            last_rect = Some(rect);
-                            last_moved_seq = cur_moved;
+                        // Re-query the freshest physical client rect right before GPU sub-rect
+                        // crop so high-Hz drags reflect the exact latest window position 1:1.
+                        let latest_rect = query_client_rect_screen(hwnd_raw).unwrap_or(rect);
+                        let latest_moved = shared.moved_seq.load(Ordering::Acquire);
+                        if let Some((w, h, rgba)) = s.crop_to_rgba_into(latest_rect, &shared) {
+                            last_rect = Some(latest_rect);
+                            last_moved_seq = latest_moved;
                             shared.publish_frame(CapturedBackdrop {
                                 width: w,
                                 height: h,
@@ -847,17 +856,19 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
                 }
             }
         } else {
-            // GDI BitBlt fallback path (throttled ~30fps when moving, ~4fps when still).
+            // GDI BitBlt fallback path (throttled ~60fps when moving, ~4fps when still).
             let interval = if rect_changed {
-                Duration::from_millis(28)
+                Duration::from_millis(16)
             } else {
                 Duration::from_millis(250)
             };
             if Instant::now() >= last_gdi_at + interval {
                 last_gdi_at = Instant::now();
-                if let Some((w, h, rgba)) = capture_gdi_fallback(rect, &shared) {
-                    last_rect = Some(rect);
-                    last_moved_seq = cur_moved;
+                let latest_rect = query_client_rect_screen(hwnd_raw).unwrap_or(rect);
+                let latest_moved = shared.moved_seq.load(Ordering::Acquire);
+                if let Some((w, h, rgba)) = capture_gdi_fallback(latest_rect, &shared) {
+                    last_rect = Some(latest_rect);
+                    last_moved_seq = latest_moved;
                     shared.publish_frame(CapturedBackdrop {
                         width: w,
                         height: h,
@@ -868,7 +879,7 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
                 }
             } else {
                 let guard = shared.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = shared.wake_cv.wait_timeout(guard, Duration::from_millis(12));
+                let _ = shared.wake_cv.wait_timeout(guard, Duration::from_millis(8));
             }
         }
     }

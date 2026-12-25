@@ -137,11 +137,11 @@ pub fn draw_home_stage(
     let is_connected = snap.is_connected;
     let has_error = snap.receiver_state == ReceiverState::Error || !snap.diagnostics.engine_found;
 
-    // Anchor Home geometry around the center of the window (using COMPACT_SIZE box) so even when
-    // the window expands to 820×620 centered, the Power Orb stays in the EXACT same screen spot!
+    // Anchor Home geometry around the center of the window (clamped cleanly to narrow windows)
+    // so even when the window expands centered to Settings, the Power Orb stays anchored smoothly!
     let c_win = ctx.screen.center();
-    let home_w = COMPACT_SIZE.0 - 40.0;
-    let home_h = (COMPACT_SIZE.1 - 74.0).min(ctx.screen.height() - 74.0);
+    let home_w = (COMPACT_SIZE.0 - 40.0).min((ctx.screen.width() - 32.0).max(260.0));
+    let home_h = (COMPACT_SIZE.1 - 74.0).min((ctx.screen.height() - 74.0).max(320.0));
     let area = Rect::from_center_size(vec2(c_win.x, c_win.y + 18.0), vec2(home_w, home_h));
 
     region(ctx, "home_stage", area, |ui| {
@@ -156,42 +156,42 @@ pub fn draw_home_stage(
             {
                 ui.card(|ui| {
                     ui.spacing = 6.0;
-                    ui.horizontal(|ui| {
-                        let msg = if upd.installing {
-                            upd.progress_status.clone()
-                        } else if is_en {
-                            format!("Update v{} available", info.latest_version)
-                        } else {
-                            format!("มีอัปเดตใหม่ v{}", info.latest_version)
-                        };
-                        ui.strong(&msg);
-                        if !upd.installing {
-                            let sp = (ui.available_width() - 138.0).max(4.0);
-                            ui.space(sp);
-                            if ui
-                                .add(
-                                    Button::new(tr(is_en, "อัปเดต", "Install"))
-                                        .prominent()
-                                        .small(),
-                                )
-                                .clicked()
-                            {
-                                let c = coord.clone();
-                                let i = info.clone();
-                                coord.spawn_bg(async move {
-                                    let _ = c.install_available_update(i).await;
-                                });
-                            }
-                            if ui
-                                .add(Button::new(tr(is_en, "ไว้ก่อน", "Later")).small())
-                                .clicked()
-                            {
-                                ui_state.update_banner_dismissed = true;
-                            }
-                        }
-                    });
+                    let msg = if upd.installing {
+                        upd.progress_status.clone()
+                    } else if is_en {
+                        format!("Update v{} available", info.latest_version)
+                    } else {
+                        format!("มีอัปเดตใหม่ v{}", info.latest_version)
+                    };
                     if upd.installing {
+                        ui.strong(&msg);
                         ui.add(ProgressBar::new((upd.progress_percent / 100.0) as f32));
+                    } else {
+                        SettingsRow::new(&msg).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing = 6.0;
+                                if ui
+                                    .add(
+                                        Button::new(tr(is_en, "อัปเดต", "Install"))
+                                            .prominent()
+                                            .small(),
+                                    )
+                                    .clicked()
+                                {
+                                    let c = coord.clone();
+                                    let i = info.clone();
+                                    coord.spawn_bg(async move {
+                                        let _ = c.install_available_update(i).await;
+                                    });
+                                }
+                                if ui
+                                    .add(Button::new(tr(is_en, "ไว้ก่อน", "Later")).small())
+                                    .clicked()
+                                {
+                                    ui_state.update_banner_dismissed = true;
+                                }
+                            });
+                        });
                     }
                 });
                 ui.space(6.0);
@@ -281,14 +281,15 @@ pub fn draw_home_stage(
         let orb_gel = PressEffect::update(ui.ctx, &orb_resp, 1.45);
         let draw_orb = Rect::from_center_size(orb_gel.rect.center(), orb_gel.rect.size() * recede);
 
-        // Subtle breathing outer glow ring when receiver is ON (runs at full native monitor Hz
-        // via tile dirty-rect partial redraw; 0% idle GPU when OFF or minimized/hidden)
+        // Subtle breathing outer glow ring when receiver is ON (~30 FPS to keep idle GPU
+        // super light on 144Hz–240Hz monitors; 0% idle GPU when OFF or minimized/hidden)
         if is_on {
             let breath = 0.5 + 0.5 * (ui.ctx.time as f32 * 2.2).sin();
             let halo = draw_orb.expand(7.0 + 4.0 * breath);
             ui.painter()
                 .fill(halo, Corner::Capsule, accent.alpha(0.11 + 0.08 * breath));
-            ui.ctx.request_repaint();
+            ui.ctx
+                .request_repaint_after(std::time::Duration::from_millis(33));
         }
 
         let mut orb_glass = Glass::new(draw_orb, Corner::Capsule, ui.ctx.theme.regular);
@@ -398,6 +399,8 @@ pub fn draw_home_stage(
             gear_size,
             gear_size,
         );
+        // Record actual Gear button offset from screen center for exact Bubble Morph origin (BUG-05)
+        ui_state.last_gear_offset_from_center = Some(gear_rect.center() - ui.ctx.screen.center());
         let gear_id = Id::new("home_gear_btn");
         let gear_resp = ui.interact(gear_id, gear_rect, Sense::Drag);
         if gear_resp.hovered {

@@ -42,8 +42,12 @@ pub fn draw_settings_tab(
     let is_en = snap.effective_language == "en";
     let settings = &snap.settings;
 
-    // Sync drafts when external settings change (e.g. startup load or reset)
-    if ui_state.last_synced_device_name != settings.device_name {
+    // Sync drafts when external settings change (e.g. startup load or reset),
+    // never clobbering `device_name_draft` while the user is actively typing.
+    if ui_state.last_synced_device_name != settings.device_name
+        && !ui_state.device_name_dirty
+        && !ui_state.device_name_was_focused
+    {
         ui_state.device_name_draft = settings.device_name.clone();
         ui_state.last_synced_device_name = settings.device_name.clone();
     }
@@ -57,11 +61,13 @@ pub fn draw_settings_tab(
         ui_state.last_synced_accent = snap.effective_accent_color.clone();
     }
 
-    // ==================== CARD 1: AirPlay Device Name & Network Adapter ====================
+    // ==================== CARD 1: Set Device Name & Network Adapter ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
+        let card_w = ui.available_width();
+        let ctrl_w = (card_w * 0.42).clamp(150.0, 235.0);
 
-        SettingsRow::new(tr(is_en, "ชื่ออุปกรณ์ AirPlay", "AirPlay Device Name"))
+        SettingsRow::new(tr(is_en, "ตั้งชื่ออุปกรณ์ (Set Device Name)", "Set Device Name"))
             .subtitle(tr(
                 is_en,
                 "ชื่อที่แสดงบน iPhone / iPad ในเมนู Screen Mirroring",
@@ -72,13 +78,32 @@ pub fn draw_settings_tab(
                 let r = ui.add(
                     TextEdit::new(&mut ui_state.device_name_draft)
                         .hint("CastPlay TV")
-                        .width(235.0),
+                        .width(ctrl_w),
                 );
                 if r.changed() {
+                    ui_state.device_name_dirty = true;
+                    ui_state.device_name_last_edit = Some(std::time::Instant::now());
+                    ui.ctx
+                        .request_repaint_after(std::time::Duration::from_millis(750));
+                }
+                let lost_focus = ui_state.device_name_was_focused && !r.focused;
+                let debounce_elapsed = ui_state
+                    .device_name_last_edit
+                    .is_some_and(|t| t.elapsed() >= std::time::Duration::from_millis(700));
+                ui_state.device_name_was_focused = r.focused;
+
+                if ui_state.device_name_dirty && (lost_focus || debounce_elapsed) {
+                    ui_state.device_name_dirty = false;
+                    ui_state.device_name_last_edit = None;
                     let trimmed = ui_state.device_name_draft.trim().to_string();
-                    if !trimmed.is_empty() && trimmed != settings.device_name {
+                    if trimmed.is_empty() {
+                        if lost_focus {
+                            ui_state.device_name_draft = settings.device_name.clone();
+                        }
+                    } else if trimmed != settings.device_name {
                         let mut next = settings.clone();
                         next.device_name = trimmed.clone();
+                        ui_state.device_name_draft = trimmed.clone();
                         ui_state.last_synced_device_name = trimmed;
                         commit_settings(coord, next);
                     }
@@ -117,7 +142,7 @@ pub fn draw_settings_tab(
             ))
             .icon(Icon::Globe, Color::TEAL)
             .show(ui, |ui| {
-                if ComboBox::new(&mut net_idx, &net_refs).width(235.0).show(ui) {
+                if ComboBox::new(&mut net_idx, &net_refs).width(ctrl_w).show(ui) {
                     let mut next = settings.clone();
                     next.preferred_network_interface = if net_idx == 0 {
                         String::new()
@@ -138,6 +163,11 @@ pub fn draw_settings_tab(
     // ==================== CARD 2: Live Desktop Glass, Opacity, Style, Tint, Theme, Accent & Language ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
+        let card_w = ui.available_width();
+        let seg4_w = (card_w * 0.56).clamp(210.0, 348.0);
+        let seg3_w = (card_w * 0.46).clamp(180.0, 258.0);
+        let tint_slider_w = (card_w * 0.25).clamp(88.0, 160.0);
+        let wp_combo_w = (card_w * 0.24).clamp(112.0, 168.0);
 
         // Native Rust Live Behind-Window Windows Desktop toggle (Capture-Safe switch)
         let mut live_desktop = settings.live_desktop_refraction;
@@ -202,7 +232,7 @@ pub fn draw_settings_tab(
                 ui.horizontal(|ui| {
                     ui.spacing = 6.0;
                     if ComboBox::new(&mut preset_idx, &wp_names)
-                        .width(168.0)
+                        .width(wp_combo_w)
                         .show(ui)
                     {
                         ui_state.wallpaper_idx = preset_idx;
@@ -220,8 +250,8 @@ pub fn draw_settings_tab(
                     {
                         let c = coord.clone();
                         std::thread::spawn(move || {
-                            if let Some(path) = crate::ui::pick_wallpaper_image_dialog() {
-                                match crate::ui::load_custom_wallpaper_rgba(&path) {
+                            if let Some(path) = crate::ui::pick_wallpaper_image_dialog(is_en) {
+                                match crate::ui::load_custom_wallpaper_rgba(&path, is_en) {
                                     Ok(_) => c.set_custom_wallpaper_path(path),
                                     Err(err) => c.emit_toast(err, "error", None),
                                 }
@@ -309,7 +339,7 @@ pub fn draw_settings_tab(
                 if ui
                     .add(
                         Segmented::new(&mut style_idx, &["Clear", "Regular", "Frosted", "Tinted"])
-                            .width(348.0),
+                            .width(seg4_w),
                     )
                     .changed()
                 {
@@ -335,7 +365,7 @@ pub fn draw_settings_tab(
             .icon(Icon::Sun, Color::ORANGE)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let tr_resp = ui.add(Slider::new(&mut tint_f, 0.0..=100.0).width(160.0));
+                    let tr_resp = ui.add(Slider::new(&mut tint_f, 0.0..=100.0).width(tint_slider_w));
                     ui.caption(&format!("{:>3}%", settings.glass_tint));
                     if tr_resp.changed() || tr_resp.released {
                         coord.set_glass_style_live(
@@ -365,7 +395,7 @@ pub fn draw_settings_tab(
             .icon(Icon::Moon, Color::BLUE)
             .show(ui, |ui| {
                 if ui
-                    .add(Segmented::new(&mut theme_idx, &["System", "Light", "Dark"]).width(252.0))
+                    .add(Segmented::new(&mut theme_idx, &["System", "Light", "Dark"]).width(seg3_w))
                     .changed()
                 {
                     let mut next = settings.clone();
@@ -398,40 +428,8 @@ pub fn draw_settings_tab(
                 ui.caption(&badge);
             });
 
-        ui.horizontal(|ui| {
-            ui.spacing = 6.0;
-            let sys_btn = if is_system_accent {
-                Button::new(tr(is_en, "ตามระบบ", "System")).prominent().small()
-            } else {
-                Button::new(tr(is_en, "ตามระบบ", "System")).small()
-            };
-            if ui.add(sys_btn).clicked() {
-                coord.set_accent_color_live(String::new(), true);
-            }
-
-            // 7 exact v1.6.0 circular swatches
-            for &(hex, _, _) in ACCENT_PRESETS {
-                let sw_col = parse_hex_color(hex);
-                let selected =
-                    !is_system_accent && snap.effective_accent_color.eq_ignore_ascii_case(hex);
-                let r = ui.allocate_response(vec2(26.0, 26.0), Sense::Click);
-                if r.hovered {
-                    ui.ctx.cursor = Cursor::Pointer;
-                }
-                ui.painter().fill(r.rect, Corner::Capsule, sw_col);
-                if selected {
-                    ui.painter()
-                        .stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE);
-                    ui.painter()
-                        .icon(r.rect.center(), 13.0, Icon::Check, Color::WHITE);
-                }
-                if r.clicked() {
-                    coord.set_accent_color_live(hex.to_string(), true);
-                }
-            }
-
-            ui.space(4.0);
-            // Circular free ColorPicker (user explicitly requested circular!)
+        let narrow_accent = card_w < 540.0;
+        let draw_picker_controls = |ui: &mut Ui, ui_state: &mut UiState| {
             let cp = ui.add(ColorPicker::new(&mut ui_state.custom_picker_color));
             if cp.changed() {
                 let hex = color_to_hex(ui_state.custom_picker_color);
@@ -467,7 +465,52 @@ pub fn draw_settings_tab(
                     },
                 );
             }
+        };
+
+        ui.horizontal(|ui| {
+            ui.spacing = 6.0;
+            let sys_btn = if is_system_accent {
+                Button::new(tr(is_en, "ตามระบบ", "System")).prominent().small()
+            } else {
+                Button::new(tr(is_en, "ตามระบบ", "System")).small()
+            };
+            if ui.add(sys_btn).clicked() {
+                coord.set_accent_color_live(String::new(), true);
+            }
+
+            // 7 exact circular swatches
+            for &(hex, _, _) in ACCENT_PRESETS {
+                let sw_col = parse_hex_color(hex);
+                let selected =
+                    !is_system_accent && snap.effective_accent_color.eq_ignore_ascii_case(hex);
+                let r = ui.allocate_response(vec2(26.0, 26.0), Sense::Click);
+                if r.hovered {
+                    ui.ctx.cursor = Cursor::Pointer;
+                }
+                ui.painter().fill(r.rect, Corner::Capsule, sw_col);
+                if selected {
+                    ui.painter()
+                        .stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE);
+                    ui.painter()
+                        .icon(r.rect.center(), 13.0, Icon::Check, Color::WHITE);
+                }
+                if r.clicked() {
+                    coord.set_accent_color_live(hex.to_string(), true);
+                }
+            }
+
+            if !narrow_accent {
+                ui.space(4.0);
+                draw_picker_controls(ui, ui_state);
+            }
         });
+
+        if narrow_accent {
+            ui.horizontal(|ui| {
+                ui.spacing = 6.0;
+                draw_picker_controls(ui, ui_state);
+            });
+        }
 
         ui.separator();
 
@@ -486,7 +529,7 @@ pub fn draw_settings_tab(
             .icon(Icon::Globe, Color::BLUE)
             .show(ui, |ui| {
                 let labels = [tr(is_en, "อัตโนมัติ", "Auto"), "ไทย", "English"];
-                if ui.add(Segmented::new(&mut lang_idx, &labels).width(258.0)).changed() {
+                if ui.add(Segmented::new(&mut lang_idx, &labels).width(seg3_w)).changed() {
                     let mut next = settings.clone();
                     next.language = match lang_idx {
                         1 => AppLanguage::Th,
@@ -503,6 +546,11 @@ pub fn draw_settings_tab(
     // ==================== CARD 3: Display Mode, Target Monitor, Resolution & FPS ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
+        let card_w = ui.available_width();
+        let seg2_w = (card_w * 0.42).clamp(160.0, 236.0);
+        let mon_w = (card_w * 0.44).clamp(150.0, 235.0);
+        let res_w = (card_w * 0.30).clamp(124.0, 155.0);
+        let fps_w = (card_w * 0.34).clamp(136.0, 192.0);
 
         let mut dm_idx = match settings.display_mode {
             DisplayMode::Windowed => 0,
@@ -517,7 +565,7 @@ pub fn draw_settings_tab(
             .icon(Icon::Monitor, Color::BLUE)
             .show(ui, |ui| {
                 if ui
-                    .add(Segmented::new(&mut dm_idx, &["Windowed", "Full Screen"]).width(236.0))
+                    .add(Segmented::new(&mut dm_idx, &["Windowed", "Full Screen"]).width(seg2_w))
                     .changed()
                 {
                     let mut next = settings.clone();
@@ -532,7 +580,7 @@ pub fn draw_settings_tab(
 
         ui.separator();
 
-        // Multi-Monitor Target Selector
+        // Multi-Monitor Target Selector (avoid duplicating resolution already in `m.name`, BUG-09)
         let mut mon_labels: Vec<String> = vec![tr(is_en, "อัตโนมัติ (จอหลัก)", "Auto (Primary)").to_string()];
         for m in &snap.diagnostics.available_monitors {
             let ptag = if m.is_primary {
@@ -540,7 +588,12 @@ pub fn draw_settings_tab(
             } else {
                 ""
             };
-            mon_labels.push(format!("{} ({}×{}){ptag}", m.name, m.width, m.height));
+            let res_tag = format!("({}×{})", m.width, m.height);
+            if m.name.contains(&res_tag) {
+                mon_labels.push(format!("{}{ptag}", m.name));
+            } else {
+                mon_labels.push(format!("{} {res_tag}{ptag}", m.name));
+            }
         }
         let mut mon_idx = if settings.target_monitor.is_empty() {
             0
@@ -562,7 +615,7 @@ pub fn draw_settings_tab(
             ))
             .icon(Icon::Window, Color::TEAL)
             .show(ui, |ui| {
-                if ComboBox::new(&mut mon_idx, &mon_refs).width(235.0).show(ui) {
+                if ComboBox::new(&mut mon_idx, &mon_refs).width(mon_w).show(ui) {
                     let mut next = settings.clone();
                     next.target_monitor = if mon_idx == 0 {
                         String::new()
@@ -591,7 +644,7 @@ pub fn draw_settings_tab(
             ))
             .icon(Icon::Sliders, Color::PURPLE)
             .show(ui, |ui| {
-                if ComboBox::new(&mut res_idx, &RESOLUTIONS).width(155.0).show(ui) {
+                if ComboBox::new(&mut res_idx, &RESOLUTIONS).width(res_w).show(ui) {
                     let mut next = settings.clone();
                     next.resolution = RESOLUTIONS[res_idx].to_string();
                     commit_settings(coord, next);
@@ -610,7 +663,7 @@ pub fn draw_settings_tab(
             .icon(Icon::Flash, Color::ORANGE)
             .show(ui, |ui| {
                 if ui
-                    .add(Segmented::new(&mut fps_idx, &["30 FPS", "60 FPS"]).width(192.0))
+                    .add(Segmented::new(&mut fps_idx, &["30 FPS", "60 FPS"]).width(fps_w))
                     .changed()
                 {
                     let mut next = settings.clone();
@@ -773,7 +826,7 @@ pub fn draw_settings_tab(
         ui.separator();
 
         let mut mp4 = settings.enable_mp4_recording;
-        SettingsRow::new(tr(is_en, "บันทึกวิดีโอ MP4 อัตโนมัติ (Zero-CPU)", "Zero-CPU Native MP4 Recording"))
+        SettingsRow::new(tr(is_en, "บันทึกวิดีโอ (Recording)", "Recording"))
             .subtitle(tr(
                 is_en,
                 "บันทึกไฟล์วิดีโอตรงจากสตรีมลงโฟลเดอร์ Videos\\CastPlay",
@@ -979,12 +1032,8 @@ pub fn draw_settings_tab(
                 };
                 let last_str = format_last_connected(dev.last_connected_at_ms, is_en);
 
-                ui.horizontal(|ui| {
-                    ui.strong(&title);
-                    let right_w = 225.0;
-                    let sp = (ui.available_width() - right_w).max(4.0);
-                    ui.space(sp);
-                    ui.caption(&format!("{count_str}  •  {last_str}"));
+                let meta_txt = format!("{count_str}  •  {last_str}");
+                SettingsRow::new(&title).subtitle(&meta_txt).show(ui, |ui| {
                     let chev = if is_open { Icon::ChevronUp } else { Icon::ChevronDown };
                     if ui.add(Button::new("").icon(chev).small()).clicked() {
                         ui_state.expanded_device_idx = if is_open { None } else { Some(idx) };

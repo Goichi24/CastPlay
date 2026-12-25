@@ -9,6 +9,12 @@ use crate::material::{Corner, Glass};
 use crate::ui::{Ui, Widget};
 use crate::widgets::press::PressEffect;
 
+/// Formats a [`Color`] as an uppercase 6-digit RGB hex string (`#RRGGBB`).
+/// (`Color::to_hex()` already returns 24-bit `0x00RRGGBB` without alpha.)
+pub fn format_rgb_hex(color: Color) -> String {
+    format!("#{:06X}", color.to_hex() & 0x00FF_FFFF)
+}
+
 /// A color swatch that opens a picker when clicked.
 pub struct ColorPicker<'a> {
     color: &'a mut Color,
@@ -26,7 +32,7 @@ impl Widget for ColorPicker<'_> {
         let mut r = ui.allocate_response(vec2(28.0, 28.0), Sense::Click);
         ui.ctx.focusable(r.id);
         if let Some(n) = ui.access(r.id, Role::ColorWell, r.rect) {
-            n.label("Color").value(format!("#{:06X}", self.color.to_hex() >> 8));
+            n.label("Color").value(format_rgb_hex(*self.color));
         }
         if r.hovered {
             ui.ctx.cursor = Cursor::Pointer;
@@ -111,7 +117,7 @@ impl Widget for ColorPicker<'_> {
             if pad.held || bar.held {
                 *color = Color::from_hsv(hs.h, s, v);
             }
-            let hex = format!("#{:06X}", color.to_hex());
+            let hex = format_rgb_hex(*color);
             ui.caption(&hex);
         });
         hs.hex = self.color.to_hex();
@@ -125,5 +131,19 @@ impl Ui<'_> {
     /// Adds a color swatch that opens a picker.
     pub fn color_picker(&mut self, color: &mut Color) -> Response {
         self.add(ColorPicker::new(color))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_color_as_six_digit_rgb_hex_without_alpha() {
+        let sky = Color::rgb(0x38 as f32 / 255.0, 0xBD as f32 / 255.0, 0xF8 as f32 / 255.0);
+        assert_eq!(format_rgb_hex(sky), "#38BDF8");
+        assert_eq!(format_rgb_hex(sky.alpha(0.5)), "#38BDF8");
+        assert_eq!(format_rgb_hex(Color::BLACK), "#000000");
+        assert_eq!(format_rgb_hex(Color::WHITE), "#FFFFFF");
     }
 }

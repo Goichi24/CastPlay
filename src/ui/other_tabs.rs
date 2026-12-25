@@ -7,6 +7,9 @@ use rust_glass::prelude::*;
 
 use crate::coordinator::AppCoordinator;
 use crate::models::AppStateSnapshot;
+use crate::services::feedback::{
+    self, FeedbackCategory, CONTACT_MAX_CHARS, FEEDBACK_MAX_CHARS, FEEDBACK_MIN_CHARS,
+};
 use crate::ui::{tr, UiState};
 
 // ==================== TAB 2: GUIDE (วิธีใช้งาน) ====================
@@ -212,12 +215,19 @@ pub fn draw_system_tab(
 
     // Card 3: Windows Firewall & Network Info
     ui.card(|ui| {
+        let ip_display = if diag.local_ip_address.trim().is_empty()
+            || diag.local_ip_address == "ไม่พบการเชื่อมต่อเครือข่าย"
+        {
+            tr(is_en, "ไม่พบการเชื่อมต่อเครือข่าย", "No network connection")
+        } else {
+            diag.local_ip_address.as_str()
+        };
         let net_desc = if diag.physical_mac_address.is_empty() {
-            format!("IP: {} ({})", diag.local_ip_address, diag.network_interface_name)
+            format!("IP: {ip_display} ({})", diag.network_interface_name)
         } else {
             format!(
-                "IP: {} ({})  •  MAC: {}",
-                diag.local_ip_address, diag.network_interface_name, diag.physical_mac_address
+                "IP: {ip_display} ({})  •  MAC: {}",
+                diag.network_interface_name, diag.physical_mac_address
             )
         };
         SettingsRow::new(tr(is_en, "Windows Firewall และเครือข่าย", "Windows Firewall & Network"))
@@ -261,27 +271,28 @@ pub fn draw_system_tab(
     let logs = coord.get_logs();
     ui.card(|ui| {
         ui.spacing = 6.0;
-        ui.horizontal(|ui| {
-            ui.strong(tr(is_en, "บันทึกการทำงานของ Engine (Live Logs)", "Live Engine Logs"));
-            let sp = (ui.available_width() - 168.0).max(4.0);
-            ui.space(sp);
-            if ui
-                .add(Button::new(tr(is_en, "คัดลอก", "Copy")).icon(Icon::Copy).small())
-                .clicked()
-            {
-                ui.ctx.copy_text(logs.join("\n"));
-                ui.ctx.toast(
-                    Some(Icon::Check),
-                    tr(is_en, "คัดลอก Log แล้ว", "Logs copied to clipboard"),
-                );
-            }
-            if ui
-                .add(Button::new(tr(is_en, "ล้าง", "Clear")).icon(Icon::Trash).small())
-                .clicked()
-            {
-                coord.clear_logs();
-            }
-        });
+        SettingsRow::new(tr(is_en, "บันทึกการทำงานของ Engine (Live Logs)", "Live Engine Logs"))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing = 6.0;
+                    if ui
+                        .add(Button::new(tr(is_en, "คัดลอก", "Copy")).icon(Icon::Copy).small())
+                        .clicked()
+                    {
+                        ui.ctx.copy_text(logs.join("\n"));
+                        ui.ctx.toast(
+                            Some(Icon::Check),
+                            tr(is_en, "คัดลอก Log แล้ว", "Logs copied to clipboard"),
+                        );
+                    }
+                    if ui
+                        .add(Button::new(tr(is_en, "ล้าง", "Clear")).icon(Icon::Trash).small())
+                        .clicked()
+                    {
+                        coord.clear_logs();
+                    }
+                });
+            });
         ui.separator();
         ScrollArea::new()
             .id("sys_logs_scroll")
@@ -505,7 +516,156 @@ pub fn draw_about_tab(
 
     ui.space(10.0);
 
-    // Card 4: Architecture Stack
+    // Card 4: Send Feedback (Cloudflare Worker -> GitHub Issues)
+    let fb = coord.feedback_ui_state();
+    if fb.last_success_seq > ui_state.feedback_last_cleared_seq {
+        ui_state.feedback_message.clear();
+        ui_state.feedback_last_cleared_seq = fb.last_success_seq;
+    }
+
+    ui.card(|ui| {
+        ui.spacing = 8.0;
+        let card_w = ui.available_width();
+
+        SettingsRow::new(tr(is_en, "ส่งข้อเสนอแนะ (Send Feedback)", "Send Feedback"))
+            .subtitle(tr(
+                is_en,
+                "แจ้งบัค ขอฟีเจอร์ หรือส่งข้อเสนอแนะถึงผู้พัฒนาโดยตรง (ไม่ต้องล็อกอิน GitHub)",
+                "Report bugs, request features, or share feedback directly — no GitHub login needed",
+            ))
+            .icon(Icon::Mail, Color::BLUE)
+            .show(ui, |_| {});
+
+        let cat_labels = if is_en {
+            ["Bug Report", "Feature Request", "General"]
+        } else {
+            ["แจ้งบัค (Bug)", "ขอฟีเจอร์ (Feature)", "ทั่วไป (General)"]
+        };
+        ui.add(Segmented::new(&mut ui_state.feedback_category_idx, &cat_labels).width(card_w));
+
+        ui.add(
+            TextEdit::new(&mut ui_state.feedback_message)
+                .rows(4)
+                .width(card_w)
+                .hint(tr(
+                    is_en,
+                    "อธิบายปัญหาที่พบ ขั้นตอนการเกิดบัค หรือฟีเจอร์ที่อยากให้เพิ่มใน CastPlay...",
+                    "Describe the issue, steps to reproduce, or feature you'd love to see in CastPlay...",
+                )),
+        );
+
+        // Enforce 2,000-char limit cleanly on UTF-8 boundaries
+        let char_count = ui_state.feedback_message.chars().count();
+        if char_count > FEEDBACK_MAX_CHARS {
+            ui_state.feedback_message =
+                feedback::truncate_chars(&ui_state.feedback_message, FEEDBACK_MAX_CHARS);
+        }
+        let char_count = ui_state.feedback_message.chars().count();
+        let trimmed_count = ui_state.feedback_message.trim().chars().count();
+
+        let counter_text = if trimmed_count > 0 && trimmed_count < FEEDBACK_MIN_CHARS {
+            if is_en {
+                format!("{char_count} / {FEEDBACK_MAX_CHARS}  •  Minimum {FEEDBACK_MIN_CHARS} characters")
+            } else {
+                format!("{char_count} / {FEEDBACK_MAX_CHARS}  •  อย่างน้อย {FEEDBACK_MIN_CHARS} ตัวอักษร")
+            }
+        } else {
+            format!("{char_count} / {FEEDBACK_MAX_CHARS}")
+        };
+        ui.caption(&counter_text);
+
+        let contact_w = (card_w * 0.48).clamp(160.0, 280.0);
+        SettingsRow::new(tr(is_en, "ช่องทางติดต่อกลับ (ไม่บังคับ)", "Contact (Optional)"))
+            .subtitle(tr(
+                is_en,
+                "อีเมล หรือชื่อติดต่อกลับ เผื่อผู้พัฒนาต้องการสอบถามเพิ่มเติม",
+                "Email or handle if you'd like a follow-up reply",
+            ))
+            .show(ui, |ui| {
+                ui.add(
+                    TextEdit::new(&mut ui_state.feedback_contact)
+                        .hint(tr(is_en, "เช่น email@example.com", "e.g. email@example.com"))
+                        .width(contact_w),
+                );
+                if ui_state.feedback_contact.chars().count() > CONTACT_MAX_CHARS {
+                    ui_state.feedback_contact =
+                        feedback::truncate_chars(&ui_state.feedback_contact, CONTACT_MAX_CHARS);
+                }
+            });
+
+        SettingsRow::new(tr(
+            is_en,
+            "แนบข้อมูลระบบ (เวอร์ชันแอป & Windows)",
+            "Attach system info (App version & Windows)",
+        ))
+        .subtitle(tr(
+            is_en,
+            "ช่วยวิเคราะห์ปัญหาได้เร็วขึ้น (ปิดบังรหัส PIN และชื่อโฟลเดอร์ผู้ใช้อัตโนมัติ)",
+            "Helps diagnose issues faster (PIN & user paths auto-redacted)",
+        ))
+        .show(ui, |ui| {
+            ui.add(Toggle::new(&mut ui_state.feedback_include_sysinfo));
+        });
+
+        let category = FeedbackCategory::from_index(ui_state.feedback_category_idx);
+        let can_send = !fb.sending && trimmed_count >= FEEDBACK_MIN_CHARS;
+        ui.horizontal(|ui| {
+            ui.spacing = 8.0;
+            ui.add_enabled(can_send, |ui| {
+                let send_lbl = if fb.sending {
+                    tr(is_en, "กำลังส่ง...", "Sending...")
+                } else {
+                    tr(is_en, "ส่งข้อเสนอแนะ", "Send Feedback")
+                };
+                if ui
+                    .add(Button::new(send_lbl).icon(Icon::Plane).prominent().small())
+                    .clicked()
+                {
+                    let c = coord.clone();
+                    let msg = ui_state.feedback_message.clone();
+                    let contact = ui_state.feedback_contact.clone();
+                    let inc_sys = ui_state.feedback_include_sysinfo;
+                    coord.spawn_bg(async move {
+                        c.submit_feedback(category, msg, contact, inc_sys).await;
+                    });
+                }
+            });
+
+            if ui
+                .add(
+                    Button::new("Report on GitHub")
+                        .icon(Icon::ExternalLink)
+                        .small(),
+                )
+                .clicked()
+            {
+                let os_info = feedback::collect_os_info();
+                let diag = if ui_state.feedback_include_sysinfo {
+                    Some(coord.build_feedback_diagnostics_summary())
+                } else {
+                    None
+                };
+                let url = feedback::build_github_issue_url(
+                    category,
+                    &ui_state.feedback_message,
+                    &snap.app_version,
+                    &os_info,
+                    diag.as_deref(),
+                );
+                ui.ctx
+                    .host_commands
+                    .push(rust_glass::context::HostCommand::OpenUrl(url));
+            }
+        });
+
+        if let Some(status_msg) = &fb.last_status_message {
+            ui.caption(status_msg);
+        }
+    });
+
+    ui.space(10.0);
+
+    // Card 5: Architecture Stack
     ui.card(|ui| {
         ui.spacing = 6.0;
         ui.strong(tr(is_en, "สถาปัตยกรรมระบบ (Native Rust Stack)", "Native Rust Architecture"));
@@ -517,23 +677,30 @@ pub fn draw_about_tab(
 
     ui.space(10.0);
 
-    // Card 5: Release Notes
+    // Card 6: Release Notes
     ui.card(|ui| {
         ui.spacing = 5.0;
-        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.3 Native)", "Release Notes (v1.6.3 Native Rust)"));
+        let rn_title = if is_en {
+            format!("Release Notes (v{} Native Rust)", snap.app_version)
+        } else {
+            format!("บันทึกการเปลี่ยนแปลง (Release Notes v{} Native)", snap.app_version)
+        };
+        ui.strong(&rn_title);
         let notes = if is_en {
             [
-                "• Eliminated cold-boot and tray-restore white window freeze by presenting & flushing the first complete GPU frame before revealing the window, using theme-matched DWM chrome and non-blocking async wallpaper/startup tasks",
-                "• Introduced CastPlaySetup.exe — a lightweight ~2–4 MB Zero-Wizard, Zero-UAC One-Click Web Installer with Windows 11 rounded splash UI, strict SHA-256 verification, smart Media Engine caching, and Windows Installed Apps uninstall support",
-                "• Removed accidental Maximize button from the titlebar while adding smooth 8-direction edge/corner resizing with directional cursors and free empty-area window dragging across Home & Settings",
-                "• Refined Floating TabBar optical droplet proportions for a crisper, more compact iOS 26 feel and extended update-manifest.json for seamless Web Installer & Media Engine updates",
+                "• Fixed real-time Windows desktop glass reflection freezing during Win32 modal drag & resize so behind-window refraction tracks 1:1 on 60/120/144/240Hz monitors",
+                "• Enabled full 8-direction interactive resizing in Windowed Stream Mode with real-time Direct3D11 video layout sync (0px edge-to-edge in F11 Full Screen)",
+                "• Completed 100% bilingual (TH/EN) localization across System Tray menu items (including Volume 100%/50%), tooltips, toasts, errors, and downloader progress",
+                "• Polished UI & performance: full Disconnect modal closing animation, dynamic Gear Bubble Morph origin with remembered Home/Settings sizes, per-tab scroll positions, click-safe Settings cards, 6-digit ColorPicker hex, debounced Set Device Name, responsive layouts, and ~30 FPS standby glow",
+                "• Renamed Settings labels to 'Set Device Name' and 'Recording', and added an in-app Send Feedback card (Cloudflare Worker -> GitHub Issues) with pre-filled GitHub fallback",
             ]
         } else {
             [
-                "• แก้บั๊กเปิดเครื่องใหม่หรือเปิดจาก System Tray แล้วหน้าต่างค้างสีขาว โดยเรนเดอร์และ present เฟรม GPU เสร็จสมบูรณ์ก่อนแสดงหน้าต่าง พร้อมตั้งสี DWM ตามธีมและย้ายงานหนักออกจาก UI thread ตอน Cold Boot",
-                "• เปิดตัว CastPlaySetup.exe — One-Click Web Installer ขนาดกะทัดรัด (~2–4 MB) แบบ Zero-Wizard / Zero-UAC หน้าต่าง Splash มุมโค้ง Windows 11 ตรวจ SHA-256 เข้มงวด แคช Media Engine อัตโนมัติ และถอนการติดตั้งจาก Windows Installed Apps ได้จริง",
-                "• นำปุ่มขยายเต็มจอออกจาก Titlebar เพื่อป้องกันการกดพลาด พร้อมเพิ่มการลากปรับขนาดอิสระจากขอบ 4 ด้าน + มุม 4 มุม (เคอร์เซอร์ตามทิศทางจริง) และลากย้ายหน้าต่างจากพื้นที่ว่างด้านข้างได้ทั้งหน้า Home และ Settings",
-                "• ปรับขนาดกระจกลากของ Floating TabBar ให้กระชับละมุนขึ้นสไตล์ iOS 26 และขยาย update-manifest.json ให้รองรับ Seamless Auto-Updater ร่วมกับ Web Installer และ Media Engine",
+                "• แก้บัคพื้นหลังกระจกจริง (Live Windows Desktop Reflection) ค้างขณะลาก/ย่อขยายหน้าต่าง ให้หักเหและไหลตามพื้นหลังจริง 1:1 แบบเรียลไทม์บนจอ 60/120/144/240Hz",
+                "• แก้บัคหน้า Stream Mode แบบหน้าต่างให้ลากขยายและย่อหน้าต่างได้อิสระครบ 8 ทิศทาง พร้อมปรับขนาดวิดีโอ Direct3D11 ตามทันทีแบบไม่มีดีเลย์ (และเต็มขอบ 100% ในโหมด F11)",
+                "• แปลภาษา System Tray (รวม Volume 100%/50%), Tooltip ครบทั้ง 5 สถานะ, Toast, Error และข้อความดาวน์โหลดครบ 100% ไม่มีภาษาไทยปนในโหมดภาษาอังกฤษ",
+                "• ปรับปรุง UI/Animation และประสิทธิภาพ: อนิเมชั่นปิด Disconnect Modal สมบูรณ์, คำนวณจุดเริ่ม Settings Bubble Morph จากตำแหน่งปุ่มเฟืองจริงพร้อมจำขนาดหน้าต่าง, แยกตำแหน่ง Scroll แต่ละแท็บ, ไม่แย่งคลิกบนการ์ดตั้งค่า, แก้ ColorPicker Hex 6 หลัก, Debounce ชื่ออุปกรณ์, Responsive Layout และลด Idle GPU เป็น ~30 FPS",
+                "• เปลี่ยนชื่อฟีเจอร์ในหน้าตั้งค่าเป็น Set Device Name และ Recording พร้อมเพิ่มระบบส่ง Feedback ในหน้า About ผ่าน Cloudflare Worker → GitHub Issues และปุ่ม Report on GitHub",
             ]
         };
         for note in notes {

@@ -123,18 +123,34 @@ pub struct UiState {
     pub active_tab: GearTabId,
     pub is_expanded_size: bool,
     pub disconnect_confirm_open: bool,
+    pub disconnect_modal_animating: bool,
     pub update_banner_dismissed: bool,
     pub show_about_logs: bool,
     pub expanded_device_idx: Option<usize>,
 
+    // Remembered user-resized logical window dimensions for Home & Settings (BUG-05)
+    pub home_logical_size: (f32, f32),
+    pub settings_logical_size: (f32, f32),
+    pub last_gear_offset_from_center: Option<Vec2>,
+
     // Live drafts for text fields & sliders so editing is smooth without re-sync jitter
     pub device_name_draft: String,
     pub last_synced_device_name: String,
+    pub device_name_dirty: bool,
+    pub device_name_last_edit: Option<std::time::Instant>,
+    pub device_name_was_focused: bool,
     pub pin_draft: String,
     pub last_synced_pin: String,
     pub hex_draft: String,
     pub last_synced_accent: String,
     pub custom_picker_color: Color,
+
+    // About Tab Feedback form state
+    pub feedback_category_idx: usize,
+    pub feedback_message: String,
+    pub feedback_contact: String,
+    pub feedback_include_sysinfo: bool,
+    pub feedback_last_cleared_seq: u64,
 
     // Wallpaper preset index when user disables Live Desktop (Capture-Safe mode)
     pub wallpaper_idx: usize,
@@ -153,16 +169,28 @@ impl UiState {
             active_tab: GearTabId::Settings,
             is_expanded_size: false,
             disconnect_confirm_open: false,
+            disconnect_modal_animating: false,
             update_banner_dismissed: false,
             show_about_logs: false,
             expanded_device_idx: None,
+            home_logical_size: COMPACT_SIZE,
+            settings_logical_size: EXPANDED_SIZE,
+            last_gear_offset_from_center: None,
             device_name_draft: String::new(),
             last_synced_device_name: String::new(),
+            device_name_dirty: false,
+            device_name_last_edit: None,
+            device_name_was_focused: false,
             pin_draft: String::new(),
             last_synced_pin: String::new(),
             hex_draft: "#38BDF8".to_string(),
             last_synced_accent: String::new(),
             custom_picker_color: parse_hex_color("#38BDF8"),
+            feedback_category_idx: 0,
+            feedback_message: String::new(),
+            feedback_contact: String::new(),
+            feedback_include_sysinfo: true,
+            feedback_last_cleared_seq: 0,
             wallpaper_idx: 0,
             logo_image: None,
             paused_image: None,
@@ -181,8 +209,14 @@ pub fn load_castplay_logo_rgba() -> Option<(u32, u32, Vec<u8>)> {
 
 /// Loads any user-selected PNG or JPEG wallpaper from disk, downscaling smoothly if larger
 /// than 1920×1200 to stay super light on GPU VRAM while preserving crisp quality.
-pub fn load_custom_wallpaper_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
-    let img = image::open(path).map_err(|e| format!("ไม่สามารถเปิดไฟล์รูปภาพได้: {e}"))?;
+pub fn load_custom_wallpaper_rgba(path: &str, is_en: bool) -> Result<(u32, u32, Vec<u8>), String> {
+    let img = image::open(path).map_err(|e| {
+        if is_en {
+            format!("Unable to open image file: {e}")
+        } else {
+            format!("ไม่สามารถเปิดไฟล์รูปภาพได้: {e}")
+        }
+    })?;
     let (w, h) = (img.width(), img.height());
     let resized = if w > 1920 || h > 1200 {
         img.resize(1920, 1200, image::imageops::FilterType::Triangle)
@@ -218,7 +252,7 @@ pub fn compute_cover_uv(img_w: u32, img_h: u32, box_w: f32, box_h: f32) -> Rect 
 /// Opens the native Windows File Explorer dialog filtered to PNG / JPEG images.
 /// Call from a background thread so the GPU UI remains 100% responsive.
 #[cfg(windows)]
-pub fn pick_wallpaper_image_dialog() -> Option<String> {
+pub fn pick_wallpaper_image_dialog(is_en: bool) -> Option<String> {
     #[repr(C)]
     #[allow(non_snake_case)]
     struct OpenFileNameW {
@@ -259,9 +293,12 @@ pub fn pick_wallpaper_image_dialog() -> Option<String> {
     let filter: Vec<u16> = "Image Files (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0PNG Images (*.png)\0*.png\0JPEG Images (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0\0"
         .encode_utf16()
         .collect();
-    let title: Vec<u16> = "Change background wallpaper (PNG / JPEG)\0"
-        .encode_utf16()
-        .collect();
+    let title_str = if is_en {
+        "Change background wallpaper (PNG / JPEG)\0"
+    } else {
+        "เลือกภาพพื้นหลัง (PNG / JPEG)\0"
+    };
+    let title: Vec<u16> = title_str.encode_utf16().collect();
     let mut file_buf = vec![0u16; 1024];
 
     let mut ofn = OpenFileNameW {
@@ -304,7 +341,7 @@ pub fn pick_wallpaper_image_dialog() -> Option<String> {
 }
 
 #[cfg(not(windows))]
-pub fn pick_wallpaper_image_dialog() -> Option<String> {
+pub fn pick_wallpaper_image_dialog(_is_en: bool) -> Option<String> {
     None
 }
 

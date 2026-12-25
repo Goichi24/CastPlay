@@ -22,10 +22,11 @@ use crate::services::{
     audio_branding,
     diag_log::{self, DiagnosticLogBuffer, DEFAULT_DIAG_LOG_CAPACITY},
     engine_installer,
+    feedback::{self, FeedbackCategory, FeedbackSubmitOutcome},
     native_window::{self, VideoLayerMode},
     power_sleep, screenshot,
     settings::SettingsService,
-    startup, system_check,
+    startup, system_check, tray,
     updater::{self, PreparedRelaunch, UpdateCheckResult, UpdaterProgressEvent},
     uxplay::{ClientDeviceInfo, UxPlayCallbacks, UxPlayService},
 };
@@ -49,6 +50,8 @@ pub enum UiCommand {
         mode: VideoLayerMode,
     },
     Toast(ToastEvent),
+    CopyText(String),
+    OpenUrl(String),
     /// Drops capture, tray icon, and single-instance mutex on the main thread, spawns the
     /// prepared updated binary (or silent installer), and exits cleanly.
     FinalizeUpdateAndExit(PreparedRelaunch),
@@ -63,6 +66,15 @@ pub struct UpdateUiState {
     pub progress_percent: f64,
     pub progress_status: String,
     pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FeedbackUiState {
+    pub sending: bool,
+    pub last_success_seq: u64,
+    pub last_status_message: Option<String>,
+    pub last_is_error: bool,
+    pub last_fallback_url: Option<String>,
 }
 
 struct SharedState {
@@ -86,6 +98,7 @@ struct SharedState {
     stream_muted: bool,
     pending_engine_restart: bool,
     update_state: UpdateUiState,
+    feedback_state: FeedbackUiState,
 }
 
 pub struct AppCoordinator {
@@ -140,6 +153,7 @@ impl AppCoordinator {
             stream_muted: false,
             pending_engine_restart: false,
             update_state: UpdateUiState::default(),
+            feedback_state: FeedbackUiState::default(),
         };
 
         let coord = Arc::new_cyclic(|weak_self: &std::sync::Weak<Self>| {
@@ -404,6 +418,165 @@ impl AppCoordinator {
             .clone()
     }
 
+    pub fn feedback_ui_state(&self) -> FeedbackUiState {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .feedback_state
+            .clone()
+    }
+
+    pub fn is_stream_fullscreen(&self) -> bool {
+        let g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        g.display_visible && g.settings.display_mode == DisplayMode::FullScreen
+    }
+
+    pub fn build_feedback_diagnostics_summary(&self) -> String {
+        let (receiver_state, settings, diagnostics) = {
+            let g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            (
+                g.receiver_state,
+                g.settings.clone(),
+                g.diagnostics.clone(),
+            )
+        };
+        let raw = format!(
+            "App: CastPlay v{}\nState: {:?}\nEngine Found: {}\nBonjour: installed={}, running={}\nDisplay: {:?}, {}@{}fps, HEVC={}, Smooth={}, LiveDesktop={}, Monitors={}\nNetwork Adapters: {}",
+            env!("CARGO_PKG_VERSION"),
+            receiver_state,
+            diagnostics.engine_found,
+            diagnostics.bonjour_installed,
+            diagnostics.bonjour_running,
+            settings.display_mode,
+            settings.resolution,
+            settings.fps,
+            settings.enable_hevc,
+            settings.smooth_buffer_mode,
+            settings.live_desktop_refraction,
+            diagnostics.available_monitors.len(),
+            diagnostics.available_networks.len(),
+        );
+        feedback::sanitize_diagnostics_summary(&raw)
+    }
+
+    pub async fn submit_feedback(
+        self: &Arc<Self>,
+        category: FeedbackCategory,
+        raw_message: String,
+        raw_contact: String,
+        include_system_info: bool,
+    ) {
+        let is_en = self.effective_language() == "en";
+        let app_version = env!("CARGO_PKG_VERSION");
+        let os_info = feedback::collect_os_info();
+        let diag_opt = if include_system_info {
+            Some(self.build_feedback_diagnostics_summary())
+        } else {
+            None
+        };
+
+        let payload = match feedback::build_feedback_payload(&feedback::FeedbackInput {
+            category,
+            message: &raw_message,
+            contact: &raw_contact,
+            app_version,
+            os_info: &os_info,
+            diagnostics_summary: diag_opt.as_deref(),
+            is_en,
+        }) {
+            Ok(p) => p,
+            Err(err) => {
+                {
+                    let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    g.feedback_state.last_status_message = Some(err.clone());
+                    g.feedback_state.last_is_error = true;
+                }
+                self.emit_toast(err, "error", None);
+                return;
+            }
+        };
+
+        let fallback_url = feedback::build_github_issue_url(
+            category,
+            &payload.message,
+            app_version,
+            &os_info,
+            diag_opt.as_deref(),
+        );
+
+        {
+            let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if g.feedback_state.sending {
+                return;
+            }
+            g.feedback_state.sending = true;
+            g.feedback_state.last_status_message = None;
+            g.feedback_state.last_is_error = false;
+            g.feedback_state.last_fallback_url = None;
+        }
+        self.wake_ui();
+
+        let endpoint = feedback::feedback_endpoint_url();
+        let outcome = feedback::submit_feedback(endpoint, &payload, fallback_url, is_en).await;
+
+        match outcome {
+            FeedbackSubmitOutcome::Sent { issue_number } => {
+                let msg = match (issue_number, is_en) {
+                    (Some(n), true) => format!("Feedback sent! Thank you (Issue #{n})."),
+                    (Some(n), false) => format!("ส่งข้อเสนอแนะเรียบร้อยแล้ว ขอบคุณครับ (Issue #{n})"),
+                    (None, true) => "Feedback sent! Thank you for helping improve CastPlay.".to_string(),
+                    (None, false) => "ส่งข้อเสนอแนะเรียบร้อยแล้ว ขอบคุณที่ช่วยพัฒนา CastPlay".to_string(),
+                };
+                {
+                    let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    g.feedback_state.sending = false;
+                    g.feedback_state.last_success_seq = g.feedback_state.last_success_seq.saturating_add(1);
+                    g.feedback_state.last_status_message = Some(msg.clone());
+                    g.feedback_state.last_is_error = false;
+                    g.feedback_state.last_fallback_url = None;
+                }
+                self.log_event("FEEDBACK", &format!("Feedback submitted (issue={issue_number:?})"));
+                self.emit_toast(msg, "success", None);
+            }
+            FeedbackSubmitOutcome::NotConfigured { fallback_url } => {
+                let msg = if is_en {
+                    "Feedback server is not configured yet — copied your message to clipboard and opened GitHub Issues."
+                } else {
+                    "ยังไม่ได้ตั้งค่าเซิร์ฟเวอร์รับข้อเสนอแนะ — คัดลอกข้อความของคุณลง Clipboard และเปิดหน้า GitHub Issues ให้แล้ว"
+                }
+                .to_string();
+                {
+                    let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    g.feedback_state.sending = false;
+                    g.feedback_state.last_status_message = Some(msg.clone());
+                    g.feedback_state.last_is_error = false;
+                    g.feedback_state.last_fallback_url = Some(fallback_url.clone());
+                }
+                self.push_ui_command(UiCommand::CopyText(payload.message));
+                self.push_ui_command(UiCommand::OpenUrl(fallback_url));
+                self.emit_toast(msg, "info", None);
+            }
+            FeedbackSubmitOutcome::Failed { error, fallback_url } => {
+                let msg = if is_en {
+                    format!("{error} — Your message was copied to clipboard. You can also submit via 'Report on GitHub'.")
+                } else {
+                    format!("{error} — คัดลอกข้อความของคุณลง Clipboard ไว้แล้ว สามารถกดปุ่ม 'Report on GitHub' แทนได้ทันที")
+                };
+                {
+                    let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    g.feedback_state.sending = false;
+                    g.feedback_state.last_status_message = Some(msg.clone());
+                    g.feedback_state.last_is_error = true;
+                    g.feedback_state.last_fallback_url = Some(fallback_url);
+                }
+                self.push_ui_command(UiCommand::CopyText(payload.message));
+                self.log_event("FEEDBACK", &format!("Feedback submit failed: {error}"));
+                self.emit_toast(msg, "error", None);
+            }
+        }
+        self.wake_ui();
+    }
+
     pub fn take_paused_frame_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {
         self.state
             .lock()
@@ -478,21 +651,12 @@ impl AppCoordinator {
 
     pub fn tray_tooltip(&self) -> String {
         let snap = self.snapshot();
-        match snap.receiver_state {
-            ReceiverState::Stopped => "CastPlay — ยังไม่เปิดรับสัญญาณ".to_string(),
-            ReceiverState::Starting => "CastPlay — กำลังเริ่มต้น...".to_string(),
-            ReceiverState::WaitingForDevice => {
-                format!("CastPlay — พร้อมรับสัญญาณ: {}", snap.settings.device_name)
-            }
-            ReceiverState::Connected => {
-                if snap.connected_device_name.is_empty() {
-                    "CastPlay — กำลังเชื่อมต่อ AirPlay".to_string()
-                } else {
-                    format!("CastPlay — เชื่อมต่อกับ {}", snap.connected_device_name)
-                }
-            }
-            ReceiverState::Error => "CastPlay — เกิดข้อผิดพลาด".to_string(),
-        }
+        tray::format_tray_tooltip(
+            snap.receiver_state,
+            &snap.settings.device_name,
+            &snap.connected_device_name,
+            snap.effective_language == "en",
+        )
     }
 
     pub fn emit_toast(&self, message: impl Into<String>, kind: &str, action_tab: Option<&str>) {
@@ -772,9 +936,14 @@ impl AppCoordinator {
     }
 
     pub async fn set_run_at_startup(self: &Arc<Self>, enable: bool) -> Result<AppStateSnapshot, String> {
+        let is_en = self.effective_language() == "en";
         let ok = startup::set_startup_enabled(enable);
         if !ok {
-            return Err("ไม่สามารถตั้งค่า Start with Windows ได้".to_string());
+            return Err(if is_en {
+                "Failed to update Start with Windows setting".to_string()
+            } else {
+                "ไม่สามารถตั้งค่า Start with Windows ได้".to_string()
+            });
         }
         let mut auto_start_updated = None;
         {
@@ -839,17 +1008,26 @@ impl AppCoordinator {
         }
 
         if !diag.engine_found || diag.engine_path.is_empty() {
+            let is_en = self.effective_language() == "en";
             {
                 let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.receiver_state = ReceiverState::Error;
             }
             self.wake_ui();
             self.emit_toast(
-                "ยังไม่พบ AirPlay Engine (uxplay.exe) — ไปที่แท็บติดตั้งและระบบเพื่อดาวน์โหลด",
+                if is_en {
+                    "AirPlay Engine (uxplay.exe) not found — open the System tab to download"
+                } else {
+                    "ยังไม่พบ AirPlay Engine (uxplay.exe) — ไปที่แท็บติดตั้งและระบบเพื่อดาวน์โหลด"
+                },
                 "error",
                 Some("system"),
             );
-            return Err("ยังไม่พบไฟล์ uxplay.exe".to_string());
+            return Err(if is_en {
+                "uxplay.exe not found".to_string()
+            } else {
+                "ยังไม่พบไฟล์ uxplay.exe".to_string()
+            });
         }
 
         let settings = self
@@ -865,7 +1043,7 @@ impl AppCoordinator {
         } else {
             Some(diag.physical_mac_address.as_str())
         };
-        let ip = Some(diag.local_ip_address.as_str());
+        let ip = (!diag.local_ip_address.is_empty()).then_some(diag.local_ip_address.as_str());
 
         self.uxplay
             .start(
@@ -1130,8 +1308,13 @@ impl AppCoordinator {
         }
 
         if new_state == ReceiverState::Error {
+            let is_en = self.effective_language() == "en";
             self.emit_toast(
-                "UxPlay หยุดทำงานผิดปกติ — ตรวจสอบ Log ในหน้าติดตั้งและระบบ",
+                if is_en {
+                    "UxPlay stopped unexpectedly — check Logs in the System tab"
+                } else {
+                    "UxPlay หยุดทำงานผิดปกติ — ตรวจสอบ Log ในหน้าติดตั้งและระบบ"
+                },
                 "error",
                 Some("system"),
             );
@@ -1497,7 +1680,12 @@ impl AppCoordinator {
         };
 
         if !has_video {
-            return Err("ยังไม่มีภาพให้หยุดชั่วคราว".to_string());
+            let is_en = self.effective_language() == "en";
+            return Err(if is_en {
+                "No video stream to pause yet".to_string()
+            } else {
+                "ยังไม่มีภาพให้หยุดชั่วคราว".to_string()
+            });
         }
 
         if currently_paused {
@@ -1563,6 +1751,7 @@ impl AppCoordinator {
     }
 
     async fn capture_current_frame_cropped(&self, is_fullscreen: bool) -> Result<DynamicImage, String> {
+        let is_en = self.effective_language() == "en";
         let ux = self.uxplay.clone();
         let hwnd = self.hwnd_raw.load(Ordering::Relaxed);
         let canvas_rect = if hwnd != 0 {
@@ -1582,7 +1771,11 @@ impl AppCoordinator {
                     return Ok(screenshot::auto_crop_black_bars(&raw));
                 }
             }
-            Err("ไม่สามารถแคปภาพจากหน้าจอได้ในขณะนี้".to_string())
+            Err(if is_en {
+                "Unable to capture screenshot right now".to_string()
+            } else {
+                "ไม่สามารถแคปภาพจากหน้าจอได้ในขณะนี้".to_string()
+            })
         })
         .await
         .map_err(|e| e.to_string())?
@@ -1637,14 +1830,24 @@ impl AppCoordinator {
     // ==================== ENGINE INSTALLER, FIREWALL & AUTO-UPDATER ====================
 
     pub async fn download_engine(self: &Arc<Self>) -> Result<String, String> {
+        let is_en = self.effective_language() == "en";
         let cancel = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if guard.is_downloading_engine {
-                return Err("กำลังดาวน์โหลด Engine อยู่แล้ว".to_string());
+                return Err(if is_en {
+                    "Engine download is already in progress".to_string()
+                } else {
+                    "กำลังดาวน์โหลด Engine อยู่แล้ว".to_string()
+                });
             }
             guard.is_downloading_engine = true;
             guard.download_progress = 0.0;
-            guard.download_status = "กำลังเตรียมการดาวน์โหลด...".to_string();
+            guard.download_status = if is_en {
+                "Preparing download..."
+            } else {
+                "กำลังเตรียมการดาวน์โหลด..."
+            }
+            .to_string();
             let c = CancellationToken::new();
             *self.download_cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
             c
@@ -1653,7 +1856,7 @@ impl AppCoordinator {
 
         let this = self.clone();
         let svc = self.settings_service.clone();
-        let res = engine_installer::download_and_install(&svc, cancel, move |pct, status| {
+        let res = engine_installer::download_and_install(&svc, cancel, is_en, move |pct, status| {
             {
                 let mut guard = this.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.download_progress = pct;
@@ -1669,7 +1872,12 @@ impl AppCoordinator {
             match &res {
                 Ok(_) => {
                     guard.download_progress = 100.0;
-                    guard.download_status = "ติดตั้ง AirPlay Engine เรียบร้อยแล้ว!".to_string();
+                    guard.download_status = if is_en {
+                        "AirPlay Engine installed successfully!"
+                    } else {
+                        "ติดตั้ง AirPlay Engine เรียบร้อยแล้ว!"
+                    }
+                    .to_string();
                 }
                 Err(msg) => {
                     guard.download_status = msg.clone();
@@ -1689,7 +1897,11 @@ impl AppCoordinator {
                 let _ = self.settings_service.save(&updated);
                 self.refresh_diagnostics().await;
                 self.emit_toast(
-                    "ติดตั้ง AirPlay Engine (UxPlay) เรียบร้อยแล้ว! พร้อมเริ่มรับสัญญาณทันที",
+                    if is_en {
+                        "AirPlay Engine (UxPlay) installed! Ready to receive mirroring."
+                    } else {
+                        "ติดตั้ง AirPlay Engine (UxPlay) เรียบร้อยแล้ว! พร้อมเริ่มรับสัญญาณทันที"
+                    },
                     "success",
                     None,
                 );
@@ -1697,15 +1909,28 @@ impl AppCoordinator {
             }
             Err(e) => {
                 self.wake_ui();
-                self.emit_toast(format!("ไม่สามารถดาวน์โหลด Engine ได้: {e}"), "error", None);
+                self.emit_toast(
+                    if is_en {
+                        format!("Engine download failed: {e}")
+                    } else {
+                        format!("ไม่สามารถดาวน์โหลด Engine ได้: {e}")
+                    },
+                    "error",
+                    None,
+                );
                 Err(e)
             }
         }
     }
 
     pub async fn configure_firewall(&self) -> bool {
+        let is_en = self.effective_language() == "en";
         self.emit_toast(
-            "กำลังขอสิทธิ์ผู้ดูแลระบบ (UAC) เพื่อตั้งค่า Windows Firewall...",
+            if is_en {
+                "Requesting Administrator (UAC) permission to configure Windows Firewall..."
+            } else {
+                "กำลังขอสิทธิ์ผู้ดูแลระบบ (UAC) เพื่อตั้งค่า Windows Firewall..."
+            },
             "info",
             None,
         );
@@ -1721,13 +1946,21 @@ impl AppCoordinator {
         let ok = system_check::configure_firewall_rules(exe_path).await;
         if ok {
             self.emit_toast(
-                "เพิ่มกฎ Windows Firewall สำหรับ AirPlay (TCP/UDP 7000-7100, mDNS 5353) เรียบร้อยแล้ว",
+                if is_en {
+                    "Windows Firewall rules added for AirPlay (TCP/UDP 7000-7100, mDNS 5353)."
+                } else {
+                    "เพิ่มกฎ Windows Firewall สำหรับ AirPlay (TCP/UDP 7000-7100, mDNS 5353) เรียบร้อยแล้ว"
+                },
                 "success",
                 None,
             );
         } else {
             self.emit_toast(
-                "ไม่สามารถเพิ่มกฎ Firewall ได้ (อาจมีการยกเลิกสิทธิ์ผู้ดูแลระบบ UAC)",
+                if is_en {
+                    "Failed to add Firewall rules (Administrator UAC prompt may have been cancelled)."
+                } else {
+                    "ไม่สามารถเพิ่มกฎ Firewall ได้ (อาจมีการยกเลิกสิทธิ์ผู้ดูแลระบบ UAC)"
+                },
                 "error",
                 None,
             );
@@ -1775,6 +2008,7 @@ impl AppCoordinator {
     }
 
     pub async fn install_available_update(self: &Arc<Self>, info: UpdateCheckResult) -> Result<(), String> {
+        let is_en = self.effective_language() == "en";
         {
             let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if g.update_state.installing {
@@ -1783,7 +2017,12 @@ impl AppCoordinator {
             g.update_state.installing = true;
             g.update_state.last_error = None;
             g.update_state.progress_percent = 0.0;
-            g.update_state.progress_status = "กำลังเตรียมอัปเดต...".to_string();
+            g.update_state.progress_status = if is_en {
+                "Preparing update..."
+            } else {
+                "กำลังเตรียมอัปเดต..."
+            }
+            .to_string();
         }
         self.wake_ui();
 
@@ -1805,7 +2044,15 @@ impl AppCoordinator {
                     g.update_state.installing = false;
                     g.update_state.last_error = Some(e.clone());
                 }
-                self.emit_toast(format!("อัปเดตไม่สำเร็จ: {e}"), "error", None);
+                self.emit_toast(
+                    if is_en {
+                        format!("Update failed: {e}")
+                    } else {
+                        format!("อัปเดตไม่สำเร็จ: {e}")
+                    },
+                    "error",
+                    None,
+                );
                 return Err(e);
             }
         };
@@ -1825,7 +2072,15 @@ impl AppCoordinator {
                     g.update_state.installing = false;
                     g.update_state.last_error = Some(e.clone());
                 }
-                self.emit_toast(format!("อัปเดตไม่สำเร็จ: {e}"), "error", None);
+                self.emit_toast(
+                    if is_en {
+                        format!("Update failed: {e}")
+                    } else {
+                        format!("อัปเดตไม่สำเร็จ: {e}")
+                    },
+                    "error",
+                    None,
+                );
                 Err(e)
             }
         }

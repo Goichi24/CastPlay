@@ -4,6 +4,28 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.5] — 2026-12-25
+### Real-Time Drag/Resize Desktop Refraction, 8-Direction Stream Mode Resize, 100% Bilingual Tray & In-App Feedback System
+- **Real-Time Live Windows Desktop Reflection During Drag & Resize (`crates/rust-glass/src/app.rs`, `src/desktop_capture.rs`, `src/main.rs` — BUG-01):**
+  - Triggered immediate redraw & GPU frame presentation on `HostEvent::Wake`, `WindowEvent::Moved`, and `WindowEvent::Resized` even while inside Win32's modal move/size loop (which blocks `about_to_wait()`), and re-cropped the cached GPU desktop texture against the freshest physical client rect with reduced poll latency so behind-window glass tracks 1:1 on 60/120/144/240Hz displays.
+- **100% Bilingual System Tray, Tooltips, Toasts & Diagnostics (`src/services/tray.rs`, `src/coordinator.rs`, `src/models.rs`, `src/services/engine_installer.rs`, `src/ui/mod.rs` — BUG-02 & BUG-12):**
+  - Retained `item_vol_100` and `item_vol_50` on `NativeTray` and translated all 7 menu items (`Volume: 100%` / `Volume: 50%` in EN; `ระดับเสียง: 100%` / `ระดับเสียง: 50%` in TH) plus all 5 System Tray tooltip states immediately from `setup()`.
+  - Localized all coordinator toasts, errors, offline network labels, engine download progress, updater errors, and custom wallpaper errors so zero Thai text leaks in English mode.
+- **8-Direction Resizable Stream Mode (`src/services/native_window.rs`, `src/main.rs`, `src/ui/stream_view.rs` — BUG-03):**
+  - Reserved a seamless `6px` logical black resize border inset along left, right, and bottom edges of the embedded Direct3D11 video container in Windowed mode (`0px` edge-to-edge in `F11` Full Screen) so all 8 resize directions work natively with directional cursors, and synced `VideoHostController::update_layout()` immediately inside `window_resized()`.
+- **UI, Animation, Layout & Performance Polish (BUG-04 through BUG-13):**
+  - Kept the Disconnect confirmation modal animating through its full spring close transition before restoring the Direct3D11 video layer on top (`modal_is_visible`).
+  - Anchored Settings Bubble Morph dynamically from the actual Home Gear button position and preserved user-resized Home and Settings window dimensions across open/close transitions.
+  - Separated Settings tab `ScrollArea` IDs (`gear_scroll_settings`, `gear_scroll_guide`, `gear_scroll_system`, `gear_scroll_about`, `gear_scroll_licenses`) so switching tabs never inherits stale scroll offsets.
+  - Prevented free background dragging from hijacking clicks inside Settings cards and added a `5px` drag threshold on Home empty-area drags.
+  - Fixed `ColorPicker` displaying 8-digit RGBA hex to 6-digit `#RRGGBB`, removed duplicate resolution text in Target Monitor labels, debounced `Set Device Name` saves, capped standby Power Orb glow & REC pulse at ~30 FPS, and improved narrow-window responsive layouts across Stream Topbar and Settings.
+- **Settings UI Renaming (`src/ui/settings_tab.rs`):**
+  - Renamed `"AirPlay Device Name"` to **`"Set Device Name"`** and `"Zero-CPU Native MP4 Recording"` to **`"Recording"`**.
+- **In-App Feedback System (`src/services/feedback.rs`, `src/ui/other_tabs.rs`, `docs/feedback-worker/`):**
+  - Added a **Send Feedback** card in the About tab with category selection (Bug Report / Feature Request / General), 4-row message editor (5–2,000 chars with live counter), optional Contact field, privacy-redacted System Info toggle, async submission via Cloudflare Worker → GitHub Issues (`Goichi24/CastPlay`), automatic clipboard preservation + **Report on GitHub** pre-filled fallback, and ready-to-deploy `docs/feedback-worker/worker.js` + `README.md`.
+
+---
+
 ## [v1.6.3] — 2026-12-25
 ### Cold-Boot White Window Fix, Frameless Edge Resize/Drag, Compact TabBar & One-Click Web Installer (`CastPlaySetup.exe`)
 - **Zero-Flash Cold-Boot & System Tray Restore (`crates/rust-glass/src/app.rs`, `src/main.rs`, `src/desktop_capture.rs`):**

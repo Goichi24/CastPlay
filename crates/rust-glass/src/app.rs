@@ -266,6 +266,7 @@ struct Host<A: App> {
     trace: Option<Trace>,
     window_dark: Option<bool>,
     presented_frame: bool,
+    last_move_resize_at: Option<Instant>,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -295,6 +296,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         trace: Trace::open(),
         window_dark: None,
         presented_frame: false,
+        last_move_resize_at: None,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -709,12 +711,30 @@ impl<A: App> Host<A> {
 }
 
 impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
-    fn user_event(&mut self, _: &ActiveEventLoop, ev: HostEvent) {
+    fn user_event(&mut self, el: &ActiveEventLoop, ev: HostEvent) {
         use accesskit_winit::WindowEvent as W;
         let ev = match ev {
             HostEvent::Access(ev) => ev,
             HostEvent::Wake => {
                 self.redraw = true;
+                if let Some(l) = &self.live
+                    && l.window.is_visible().unwrap_or(false)
+                {
+                    // During Win32's modal move/size loop, `about_to_wait()` is blocked and
+                    // `WM_PAINT` can lag behind high-Hz mouse movement. Render & present the
+                    // fresh GPU frame immediately while actively moving/resizing so behind-window
+                    // desktop refraction tracks the window 1:1 on 60/120/144/240Hz displays.
+                    if self
+                        .last_move_resize_at
+                        .is_some_and(|at| at.elapsed() < Duration::from_millis(250))
+                    {
+                        self.redraw = false;
+                        self.frame();
+                        self.run_commands(el);
+                    } else {
+                        l.window.request_redraw();
+                    }
+                }
                 return;
             }
         };
@@ -728,6 +748,11 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             W::AccessibilityDeactivated => self.ctx.set_accessibility(false),
         }
         self.redraw = true;
+        if let Some(l) = &self.live
+            && l.window.is_visible().unwrap_or(false)
+        {
+            l.window.request_redraw();
+        }
     }
 
     fn resumed(&mut self, el: &ActiveEventLoop) {
@@ -859,13 +884,35 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 if let Some(l) = &mut self.live {
                     l.refresh_hz = monitor_refresh_hz(&l.window);
                 }
+                self.last_move_resize_at = Some(Instant::now());
                 self.app.window_moved((pos.x, pos.y));
+                if let Some(l) = &self.live
+                    && l.window.is_visible().unwrap_or(false)
+                {
+                    l.window.request_redraw();
+                }
             }
             WindowEvent::Resized(size) => {
                 if let Some(l) = &mut self.live {
                     l.refresh_hz = monitor_refresh_hz(&l.window);
                 }
+                self.last_move_resize_at = Some(Instant::now());
                 self.app.window_resized((size.width, size.height));
+                let visible = self
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.window.is_visible().unwrap_or(false));
+                if visible && size.width > 0 && size.height > 0 {
+                    // Present immediately at the new swapchain dimensions during modal resize
+                    // so glass refraction and borders never freeze or lag behind the cursor.
+                    self.redraw = false;
+                    self.frame();
+                    dirty = false;
+                } else if visible
+                    && let Some(l) = &self.live
+                {
+                    l.window.request_redraw();
+                }
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 if let Some(l) = &mut self.live {

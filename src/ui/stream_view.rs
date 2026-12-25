@@ -8,7 +8,9 @@ use rust_glass::prelude::*;
 
 use crate::coordinator::AppCoordinator;
 use crate::models::{AppStateSnapshot, DisplayMode, DisplayStatePayload};
-use crate::ui::{detect_resize_edge, format_elapsed_clock, tr, GearTabId, UiState};
+use crate::ui::{detect_resize_edge, format_elapsed_clock, tr, GearTabId, UiState, COMPACT_SIZE};
+
+const DISCONNECT_MODAL_ID: &str = "disconnect_confirm_modal";
 
 /// Handles Stream Mode keyboard shortcuts (`M`, `Space`/`P`, `S`, `F11`/`Esc`).
 pub fn handle_stream_shortcuts(
@@ -21,10 +23,10 @@ pub fn handle_stream_shortcuts(
         if ctx.input.take_key(Key::Escape) {
             if ui_state.disconnect_confirm_open {
                 ui_state.disconnect_confirm_open = false;
-                coord.set_display_overlay_open(ui_state.gear_open);
+                // Keep display_overlay_open active until modal's closing spring animation finishes.
             } else if ui_state.gear_open {
                 ui_state.gear_open = false;
-                coord.set_display_overlay_open(false);
+                coord.set_display_overlay_open(ui_state.disconnect_modal_animating);
             }
         }
         return;
@@ -140,13 +142,17 @@ pub fn draw_stream_topbar(
 
             // Exact symmetric inner band (`12px` left/right, `7.6px` top/bottom -> 28.8px = Button::small())
             let inner = rect(12.0, 7.6, (bar_rect.width() - 24.0).max(200.0), 28.8);
+            let bar_w = bar_rect.width();
+            let compact_labels = bar_w < 780.0;
+            let compact_vol_pct = bar_w < 640.0;
+            let hide_vol_slider = bar_w < 510.0;
 
-            // ── Right Controls Cluster (flush to right edge with exact measured width) ──
-            let mut right_used_w = 540.0f32;
+            // ── Right Controls Cluster (flush to right edge with responsive compact breakpoints) ──
+            let mut right_used_w = if compact_labels { 320.0f32 } else { 520.0f32 };
             ui.in_rect("stream_bar_right", inner, |ui| {
                 ui.horizontal_right(|ui| {
                     let start_x = ui.cursor.x;
-                    ui.spacing = 6.0;
+                    ui.spacing = if compact_labels { 4.0 } else { 6.0 };
 
                     // 1) WASAPI2 Mute (M) + Volume Slider + fixed-width % readout
                     let mute_icon = if disp.stream_muted || disp.stream_volume == 0 {
@@ -167,25 +173,30 @@ pub fn draw_stream_topbar(
                         coord.toggle_stream_mute();
                     }
 
-                    let mut vol = if disp.stream_muted {
-                        0.0
-                    } else {
-                        disp.stream_volume as f32
-                    };
-                    let vr = ui.add(Slider::new(&mut vol, 0.0..=100.0).width(74.0).scale(0.80));
-                    if vr.changed() || vr.released {
-                        coord.set_stream_volume(vol.round().clamp(0.0, 100.0) as u8, vr.released);
+                    if !hide_vol_slider {
+                        let mut vol = if disp.stream_muted {
+                            0.0
+                        } else {
+                            disp.stream_volume as f32
+                        };
+                        let slider_w = if compact_vol_pct { 56.0 } else { 74.0 };
+                        let vr = ui.add(Slider::new(&mut vol, 0.0..=100.0).width(slider_w).scale(0.80));
+                        if vr.changed() || vr.released {
+                            coord.set_stream_volume(vol.round().clamp(0.0, 100.0) as u8, vr.released);
+                        }
                     }
 
-                    let vol_txt = format!(
-                        "{}%",
-                        if disp.stream_muted { 0 } else { disp.stream_volume }
-                    );
-                    let vol_style = TextStyle::new(12.0).weight(Weight::Medium);
-                    let vol_layout = ui.layout_text(&vol_txt, &vol_style);
-                    let vol_rect = ui.allocate(vec2(34.0, 20.0));
-                    ui.painter()
-                        .text_centered(vol_rect, &vol_layout, text_muted, 1.0);
+                    if !compact_vol_pct {
+                        let vol_txt = format!(
+                            "{}%",
+                            if disp.stream_muted { 0 } else { disp.stream_volume }
+                        );
+                        let vol_style = TextStyle::new(12.0).weight(Weight::Medium);
+                        let vol_layout = ui.layout_text(&vol_txt, &vol_style);
+                        let vol_rect = ui.allocate(vec2(34.0, 20.0));
+                        ui.painter()
+                            .text_centered(vol_rect, &vol_layout, text_muted, 1.0);
+                    }
 
                     // Subtle vertical divider between Audio & Stream Controls
                     let div1 = ui.allocate(vec2(5.0, 16.0));
@@ -195,13 +206,23 @@ pub fn draw_stream_topbar(
                         divider_col,
                     );
 
-                    // 2) Pause / Resume
+                    // 2) Pause / Resume (auto-collapses to icon-only on narrow windows)
                     let pause_btn = if disp.is_paused {
-                        Button::new(tr(is_en, "เล่นต่อ", "Resume"))
-                            .icon(Icon::Play)
-                            .tinted(Color::ORANGE)
-                            .small()
-                            .width(76.0)
+                        if compact_labels {
+                            Button::new("")
+                                .icon(Icon::Play)
+                                .tinted(Color::ORANGE)
+                                .small()
+                                .width(28.8)
+                        } else {
+                            Button::new(tr(is_en, "เล่นต่อ", "Resume"))
+                                .icon(Icon::Play)
+                                .tinted(Color::ORANGE)
+                                .small()
+                                .width(76.0)
+                        }
+                    } else if compact_labels {
+                        Button::new("").icon(Icon::Pause).small().width(28.8)
                     } else {
                         Button::new(tr(is_en, "พัก", "Pause"))
                             .icon(Icon::Pause)
@@ -216,15 +237,15 @@ pub fn draw_stream_topbar(
                     }
 
                     // 3) Auto-Crop Screenshot
-                    if ui
-                        .add(
-                            Button::new(tr(is_en, "แคป", "Snap"))
-                                .icon(Icon::Camera)
-                                .small()
-                                .width(64.0),
-                        )
-                        .clicked()
-                    {
+                    let snap_btn = if compact_labels {
+                        Button::new("").icon(Icon::Camera).small().width(28.8)
+                    } else {
+                        Button::new(tr(is_en, "แคป", "Snap"))
+                            .icon(Icon::Camera)
+                            .small()
+                            .width(64.0)
+                    };
+                    if ui.add(snap_btn).clicked() {
                         trigger_screenshot(coord, is_en);
                     }
 
@@ -242,16 +263,20 @@ pub fn draw_stream_topbar(
                     }
 
                     // 5) Fullscreen F11
-                    if ui
-                        .add(
-                            Button::new("F11")
-                                .icon(Icon::Maximize)
-                                .prominent()
-                                .small()
-                                .width(58.0),
-                        )
-                        .clicked()
-                    {
+                    let fs_btn = if compact_labels {
+                        Button::new("")
+                            .icon(Icon::Maximize)
+                            .prominent()
+                            .small()
+                            .width(28.8)
+                    } else {
+                        Button::new("F11")
+                            .icon(Icon::Maximize)
+                            .prominent()
+                            .small()
+                            .width(58.0)
+                    };
+                    if ui.add(fs_btn).clicked() {
                         let next_mode = if disp.display_mode == DisplayMode::FullScreen {
                             DisplayMode::Windowed
                         } else {
@@ -282,6 +307,7 @@ pub fn draw_stream_topbar(
                         .clicked()
                     {
                         ui_state.disconnect_confirm_open = true;
+                        ui_state.disconnect_modal_animating = true;
                         coord.set_display_overlay_open(true);
                     }
 
@@ -301,7 +327,7 @@ pub fn draw_stream_topbar(
                         coord.hide_to_tray();
                     }
 
-                    right_used_w = (ui.cursor.x - start_x).max(420.0);
+                    right_used_w = (ui.cursor.x - start_x).max(200.0);
                 });
             });
 
@@ -370,7 +396,7 @@ pub fn draw_stream_topbar(
                     .request_repaint_after(std::time::Duration::from_secs(1));
             }
 
-            // Pulsing Red REC Dot (clean indicator with zero colliding text!)
+            // Pulsing Red REC Dot (~30 FPS to avoid unnecessary 144Hz–240Hz GPU wakeups)
             if disp.is_recording {
                 let pulse = 0.55 + 0.45 * (ui.ctx.time as f32 * 4.0).sin().abs();
                 ui.painter().fill(
@@ -378,7 +404,8 @@ pub fn draw_stream_topbar(
                     Corner::Capsule,
                     Color::RED.alpha(pulse),
                 );
-                ui.ctx.request_repaint();
+                ui.ctx
+                    .request_repaint_after(std::time::Duration::from_millis(33));
             }
 
             ui.clip = old_clip;
@@ -447,35 +474,41 @@ pub fn draw_stream_canvas(
             .corner(21.0)
             .padding(6.0)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing = 8.0;
-                    ui.strong(tr(is_en, "หยุดภาพชั่วคราว", "Paused"));
-                    let sp = (ui.available_width() - 186.0).max(4.0);
-                    ui.space(sp);
-                    if ui
-                        .add(
-                            Button::new(tr(is_en, "เล่นต่อ", "Resume"))
-                                .icon(Icon::Play)
-                                .prominent()
-                                .small(),
-                        )
-                        .clicked()
-                    {
-                        let c = coord.clone();
-                        coord.spawn_bg(async move {
-                            let _ = c.toggle_pause().await;
-                        });
-                    }
-                    if ui
-                        .add(
-                            Button::new(tr(is_en, "แคปภาพ", "Snap"))
-                                .icon(Icon::Camera)
-                                .small(),
-                        )
-                        .clicked()
-                    {
-                        trigger_screenshot(coord, is_en);
-                    }
+                let inner_r = ui.max_rect;
+                ui.in_rect("paused_pill_left", inner_r, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.space(6.0);
+                        ui.strong(tr(is_en, "หยุดภาพชั่วคราว", "Paused"));
+                    });
+                });
+                ui.in_rect("paused_pill_right", inner_r, |ui| {
+                    ui.horizontal_right(|ui| {
+                        ui.spacing = 6.0;
+                        if ui
+                            .add(
+                                Button::new(tr(is_en, "เล่นต่อ", "Resume"))
+                                    .icon(Icon::Play)
+                                    .prominent()
+                                    .small(),
+                            )
+                            .clicked()
+                        {
+                            let c = coord.clone();
+                            coord.spawn_bg(async move {
+                                let _ = c.toggle_pause().await;
+                            });
+                        }
+                        if ui
+                            .add(
+                                Button::new(tr(is_en, "แคปภาพ", "Snap"))
+                                    .icon(Icon::Camera)
+                                    .small(),
+                            )
+                            .clicked()
+                        {
+                            trigger_screenshot(coord, is_en);
+                        }
+                    });
                 });
             });
     } else {
@@ -532,35 +565,37 @@ pub fn draw_stream_canvas(
     }
 
     // Disconnect confirmation modal ("จะออกใช่ไหม?" / "Are you sure?")
-    if ui_state.disconnect_confirm_open {
-        let title = tr(is_en, "จะออกใช่ไหม?", "Are you sure?");
-        let msg = tr(
-            is_en,
-            "ต้องการยกเลิกการเชื่อมต่ออุปกรณ์นี้ใช่หรือไม่? (CastPlay จะยังเปิดรอรับการเชื่อมต่อครั้งถัดไป)",
-            "Disconnect the currently mirroring device? (CastPlay stays ready for the next connection.)",
-        );
-        let buttons = if is_en {
-            ["Cancel", "Disconnect"]
-        } else {
-            ["ยกเลิก", "ตัดการเชื่อมต่อ"]
-        };
-        if let Some(choice) = alert(
-            ctx,
-            Id::new("disconnect_confirm_modal"),
-            &mut ui_state.disconnect_confirm_open,
-            title,
-            msg,
-            &buttons,
-        ) {
-            coord.set_display_overlay_open(ui_state.gear_open);
-            if choice == 1 {
-                let c = coord.clone();
-                coord.spawn_bg(async move {
-                    c.disconnect_active_device().await;
-                });
-            }
+    // Always call `alert(...)` even after `disconnect_confirm_open` turns false so `modal()`
+    // plays its full spring closing animation before Direct3D11 video resumes on top (BUG-04).
+    let modal_id = Id::new(DISCONNECT_MODAL_ID);
+    let title = tr(is_en, "จะออกใช่ไหม?", "Are you sure?");
+    let msg = tr(
+        is_en,
+        "ต้องการยกเลิกการเชื่อมต่ออุปกรณ์นี้ใช่หรือไม่? (CastPlay จะยังเปิดรอรับการเชื่อมต่อครั้งถัดไป)",
+        "Disconnect the currently mirroring device? (CastPlay stays ready for the next connection.)",
+    );
+    let buttons = if is_en {
+        ["Cancel", "Disconnect"]
+    } else {
+        ["ยกเลิก", "ตัดการเชื่อมต่อ"]
+    };
+    if let Some(choice) = alert(
+        ctx,
+        modal_id,
+        &mut ui_state.disconnect_confirm_open,
+        title,
+        msg,
+        &buttons,
+    ) {
+        if choice == 1 {
+            let c = coord.clone();
+            coord.spawn_bg(async move {
+                c.disconnect_active_device().await;
+            });
         }
     }
+    ui_state.disconnect_modal_animating = ui_state.disconnect_confirm_open
+        || rust_glass::widgets::dialog::modal_is_visible(ctx, modal_id);
 }
 
 #[inline]
@@ -591,8 +626,17 @@ pub fn draw_settings_overlay(
     let morph_t = raw_t.clamp(0.0, 1.0);
     let animating = !in_stream_mode && (raw_t < 0.992 || ui_state.gear_morph.velocity.abs() > 0.02);
 
-    // Bubble rect expands organically out of the exact Gear button position -> full Settings sheet
-    let gear_origin = vec2(ctx.screen.center().x, ctx.screen.center().y + 220.0);
+    // Bubble rect expands organically out of the actual Gear button position -> full Settings sheet (BUG-05)
+    let gear_origin = ui_state
+        .last_gear_offset_from_center
+        .map(|off| ctx.screen.center() + off)
+        .unwrap_or_else(|| {
+            let home_h = (COMPACT_SIZE.1 - 74.0).min((ctx.screen.height() - 74.0).max(320.0));
+            vec2(
+                ctx.screen.center().x,
+                ctx.screen.center().y + 18.0 + home_h * 0.5 - 30.0,
+            )
+        });
     let full_sheet = Rect {
         min: vec2(12.0, 48.0),
         max: vec2(ctx.screen.max.x - 12.0, ctx.screen.max.y - 6.0),
@@ -648,8 +692,15 @@ pub fn draw_settings_overlay(
         ui.mask = mask_id;
         ui.opacity = content_alpha;
         ui.enabled = morph_t > 0.75;
+        let scroll_id = match ui_state.active_tab {
+            GearTabId::Settings => "gear_scroll_settings",
+            GearTabId::Guide => "gear_scroll_guide",
+            GearTabId::System => "gear_scroll_system",
+            GearTabId::About => "gear_scroll_about",
+            GearTabId::Licenses => "gear_scroll_licenses",
+        };
         ScrollArea::new()
-            .id("gear_scroll")
+            .id(scroll_id)
             .insets(10.0, 96.0)
             .show(&mut ui, |ui| match ui_state.active_tab {
                 GearTabId::Settings => {

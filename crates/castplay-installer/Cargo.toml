@@ -1,6 +1,6 @@
 [package]
 name = "castplay-installer"
-version = "1.6.3"
+version = "1.6.5"
 edition = "2021"
 description = "CastPlay One-Click Web Installer (Zero-Wizard, Zero-UAC)"
 authors = ["By.Goichi24"]
