@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use coordinator::{AppCoordinator, UiCommand};
-use desktop_capture::{DesktopCapture, CAPTURE_PAD_PX};
+use desktop_capture::{DesktopCapture, CAPTURE_PAD_PX, WINDOW_CORNER_RADIUS_LOGICAL};
 use models::{DisplayMode, GlassMaterialStyle, WindowBounds};
 use rust_glass::app::WindowIcon;
 use rust_glass::prelude::*;
@@ -167,6 +167,7 @@ struct CastPlayNativeApp {
     last_ppp: f32,
     programmatic_resize: bool,
     morph_anchor_center: Option<(i32, i32)>,
+    last_rgn_key: Option<(u32, u32, u32, bool)>,
     pending_bg_drag_origin: Option<Vec2>,
 }
 
@@ -206,8 +207,52 @@ impl CastPlayNativeApp {
             last_ppp: 1.0,
             programmatic_resize: false,
             morph_anchor_center: None,
+            last_rgn_key: None,
             pending_bg_drag_origin: None,
         }
+    }
+
+    fn sync_rounded_window_region(&mut self, width: u32, height: u32, scale: f32, is_fullscreen: bool) {
+        if self.hwnd_raw == 0 || width == 0 || height == 0 {
+            return;
+        }
+        let scale_milli = (scale.max(0.5) * 1000.0).round() as u32;
+        let key = (width, height, scale_milli, is_fullscreen);
+        if self.last_rgn_key == Some(key) {
+            return;
+        }
+        self.last_rgn_key = Some(key);
+        desktop_capture::apply_rounded_window_region(
+            self.hwnd_raw,
+            width,
+            height,
+            scale,
+            is_fullscreen,
+        );
+    }
+
+    fn draw_rounded_window_rim(&self, ctx: &mut Context, is_fullscreen: bool) {
+        if is_fullscreen {
+            return;
+        }
+        let screen = ctx.screen;
+        let dark = ctx.theme.dark;
+        let r = WINDOW_CORNER_RADIUS_LOGICAL;
+        let outer_col = if dark {
+            Color::white(0.16)
+        } else {
+            Color::black(0.14)
+        };
+        let inner_col = if dark {
+            Color::white(0.10)
+        } else {
+            Color::white(0.55)
+        };
+        let layer = ctx.layer(Id::new("castplay_window_rim"), Order::Bar);
+        let mut p = ctx.painter(layer, screen);
+        // Crisp GPU anti-aliased specular bezel hugging the 28px rounded window curve
+        p.stroke(screen.shrink(0.75), Corner::Radius(r - 0.5), 1.4, outer_col);
+        p.stroke(screen.shrink(2.0), Corner::Radius(r - 1.75), 1.0, inner_col);
     }
 
     fn show_main_window(&mut self, ctx: &mut Context) {
@@ -725,6 +770,12 @@ impl App for CastPlayNativeApp {
         if let Some(cap) = &self.capture {
             cap.notify_moved();
         }
+        self.sync_rounded_window_region(
+            size.0,
+            size.1,
+            self.last_ppp,
+            self.coord.is_stream_fullscreen(),
+        );
         // Immediately synchronize Direct3D11 video layout during Stream Mode resize (BUG-03)
         if self.hwnd_raw != 0 && self.coord.video_host.has_embedded_video() {
             self.coord.video_host.update_layout(
@@ -817,6 +868,7 @@ impl App for CastPlayNativeApp {
             self.programmatic_resize = true;
             apply_physical_bounds_win32(self.hwnd_raw, &b);
             self.programmatic_resize = false;
+            self.sync_rounded_window_region(b.width, b.height, self.last_ppp, false);
         }
 
         if !moving {
@@ -874,6 +926,12 @@ impl App for CastPlayNativeApp {
                     (valid.height as f32 / scale).max(480.0),
                 );
             }
+        }
+
+        if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+            let dpi = services::native_window::get_window_dpi_scale(self.hwnd_raw) as f32;
+            self.last_ppp = dpi.max(0.5);
+            self.sync_rounded_window_region(bounds.width, bounds.height, self.last_ppp, false);
         }
 
         // Initialize Native Windows System Tray INSIDE winit's active Win32 EventLoop (resumed/setup)
@@ -974,6 +1032,9 @@ impl App for CastPlayNativeApp {
         let in_stream_mode = disp.visible;
         let is_fullscreen =
             in_stream_mode && disp.display_mode == DisplayMode::FullScreen && !self.ui_state.gear_open;
+        let phys_w = (ctx.screen.width() * self.last_ppp).round().max(1.0) as u32;
+        let phys_h = (ctx.screen.height() * self.last_ppp).round().max(1.0) as u32;
+        self.sync_rounded_window_region(phys_w, phys_h, self.last_ppp, is_fullscreen);
         let in_live_video = in_stream_mode
             && !self.ui_state.gear_open
             && !disconnect_overlay
@@ -1093,6 +1154,11 @@ impl App for CastPlayNativeApp {
                     }
                 },
             );
+        }
+
+        // Crisp anti-aliased Liquid Glass specular rim around the 28px rounded window boundary
+        if !in_live_video {
+            self.draw_rounded_window_rim(ctx, is_fullscreen);
         }
 
         // Interactive frameless edge/corner resizing (all 4 edges + 4 corners) across Home,

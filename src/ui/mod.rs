@@ -14,8 +14,9 @@ pub const COMPACT_SIZE: (f32, f32) = (440.0, 540.0);
 pub const EXPANDED_SIZE: (f32, f32) = (820.0, 620.0);
 /// Outer logical pixel thickness for interactive edge window resizing.
 pub const RESIZE_BORDER_PX: f32 = 7.0;
-/// Corner logical pixel hit-zone for diagonal interactive window resizing.
-pub const RESIZE_CORNER_PX: f32 = 12.0;
+/// Corner logical pixel hit-zone for diagonal interactive window resizing (sized generously
+/// to remain effortless to grab around the deeply rounded 28px window corners).
+pub const RESIZE_CORNER_PX: f32 = 22.0;
 
 /// Detects whether `pointer` lies in any of the 4 outer edges or 4 corners of `screen`
 /// for frameless interactive window resizing.

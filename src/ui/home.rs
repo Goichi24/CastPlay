@@ -25,7 +25,8 @@ pub fn draw_standard_titlebar(
     is_en: bool,
     on_drag_started: impl FnOnce(),
 ) {
-    let bar_rect = rect(10.0, 8.0, ctx.screen.width() - 20.0, 38.0);
+    // Concentric with the 28px outer Liquid Glass window curve (10px inset + 19px pill radius)
+    let bar_rect = rect(12.0, 10.0, ctx.screen.width() - 24.0, 38.0);
 
     Panel::new("castplay_titlebar", bar_rect)
         .corner(19.0)

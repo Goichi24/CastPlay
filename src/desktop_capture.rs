@@ -210,6 +210,9 @@ impl Drop for DesktopCapture {
     }
 }
 
+/// Logical corner radius for CastPlay's deeply rounded iOS 26 / macOS Liquid Glass window.
+pub const WINDOW_CORNER_RADIUS_LOGICAL: f32 = 28.0;
+
 #[cfg(windows)]
 pub fn apply_window_chrome(hwnd_raw: isize) {
     apply_window_chrome_theme(hwnd_raw, false);
@@ -219,7 +222,7 @@ pub fn apply_window_chrome(hwnd_raw: isize) {
 pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
     use windows::Win32::Foundation::{BOOL, HWND};
     use windows::Win32::Graphics::Dwm::{
-        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         DwmSetWindowAttribute,
     };
 
@@ -228,7 +231,9 @@ pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
     }
     unsafe {
         let hwnd = HWND(hwnd_raw as *mut _);
-        let pref = DWMWCP_ROUND;
+        // Let our custom 28px rounded HRGN + GPU anti-aliased Liquid Glass rim define the corner curve
+        // without DWM drawing a conflicting 8px Windows 11 corner outline.
+        let pref = DWMWCP_DONOTROUND;
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -243,6 +248,49 @@ pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
             std::mem::size_of_val(&dark_val) as u32,
         );
     }
+}
+
+/// Applies a deeply rounded (`WINDOW_CORNER_RADIUS_LOGICAL`, DPI-scaled) Win32 window region
+/// in Windowed mode, or clears the region (`0px` sharp corners) in Full Screen mode.
+#[cfg(windows)]
+pub fn apply_rounded_window_region(
+    hwnd_raw: isize,
+    width: u32,
+    height: u32,
+    scale: f32,
+    is_fullscreen: bool,
+) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, HRGN, SetWindowRgn};
+
+    if hwnd_raw == 0 || width == 0 || height == 0 {
+        return;
+    }
+    let hwnd = HWND(hwnd_raw as *mut _);
+    unsafe {
+        if is_fullscreen {
+            let _ = SetWindowRgn(hwnd, HRGN::default(), true);
+            return;
+        }
+        let diam = ((WINDOW_CORNER_RADIUS_LOGICAL * 2.0) * scale.max(0.5)).round() as i32;
+        let max_diam = (width.min(height) as i32).max(2);
+        let d = diam.clamp(8, max_diam);
+        // Pass (width + 1, height + 1) to compensate for Win32 CreateRoundRectRgn exclusive right/bottom arc.
+        let rgn = CreateRoundRectRgn(0, 0, width as i32 + 1, height as i32 + 1, d, d);
+        if !rgn.is_invalid() && SetWindowRgn(hwnd, rgn, true) == 0 {
+            let _ = DeleteObject(rgn);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_rounded_window_region(
+    _hwnd_raw: isize,
+    _width: u32,
+    _height: u32,
+    _scale: f32,
+    _is_fullscreen: bool,
+) {
 }
 
 #[cfg(not(windows))]

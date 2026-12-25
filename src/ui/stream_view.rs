@@ -140,8 +140,8 @@ pub fn draw_stream_topbar(
                 },
             );
 
-            // Exact symmetric inner band (`12px` left/right, `7.6px` top/bottom -> 28.8px = Button::small())
-            let inner = rect(12.0, 7.6, (bar_rect.width() - 24.0).max(200.0), 28.8);
+            // Symmetric inner band (`18px` left/right to stay comfortably inside the 28px top corners)
+            let inner = rect(18.0, 7.6, (bar_rect.width() - 36.0).max(200.0), 28.8);
             let bar_w = bar_rect.width();
             let compact_labels = bar_w < 780.0;
             let compact_vol_pct = bar_w < 640.0;
