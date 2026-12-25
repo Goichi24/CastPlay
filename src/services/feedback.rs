@@ -20,9 +20,8 @@ pub const CONTACT_MAX_CHARS: usize = 120;
 pub const DIAGNOSTICS_MAX_CHARS: usize = 1600;
 
 /// Default Cloudflare Worker endpoint URL for direct in-app feedback submission.
-/// Deploy `docs/feedback-worker/worker.js`, paste your Worker URL here (or set the
-/// `CASTPLAY_FEEDBACK_URL` environment variable at compile time), and rebuild.
-pub const FEEDBACK_ENDPOINT_URL: &str = "";
+/// Can be overridden at compile time via `CASTPLAY_FEEDBACK_URL`.
+pub const FEEDBACK_ENDPOINT_URL: &str = "https://castplay-feedback.goichi24.workers.dev";
 
 /// Returns the active feedback endpoint URL (prefers build-time `CASTPLAY_FEEDBACK_URL`).
 pub fn feedback_endpoint_url() -> &'static str {
