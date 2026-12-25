@@ -85,14 +85,14 @@
 
 ## Quick Start
 
-1. Download **`CastPlaySetup.exe`** (`0.83 MB` — **One-Click Web Installer**, Zero-Wizard & Zero-UAC) from **[Direct Download](https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe)** *(always pulls the latest SHA-256 verified release & media engine into `%LocalAppData%\Programs\CastPlay` and launches CastPlay automatically; an optional full Offline Installer `CastPlay-Setup-v1.6.3-Offline.exe` is also available on the **[Releases page](https://github.com/Goichi24/CastPlay/releases/latest)**)*.
+1. Download **`CastPlaySetup.exe`** (~55.8 MB — **All-in-One Installer**) from **[Direct Download](https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe)** *(includes the app and media engine in a single file, works offline, installs into `%LocalAppData%\Programs\CastPlay`, and supports automatic in-app updates).*
 2. Connect your **iPhone / iPad / Mac** and **Windows PC** to the **same Wi-Fi / LAN** network.
 3. Open **CastPlay**, pick your network adapter if needed (`Wi-Fi`, `LAN`, or `VPN`), and press the crystal **Power Orb** to **ON**.
 4. On your Apple device, open **Control Center → Screen Mirroring** and choose your CastPlay PC name.
 5. *(Optional)* Enter the **4-digit Access PIN** if enabled.
 
 > [!NOTE]
-> **Windows SmartScreen:** Because CastPlay is an independent student portfolio project without a paid Code Signing Certificate, Windows may display *"Windows protected your PC"*. Click **More info → Run anyway** to install, or verify integrity anytime via `SHA256SUMS.txt` on the Release page.
+> **Windows SmartScreen:** Because CastPlay is an independent student portfolio project without a paid Code Signing Certificate, Windows may display *"Windows protected your PC"*. Click **More info → Run anyway** to install.
 
 <br/>
 

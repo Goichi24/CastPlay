@@ -79,6 +79,19 @@ struct GitHubRelease {
 struct GitHubAsset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+/// Extracts a normalized 64-char hex SHA-256 from GitHub's native asset `digest` field
+/// (e.g. `"sha256:1da17246..."`).
+fn extract_github_asset_sha256(asset: &GitHubAsset) -> Option<String> {
+    let raw = asset.digest.as_deref()?.trim();
+    let hex = raw
+        .strip_prefix("sha256:")
+        .or_else(|| raw.strip_prefix("SHA256:"))
+        .unwrap_or(raw);
+    normalize_sha256(hex)
 }
 
 /// Verified downloaded update staged on disk, ready to swap/install after engine & tray teardown.
@@ -318,22 +331,29 @@ fn select_update_plan(
         let lower = a.name.to_ascii_lowercase();
         lower == "castplay.exe" || lower == "castplay-win-x64.exe"
     });
-    let web_installer_asset = release.assets.iter().find(|a| {
-        let lower = a.name.to_ascii_lowercase();
-        lower == "castplaysetup.exe"
-    });
-    let installer_asset = release.assets.iter().find(|a| {
-        let lower = a.name.to_ascii_lowercase();
-        lower.starts_with("castplay-setup") && lower.ends_with(".exe")
-    });
+    // Single-file All-in-One Inno Setup installer (`CastPlaySetup.exe`) or legacy `CastPlay-Setup-*.exe`
+    let installer_asset = release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case("castplaysetup.exe"))
+        .or_else(|| {
+            release.assets.iter().find(|a| {
+                let lower = a.name.to_ascii_lowercase();
+                lower.starts_with("castplay-setup") && lower.ends_with(".exe")
+            })
+        });
 
-    // 1) Fast Zero-UAC Binary Swap when install dir is writable and Media Engine is unchanged
+    let resolve_sha = |asset: &GitHubAsset| -> Option<String> {
+        checksums
+            .get(&asset.name.to_ascii_lowercase())
+            .and_then(|s| normalize_sha256(s))
+            .or_else(|| extract_github_asset_sha256(asset))
+    };
+
+    // 1) Fast Zero-UAC Binary Swap when install dir is writable, engine is unchanged, and CastPlay.exe is published
     if dir_writable && engine_unchanged {
         if let Some(asset) = app_asset {
-            if let Some(sha) = checksums
-                .get(&asset.name.to_ascii_lowercase())
-                .and_then(|s| normalize_sha256(s))
-            {
+            if let Some(sha) = resolve_sha(asset) {
                 return UpdateCheckResult {
                     update_available: true,
                     current_version: current_version.to_string(),
@@ -349,34 +369,9 @@ fn select_update_plan(
         }
     }
 
-    // 2) Zero-UAC One-Click Web Installer when engine version changed in a writable per-user install
-    if dir_writable && !engine_unchanged {
-        if let Some(asset) = web_installer_asset {
-            if let Some(sha) = checksums
-                .get(&asset.name.to_ascii_lowercase())
-                .and_then(|s| normalize_sha256(s))
-            {
-                return UpdateCheckResult {
-                    update_available: true,
-                    current_version: current_version.to_string(),
-                    latest_version,
-                    release_notes: release.body.clone(),
-                    release_url: release.html_url.clone(),
-                    update_mode: "web_installer".to_string(),
-                    download_url: asset.browser_download_url.clone(),
-                    expected_sha256: sha,
-                    asset_name: asset.name.clone(),
-                };
-            }
-        }
-    }
-
-    // 3) Offline installer (used for legacy Program Files migration or fallback when Web Installer is absent)
+    // 2) Single-file All-in-One Inno Setup installer (`CastPlaySetup.exe` / legacy `CastPlay-Setup-*.exe`)
     if let Some(asset) = installer_asset {
-        let sha = checksums
-            .get(&asset.name.to_ascii_lowercase())
-            .and_then(|s| normalize_sha256(s))
-            .unwrap_or_default();
+        let sha = resolve_sha(asset).unwrap_or_default();
         return UpdateCheckResult {
             update_available: true,
             current_version: current_version.to_string(),
@@ -388,26 +383,6 @@ fn select_update_plan(
             expected_sha256: sha,
             asset_name: asset.name.clone(),
         };
-    }
-
-    // 4) Web Installer fallback if no offline installer asset is published
-    if let Some(asset) = web_installer_asset {
-        if let Some(sha) = checksums
-            .get(&asset.name.to_ascii_lowercase())
-            .and_then(|s| normalize_sha256(s))
-        {
-            return UpdateCheckResult {
-                update_available: true,
-                current_version: current_version.to_string(),
-                latest_version,
-                release_notes: release.body.clone(),
-                release_url: release.html_url.clone(),
-                update_mode: "web_installer".to_string(),
-                download_url: asset.browser_download_url.clone(),
-                expected_sha256: sha,
-                asset_name: asset.name.clone(),
-            };
-        }
     }
 
     UpdateCheckResult {
@@ -824,20 +799,24 @@ mod tests {
                 GitHubAsset {
                     name: "CastPlay.exe".to_string(),
                     browser_download_url: "https://example.invalid/CastPlay.exe".to_string(),
+                    digest: None,
                 },
                 GitHubAsset {
                     name: "CastPlay-Setup-v1.6.1.exe".to_string(),
                     browser_download_url: "https://example.invalid/CastPlay-Setup-v1.6.1.exe"
                         .to_string(),
+                    digest: None,
                 },
                 GitHubAsset {
                     name: "SHA256SUMS.txt".to_string(),
                     browser_download_url: "https://example.invalid/SHA256SUMS.txt".to_string(),
+                    digest: None,
                 },
                 GitHubAsset {
                     name: "update-manifest.json".to_string(),
                     browser_download_url: "https://example.invalid/update-manifest.json"
                         .to_string(),
+                    digest: None,
                 },
             ],
         }
@@ -970,26 +949,30 @@ mod tests {
         assert_eq!(inst_engine.update_mode, "installer");
         assert_eq!(inst_engine.asset_name, "CastPlay-Setup-v1.6.1.exe");
 
-        // Case 4: Engine version upgraded with Web Installer present -> Zero-UAC web_installer
-        let web_hash = "c".repeat(64);
-        let mut release_with_web = release.clone();
-        release_with_web.tag_name = "v1.6.3".to_string();
-        release_with_web.assets.push(GitHubAsset {
-            name: "CastPlaySetup.exe".to_string(),
-            browser_download_url: "https://example.invalid/CastPlaySetup.exe".to_string(),
-        });
-        checksums.insert("castplaysetup.exe".to_string(), web_hash.clone());
-        let web_engine = select_update_plan(
-            "1.6.2",
+        // Case 4: Single-file All-in-One CastPlaySetup.exe uses Inno Setup installer mode + GitHub native digest
+        let all_in_one_hash = "c".repeat(64);
+        let single_release = GitHubRelease {
+            tag_name: "v1.6.4".to_string(),
+            html_url: "https://github.com/Goichi24/CastPlay/releases/tag/v1.6.4".to_string(),
+            body: "Single-file release".to_string(),
+            assets: vec![GitHubAsset {
+                name: "CastPlaySetup.exe".to_string(),
+                browser_download_url: "https://example.invalid/CastPlaySetup.exe".to_string(),
+                digest: Some(format!("sha256:{all_in_one_hash}")),
+            }],
+        };
+        let all_in_one = select_update_plan(
+            "1.6.3",
             "1.74",
-            &release_with_web,
-            Some(&engine_bump),
-            &checksums,
+            &single_release,
+            None,
+            &HashMap::new(),
             true,
         );
-        assert_eq!(web_engine.update_mode, "web_installer");
-        assert_eq!(web_engine.asset_name, "CastPlaySetup.exe");
-        assert_eq!(web_engine.expected_sha256, web_hash);
+        assert!(all_in_one.update_available);
+        assert_eq!(all_in_one.update_mode, "installer");
+        assert_eq!(all_in_one.asset_name, "CastPlaySetup.exe");
+        assert_eq!(all_in_one.expected_sha256, all_in_one_hash);
 
         // Case 5: Already on v1.6.1 -> no update
         let same = select_update_plan("1.6.1", "1.74", &release, Some(&manifest), &checksums, true);

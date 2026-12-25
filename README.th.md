@@ -85,14 +85,14 @@
 
 ## วิธีใช้งาน
 
-1. ดาวน์โหลด **`CastPlaySetup.exe`** (`0.83 MB` — **One-Click Web Installer**, Zero-Wizard & Zero-UAC) ได้ที่ **[ดาวน์โหลดทันที](https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe)** *(ดึงเวอร์ชันล่าสุดพร้อม Media Engine และตรวจ SHA-256 อัตโนมัติ ติดตั้งลง `%LocalAppData%\Programs\CastPlay` แล้วเปิดแอปทันทีโดยไม่ต้องกด Next และไม่เด้ง UAC — ทั้งนี้มีตัวติดตั้งแบบ Offline `CastPlay-Setup-v1.6.3-Offline.exe` เป็นทางเลือกเสริมในหน้า **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)**)*
+1. ดาวน์โหลด **`CastPlaySetup.exe`** (~55.8 MB — **All-in-One Installer**) ได้ที่ **[ดาวน์โหลดทันที](https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe)** *(รวมตัวแอปและ Media Engine ไว้ในไฟล์เดียว ติดตั้งได้แม้ไม่มีอินเทอร์เน็ต ลงที่ `%LocalAppData%\Programs\CastPlay` และรองรับอัปเดตอัตโนมัติในแอป)*
 2. เชื่อมต่อ **iPhone / iPad / Mac** และ **PC Windows** ให้อยู่ในวง **Wi-Fi / LAN เดียวกัน**
 3. เปิด **CastPlay**, เลือกการ์ดเครือข่ายให้ตรง (`Wi-Fi`, `LAN` หรือ `VPN`) แล้วกด **ปุ่มกระจก Power Orb** ให้เป็น **ON**
 4. บนอุปกรณ์ Apple เปิด **Control Center → Screen Mirroring (การสะท้อนหน้าจอ)** แล้วเลือกชื่อ CastPlay ของเครื่องคุณ
 5. *(ถ้าเปิดใช้งานไว้)* กรอกรหัส **PIN 4 หลัก** ที่แสดงบนหน้าจอ
 
 > [!NOTE]
-> **หมายเหตุ SmartScreen:** โปรเจกต์นี้เป็นผลงาน Portfolio นักศึกษาที่ยังไม่มี Code Signing Certificate หาก Windows แสดงหน้าสีฟ้า *"Windows protected your PC"* ให้กด **More info (ข้อมูลเพิ่มเติม) → Run anyway (เรียกใช้ต่อไป)** เพื่อติดตั้งได้ทันที และสามารถตรวจค่า SHA-256 ได้จากไฟล์ `SHA256SUMS.txt` บนหน้า Release
+> **หมายเหตุ SmartScreen:** โปรเจกต์นี้เป็นผลงาน Portfolio นักศึกษาที่ยังไม่มี Code Signing Certificate หาก Windows แสดงหน้าสีฟ้า *"Windows protected your PC"* ให้กด **More info (ข้อมูลเพิ่มเติม) → Run anyway (เรียกใช้ต่อไป)** เพื่อติดตั้งได้ทันที
 
 <br/>
 
