@@ -222,17 +222,26 @@ pub fn apply_window_chrome(hwnd_raw: isize) {
 pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
     use windows::Win32::Foundation::{BOOL, HWND};
     use windows::Win32::Graphics::Dwm::{
+        DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
         DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-        DwmSetWindowAttribute,
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     };
+    use windows::Win32::UI::Controls::MARGINS;
 
     if hwnd_raw == 0 {
         return;
     }
     unsafe {
         let hwnd = HWND(hwnd_raw as *mut _);
-        // Let our custom 28px rounded HRGN + GPU anti-aliased Liquid Glass rim define the corner curve
-        // without DWM drawing a conflicting 8px Windows 11 corner outline.
+        // Disable DWM's 90° non-client frame, shadow, and border color so zero sharp grey
+        // corner triangles ever peek behind our deeply rounded 28px SetWindowRgn curve.
+        let ncrp = DWMNCRP_DISABLED;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &ncrp as *const _ as *const _,
+            std::mem::size_of_val(&ncrp) as u32,
+        );
         let pref = DWMWCP_DONOTROUND;
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -240,6 +249,21 @@ pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
             &pref as *const _ as *const _,
             std::mem::size_of_val(&pref) as u32,
         );
+        const DWMWA_COLOR_NONE_VAL: u32 = 0xFFFF_FFFE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &DWMWA_COLOR_NONE_VAL as *const _ as *const _,
+            std::mem::size_of_val(&DWMWA_COLOR_NONE_VAL) as u32,
+        );
+        let zero_margins = MARGINS {
+            cxLeftWidth: 0,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            cyBottomHeight: 0,
+        };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &zero_margins);
+
         let dark_val = BOOL(if dark { 1 } else { 0 });
         let _ = DwmSetWindowAttribute(
             hwnd,

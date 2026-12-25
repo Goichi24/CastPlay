@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use coordinator::{AppCoordinator, UiCommand};
-use desktop_capture::{DesktopCapture, CAPTURE_PAD_PX, WINDOW_CORNER_RADIUS_LOGICAL};
+use desktop_capture::{DesktopCapture, CAPTURE_PAD_PX};
 use models::{DisplayMode, GlassMaterialStyle, WindowBounds};
 use rust_glass::app::WindowIcon;
 use rust_glass::prelude::*;
@@ -229,30 +229,6 @@ impl CastPlayNativeApp {
             scale,
             is_fullscreen,
         );
-    }
-
-    fn draw_rounded_window_rim(&self, ctx: &mut Context, is_fullscreen: bool) {
-        if is_fullscreen {
-            return;
-        }
-        let screen = ctx.screen;
-        let dark = ctx.theme.dark;
-        let r = WINDOW_CORNER_RADIUS_LOGICAL;
-        let outer_col = if dark {
-            Color::white(0.16)
-        } else {
-            Color::black(0.14)
-        };
-        let inner_col = if dark {
-            Color::white(0.10)
-        } else {
-            Color::white(0.55)
-        };
-        let layer = ctx.layer(Id::new("castplay_window_rim"), Order::Bar);
-        let mut p = ctx.painter(layer, screen);
-        // Crisp GPU anti-aliased specular bezel hugging the 28px rounded window curve
-        p.stroke(screen.shrink(0.75), Corner::Radius(r - 0.5), 1.4, outer_col);
-        p.stroke(screen.shrink(2.0), Corner::Radius(r - 1.75), 1.0, inner_col);
     }
 
     fn show_main_window(&mut self, ctx: &mut Context) {
@@ -1154,11 +1130,6 @@ impl App for CastPlayNativeApp {
                     }
                 },
             );
-        }
-
-        // Crisp anti-aliased Liquid Glass specular rim around the 28px rounded window boundary
-        if !in_live_video {
-            self.draw_rounded_window_rim(ctx, is_fullscreen);
         }
 
         // Interactive frameless edge/corner resizing (all 4 edges + 4 corners) across Home,
