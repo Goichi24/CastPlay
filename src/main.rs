@@ -137,12 +137,17 @@ struct CastPlayNativeApp {
     start_minimized: bool,
     window_visible: bool,
 
-    // Real behind-window Windows Desktop capture
+    // Real behind-window Windows Desktop capture (full-monitor cached GPU texture + exact UV shift)
     hwnd_raw: isize,
     capture: Option<DesktopCapture>,
     live_img: Option<ImageId>,
-    live_pad_px: i32,
+    live_origin_x: i32,
+    live_origin_y: i32,
+    live_span_w: u32,
+    live_span_h: u32,
     live_has_frame: bool,
+    bounds_dirty: bool,
+    last_bounds_persist_schedule: Instant,
 
     // Capture-Safe / Custom PNG-JPEG Wallpaper (loaded asynchronously so cold-boot never stalls)
     wallpaper_shown: Option<usize>,
@@ -180,8 +185,13 @@ impl CastPlayNativeApp {
             hwnd_raw: 0,
             capture: None,
             live_img: None,
-            live_pad_px: CAPTURE_PAD_PX,
+            live_origin_x: 0,
+            live_origin_y: 0,
+            live_span_w: 1,
+            live_span_h: 1,
             live_has_frame: false,
+            bounds_dirty: false,
+            last_bounds_persist_schedule: Instant::now() - Duration::from_secs(1),
             wallpaper_shown: None,
             wallpaper_loading: None,
             wallpaper_image: None,
@@ -396,7 +406,10 @@ impl CastPlayNativeApp {
             }
             if want_live {
                 if let Some(frame) = cap.take_latest() {
-                    self.live_pad_px = frame.pad_px;
+                    self.live_origin_x = frame.origin_x;
+                    self.live_origin_y = frame.origin_y;
+                    self.live_span_w = frame.span_w.max(1);
+                    self.live_span_h = frame.span_h.max(1);
                     let id = *self
                         .live_img
                         .get_or_insert_with(|| ctx.add_image(1, 1, vec![20, 24, 34, 255]));
@@ -418,8 +431,26 @@ impl CastPlayNativeApp {
         if want_live {
             if self.live_has_frame {
                 if let Some(img) = self.live_img {
-                    let pad_logical = self.live_pad_px as f32 / ctx.pixels_per_point.max(0.5);
+                    let ppp = ctx.pixels_per_point.max(0.5);
+                    let pad_logical = CAPTURE_PAD_PX as f32 / ppp;
                     let target = ctx.screen.expand(pad_logical);
+                    // Compute exact screen-space UV from the window's live physical client rect
+                    // into the cached GPU monitor texture -> 0-copy, 0-lag, locked 1:1 drag!
+                    let uv = if let Some(cr) = desktop_capture::query_client_rect_screen(self.hwnd_raw) {
+                        compute_desktop_backdrop_uv(
+                            self.live_origin_x,
+                            self.live_origin_y,
+                            self.live_span_w,
+                            self.live_span_h,
+                            cr.left,
+                            cr.top,
+                            cr.width,
+                            cr.height,
+                            CAPTURE_PAD_PX,
+                        )
+                    } else {
+                        rect(0.0, 0.0, 1.0, 1.0)
+                    };
                     // Base ~5% subtle frost scrim scaling smoothly with user's 0–100% transparency slider
                     let scrim_alpha = 0.05 + op * 0.62;
                     let scrim = if ctx.theme.dark {
@@ -428,7 +459,7 @@ impl CastPlayNativeApp {
                         Color::rgb(0.95, 0.96, 0.99).alpha(scrim_alpha)
                     };
                     let mut bg = ctx.background();
-                    bg.image(target, 0.0, img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+                    bg.image(target, 0.0, img, uv, Color::WHITE);
                     bg.fill(target, 0.0, scrim);
                     return;
                 }
@@ -685,9 +716,7 @@ impl App for CastPlayNativeApp {
         if let Some(cap) = &self.capture {
             cap.notify_moved();
         }
-        if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
-            self.coord.schedule_persist_window_bounds(bounds);
-        }
+        self.bounds_dirty = true;
     }
 
     fn window_resized(&mut self, size: (u32, u32)) {
@@ -823,6 +852,20 @@ impl App for CastPlayNativeApp {
         }
 
         self.last_ppp = ctx.pixels_per_point.max(0.5);
+        if self.bounds_dirty {
+            let now = Instant::now();
+            if now.saturating_duration_since(self.last_bounds_persist_schedule)
+                >= Duration::from_millis(160)
+            {
+                self.bounds_dirty = false;
+                self.last_bounds_persist_schedule = now;
+                if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+                    self.coord.schedule_persist_window_bounds(bounds);
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(170));
+            }
+        }
         let disp = self.coord.display_snapshot();
         let is_en = snap.effective_language == "en";
 
@@ -1073,6 +1116,30 @@ impl App for CastPlayNativeApp {
         ctx.close_window();
         true
     }
+}
+
+/// Computes normalized UV coordinates inside a cached full-monitor desktop texture covering
+/// `[tex_origin_x .. tex_origin_x + tex_span_w, tex_origin_y .. tex_origin_y + tex_span_h]`
+/// that align 1:1 with the window's live physical client rect expanded by `pad_px`.
+#[allow(clippy::too_many_arguments)]
+fn compute_desktop_backdrop_uv(
+    tex_origin_x: i32,
+    tex_origin_y: i32,
+    tex_span_w: u32,
+    tex_span_h: u32,
+    client_x: i32,
+    client_y: i32,
+    client_w: i32,
+    client_h: i32,
+    pad_px: i32,
+) -> Rect {
+    let sw = tex_span_w.max(1) as f32;
+    let sh = tex_span_h.max(1) as f32;
+    let x0 = (client_x - pad_px - tex_origin_x) as f32;
+    let y0 = (client_y - pad_px - tex_origin_y) as f32;
+    let w = (client_w + pad_px * 2).max(1) as f32;
+    let h = (client_h + pad_px * 2).max(1) as f32;
+    rect(x0 / sw, y0 / sh, w / sw, h / sh)
 }
 
 fn resize_centered_once(hwnd_raw: isize, logical: (f32, f32), ppp: f32) {
@@ -1330,5 +1397,20 @@ mod tests {
         assert_eq!(cursor_for_resize_edge(ResizeEdge::North), rust_glass::context::Cursor::ResizeVertical);
         assert_eq!(cursor_for_resize_edge(ResizeEdge::NorthWest), rust_glass::context::Cursor::ResizeNwSe);
         assert_eq!(cursor_for_resize_edge(ResizeEdge::NorthEast), rust_glass::context::Cursor::ResizeNeSw);
+    }
+
+    #[test]
+    fn desktop_backdrop_uv_maps_window_client_rect_one_to_one_on_monitor() {
+        // 1920x1080 monitor at (0, 0), window at (480, 270) size 440x540, pad 48
+        let uv = compute_desktop_backdrop_uv(0, 0, 1920, 1080, 480, 270, 440, 540, 48);
+        assert!((uv.min.x - (432.0 / 1920.0)).abs() < 1e-5);
+        assert!((uv.min.y - (222.0 / 1080.0)).abs() < 1e-5);
+        assert!((uv.width() - (536.0 / 1920.0)).abs() < 1e-5);
+        assert!((uv.height() - (636.0 / 1080.0)).abs() < 1e-5);
+
+        // Secondary monitor shifted right at x=1920, window moved +100px right
+        let uv2 = compute_desktop_backdrop_uv(1920, 0, 2560, 1440, 2120, 100, 800, 600, 48);
+        assert!((uv2.min.x - (152.0 / 2560.0)).abs() < 1e-5);
+        assert!((uv2.min.y - (52.0 / 1440.0)).abs() < 1e-5);
     }
 }

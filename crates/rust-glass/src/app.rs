@@ -266,7 +266,8 @@ struct Host<A: App> {
     trace: Option<Trace>,
     window_dark: Option<bool>,
     presented_frame: bool,
-    last_move_resize_at: Option<Instant>,
+    last_frame_at: Instant,
+    last_refresh_check: Instant,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -296,7 +297,8 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         trace: Trace::open(),
         window_dark: None,
         presented_frame: false,
-        last_move_resize_at: None,
+        last_frame_at: Instant::now() - Duration::from_secs(1),
+        last_refresh_check: Instant::now(),
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -354,8 +356,17 @@ impl<A: App> Host<A> {
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
             .ok_or("the surface is not supported by the adapter")?;
         config.format = format;
-        config.present_mode =
-            if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
+        // Prefer Mailbox (triple-buffered, tear-free, non-blocking present) over Fifo when
+        // available so Win32 modal window dragging NEVER stalls waiting on VBlank!
+        config.present_mode = if o.vsync {
+            if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+                wgpu::PresentMode::Mailbox
+            } else {
+                wgpu::PresentMode::AutoVsync
+            }
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
         // Latency 2 lets CPU/GPU overlap cleanly on 120Hz/144Hz/240Hz displays without
         // stalling behind single-frame swapchain serialization.
         config.desired_maximum_frame_latency = 2;
@@ -509,6 +520,7 @@ impl<A: App> Host<A> {
         live.window.pre_present_notify();
         live.gpu.queue.present(frame);
         self.presented_frame = true;
+        self.last_frame_at = Instant::now();
         let encode_ms = enc.elapsed().as_secs_f32() * 1000.0;
         self.info.encode_ms = smooth(self.info.encode_ms, encode_ms);
         self.info.gpu = live.renderer.frame_stats;
@@ -711,7 +723,7 @@ impl<A: App> Host<A> {
 }
 
 impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
-    fn user_event(&mut self, el: &ActiveEventLoop, ev: HostEvent) {
+    fn user_event(&mut self, _el: &ActiveEventLoop, ev: HostEvent) {
         use accesskit_winit::WindowEvent as W;
         let ev = match ev {
             HostEvent::Access(ev) => ev,
@@ -720,20 +732,7 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 if let Some(l) = &self.live
                     && l.window.is_visible().unwrap_or(false)
                 {
-                    // During Win32's modal move/size loop, `about_to_wait()` is blocked and
-                    // `WM_PAINT` can lag behind high-Hz mouse movement. Render & present the
-                    // fresh GPU frame immediately while actively moving/resizing so behind-window
-                    // desktop refraction tracks the window 1:1 on 60/120/144/240Hz displays.
-                    if self
-                        .last_move_resize_at
-                        .is_some_and(|at| at.elapsed() < Duration::from_millis(250))
-                    {
-                        self.redraw = false;
-                        self.frame();
-                        self.run_commands(el);
-                    } else {
-                        l.window.request_redraw();
-                    }
+                    l.window.request_redraw();
                 }
                 return;
             }
@@ -881,22 +880,38 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             WindowEvent::Focused(f) => self.events.push(Event::Focus(f)),
             WindowEvent::DroppedFile(p) => self.app.file_dropped(&mut self.ctx, &p),
             WindowEvent::Moved(pos) => {
+                // Avoid calling Win32 EnumDisplaySettingsW on every pixel of a drag; check at most 2x/sec.
+                let now = Instant::now();
+                let mut refresh_hz = 60.0f32;
+                let mut visible = false;
                 if let Some(l) = &mut self.live {
-                    l.refresh_hz = monitor_refresh_hz(&l.window);
+                    if now.saturating_duration_since(self.last_refresh_check) >= Duration::from_millis(500) {
+                        self.last_refresh_check = now;
+                        l.refresh_hz = monitor_refresh_hz(&l.window);
+                    }
+                    refresh_hz = l.refresh_hz;
+                    visible = l.window.is_visible().unwrap_or(false);
                 }
-                self.last_move_resize_at = Some(Instant::now());
                 self.app.window_moved((pos.x, pos.y));
-                if let Some(l) = &self.live
-                    && l.window.is_visible().unwrap_or(false)
-                {
-                    l.window.request_redraw();
+                if visible {
+                    // Pace direct UV-shifted presentation cleanly to the monitor's refresh rate
+                    // during Win32's modal drag loop (never double-presenting, never starving WM_MOVE),
+                    // while queueing a final WM_PAINT redraw so resting position is always exact.
+                    let min_interval = Duration::from_secs_f32(0.85 / refresh_hz.max(60.0));
+                    if now.saturating_duration_since(self.last_frame_at) >= min_interval {
+                        self.redraw = false;
+                        self.frame();
+                        dirty = false;
+                    } else if let Some(l) = &self.live {
+                        l.window.request_redraw();
+                    }
                 }
             }
             WindowEvent::Resized(size) => {
+                self.last_refresh_check = Instant::now();
                 if let Some(l) = &mut self.live {
                     l.refresh_hz = monitor_refresh_hz(&l.window);
                 }
-                self.last_move_resize_at = Some(Instant::now());
                 self.app.window_resized((size.width, size.height));
                 let visible = self
                     .live
