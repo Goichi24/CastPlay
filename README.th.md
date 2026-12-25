@@ -11,7 +11,7 @@
 <br/><br/>
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
-  <img src="https://img.shields.io/badge/ติดตั้งคลิกเดียว-CastPlaySetup.exe%20(v1.6.3)-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlaySetup.exe (v1.6.3 One-Click Web Installer)" />
+  <img src="https://img.shields.io/badge/ดาวน์โหลด-CastPlay-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlay" />
 </a>
 &nbsp;
 <a href="#โครงสร้างระบบ">

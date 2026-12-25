@@ -11,7 +11,7 @@
 <br/><br/>
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
-  <img src="https://img.shields.io/badge/One--Click%20Install-CastPlaySetup.exe%20(v1.6.3)-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="Download CastPlaySetup.exe (v1.6.3 One-Click Web Installer)" />
+  <img src="https://img.shields.io/badge/Download-CastPlay-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="Download CastPlay" />
 </a>
 &nbsp;
 <a href="#architecture">
