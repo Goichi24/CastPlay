@@ -76,38 +76,30 @@ function sanitizeSingleLine(str, maxLen) {
   return sanitizeMarkdown(String(str ?? "").replace(/[\r\n]+/g, " "), maxLen);
 }
 
-async function checkRateLimit(request) {
+function getRateLimitKey(request) {
   const ip =
     request.headers.get("CF-Connecting-IP") ||
     request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
     "unknown";
 
   const bucket = Math.floor(Date.now() / 1000 / RATE_LIMIT_WINDOW_SEC);
-  const cacheKey = new Request(`https://rate-limit.castplay.internal/fb/${encodeURIComponent(ip)}/${bucket}`);
-  const cache = caches.default;
+  return new Request(`https://rate-limit.castplay.internal/fb-v2/${encodeURIComponent(ip)}/${bucket}`);
+}
 
-  const existing = await cache.match(cacheKey);
-  let count = 0;
-  if (existing) {
-    const parsed = Number.parseInt(await existing.text(), 10);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      count = parsed;
-    }
-  }
+async function getRateLimitCount(cacheKey) {
+  const existing = await caches.default.match(cacheKey);
+  if (!existing) return 0;
+  const parsed = Number.parseInt(await existing.text(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
 
-  if (count >= RATE_LIMIT_MAX) {
-    return { allowed: false, remaining: 0 };
-  }
-
-  const nextCount = count + 1;
-  await cache.put(
+async function recordRateLimitHit(cacheKey, prevCount) {
+  await caches.default.put(
     cacheKey,
-    new Response(String(nextCount), {
+    new Response(String(prevCount + 1), {
       headers: { "Cache-Control": `public, max-age=${RATE_LIMIT_WINDOW_SEC}` },
     })
   );
-
-  return { allowed: true, remaining: RATE_LIMIT_MAX - nextCount };
 }
 
 export default {
@@ -132,9 +124,10 @@ export default {
       return jsonResponse({ ok: false, error: "Worker misconfigured: missing GITHUB_TOKEN secret." }, 500);
     }
 
-    // Per-IP Rate Limit (5 requests / 10 minutes)
-    const rate = await checkRateLimit(request);
-    if (!rate.allowed) {
+    // Per-IP Rate Limit (5 successful submissions / 10 minutes)
+    const rateKey = getRateLimitKey(request);
+    const rateCount = await getRateLimitCount(rateKey);
+    if (rateCount >= RATE_LIMIT_MAX) {
       return jsonResponse(
         { ok: false, error: "Too many feedback submissions. Please try again in 10 minutes." },
         429,
@@ -240,13 +233,13 @@ export default {
       return jsonResponse(
         {
           ok: false,
-          error: `GitHub API error (HTTP ${ghResp.status})`,
-          details: errText.slice(0, 200),
+          error: `GitHub API error (HTTP ${ghResp.status}): ${errText.slice(0, 160)}`,
         },
         502
       );
     }
 
+    await recordRateLimitHit(rateKey, rateCount);
     const issue = await ghResp.json();
     return jsonResponse(
       {
