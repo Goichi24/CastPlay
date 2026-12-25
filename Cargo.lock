@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "castplay"
-version = "1.6.2"
+version = "1.6.3"
 dependencies = [
  "chrono",
  "futures-util",
@@ -628,6 +628,20 @@ dependencies = [
  "uuid",
  "windows 0.58.0",
  "winit",
+ "winreg",
+ "winresource",
+ "zip",
+]
+
+[[package]]
+name = "castplay-installer"
+version = "1.6.3"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows 0.58.0",
  "winreg",
  "winresource",
  "zip",

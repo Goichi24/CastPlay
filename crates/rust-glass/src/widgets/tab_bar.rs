@@ -43,9 +43,9 @@ impl<'a> TabBar<'a> {
         let pitch = self.pitch;
         let pill = vec2(self.pill_w, 54.0);
         let pad = 4.0;
-        // Plump iPhone jewel droplet that protrudes ~13px above & below the bar
-        // so real content & bar edges refract dramatically through the top/bottom caps.
-        let blob = vec2(self.pill_w + 26.0, 82.0);
+        // Compact iOS 26 crystal droplet protruding subtly above & below the bar
+        // so real content & bar edges refract crisply without feeling oversized.
+        let blob = vec2(self.pill_w + 14.0, 68.0);
         let size = vec2(pitch * (n - 1) as f32, 0.0) + pill + Vec2::splat(pad * 2.0);
         let bar = Rect::from_center_size(center, size).snap(ctx.pixels_per_point);
         let center = bar.center();
@@ -97,10 +97,10 @@ impl<'a> TabBar<'a> {
         store_thumb(ctx, id, d);
         let lift = f.lift.clamp(0.0, 1.0);
 
-        // The whole bar swells under the finger, contents included.
-        let press = ctx.animate_bool(id.with("press"), r.held, Tuning::new(0.30, 0.74)).max(0.0);
+        // The whole bar swells gently under the finger, contents included.
+        let press = ctx.animate_bool(id.with("press"), r.held, Tuning::new(0.30, 0.78)).max(0.0);
         let (sx, sy) =
-            if ctx.theme.reduce_motion { (1.0, 1.0) } else { (1.0 + 0.040 * press, 1.0 + 0.030 * press) };
+            if ctx.theme.reduce_motion { (1.0, 1.0) } else { (1.0 + 0.024 * press, 1.0 + 0.018 * press) };
         let body = if press > 0.0 { bar.scale_from_center(sx, sy) } else { bar };
         let to_x = |x: f32| center.x + (x - size.x * 0.5) * sx;
         let drop = thumb_rect(ctx, vec2(to_x(d.pos.value), center.y), &f);
@@ -194,7 +194,7 @@ impl<'a> TabBar<'a> {
         p.with_mask(out, |p| draw(p, s.text_color(), 1.0));
         p.glass(&lens);
         let inm = p.add_mask(drop, round, false, Feather::default());
-        p.with_mask(inm, |p| draw(p, accent, 1.0 + 0.16 * lift));
+        p.with_mask(inm, |p| draw(p, accent, 1.0 + 0.10 * lift));
         let over = p.add_mask(
             inside,
             Corner::Capsule,

@@ -147,7 +147,7 @@
 
       <!-- Floating Version Botanical Glass Badge -->
       <rect x="304" y="12" width="92" height="34" rx="17" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.48" stroke-width="1.2"/>
-      <text x="350" y="34" text-anchor="middle" fill="#047857" font-size="15" font-weight="800">v1.6.2</text>
+      <text x="350" y="34" text-anchor="middle" fill="#047857" font-size="15" font-weight="800">v1.6.3</text>
 
       <text x="2" y="88" fill="#052e16" font-size="19.5" font-weight="600">Wireless Screen Mirroring — Native Rust Liquid Glass</text>
       <text x="2" y="116" fill="#166534" fill-opacity="0.90" font-size="14" font-weight="600">wgpu Optical Refraction  •  DXGI Desktop Duplication  •  Direct3D11 + WASAPI2</text>
@@ -194,7 +194,7 @@
 
       <!-- Capsule 4 -->
       <rect x="588" y="10" width="168" height="36" rx="18" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.1"/>
-      <text x="672" y="33" text-anchor="middle" fill="#047857" font-size="13.5" font-weight="800">55.8 MB  (−61%)</text>
+      <text x="672" y="33" text-anchor="middle" fill="#047857" font-size="13.5" font-weight="800">0.83 MB Web Setup</text>
 
       <!-- Capsule 5 -->
       <rect x="768" y="10" width="144" height="36" rx="18" fill="url(#pillGlass)" stroke="#10b981" stroke-opacity="0.28" stroke-width="1.1"/>

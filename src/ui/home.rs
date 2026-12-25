@@ -1,6 +1,6 @@
-//! CastPlay v1.6.0 Minimal Liquid Glass Home View (`440×540`):
-//! - Top `44px` Titlebar: `castplay-logo.png` + `CastPlay` on left, Minimize / Resize / Hide-to-Tray on right.
-//! - Optional Discord-style Auto-Updater Banner at top.
+//! CastPlay Minimal Liquid Glass Home View (`440×540`):
+//! - Top `44px` Titlebar: `castplay-logo.png` + `CastPlay` on left, Minimize / Hide-to-Tray on right.
+//! - Optional Seamless Auto-Updater Banner at top.
 //! - Centered `ON / OFF` Status Badge + Large Crystal Liquid Glass Power Orb + Hover/Status Pill.
 //! - Bottom-centered circular Glass Gear Button (`Icon::Gear`) to open Settings (`820×620`).
 
@@ -12,7 +12,7 @@ use rust_glass::widgets::press::PressEffect;
 
 use crate::coordinator::AppCoordinator;
 use crate::models::{AppStateSnapshot, ReceiverState};
-use crate::ui::{parse_hex_color, tr, GearTabId, UiState, COMPACT_SIZE, EXPANDED_SIZE};
+use crate::ui::{detect_resize_edge, parse_hex_color, tr, GearTabId, UiState, COMPACT_SIZE};
 
 /// Draws the top `44px` frameless titlebar shared by Home & Settings views.
 /// (Stream Mode uses its own enriched `44px` toolbar in `stream_view.rs`.)
@@ -61,29 +61,17 @@ pub fn draw_standard_titlebar(
                 }
                 ui.strong("CastPlay");
 
-                // Right-aligned window controls: Minimize, Resize, Hide-to-Tray
-                // Fixed button widths (28px × 3) + tight 6px spacing + 2px right inset = 98px exact,
-                // guaranteeing the red Close (×) pill stays 100% cleanly inside the titlebar frame!
+                // Right-aligned window controls: Minimize (`-`) and Hide-to-Tray (`×`)
+                // Fixed button widths (28px × 2) + 6px gap + 10px inset = 72px exact,
+                // keeping both controls balanced and flush inside the titlebar frame.
                 let old_spacing = ui.spacing;
                 ui.spacing = 6.0;
-                let controls_w = 28.0 * 3.0 + 6.0 * 2.0 + 10.0;
+                let controls_w = 28.0 * 2.0 + 6.0 + 10.0;
                 let spacer = (ui.available_width() - controls_w).max(4.0);
                 ui.space(spacer);
 
                 if ui.add(Button::new("").icon(Icon::Minus).small().width(28.0)).clicked() {
                     ui.ctx.minimize_window();
-                }
-
-                if ui.add(Button::new("").icon(Icon::Maximize).small().width(28.0)).clicked() {
-                    if ui_state.gear_open {
-                        ui.ctx.resize_window(EXPANDED_SIZE.0, EXPANDED_SIZE.1);
-                    } else if ui_state.is_expanded_size {
-                        ui_state.is_expanded_size = false;
-                        ui.ctx.resize_window(COMPACT_SIZE.0, COMPACT_SIZE.1);
-                    } else {
-                        ui_state.is_expanded_size = true;
-                        ui.ctx.resize_window(EXPANDED_SIZE.0, EXPANDED_SIZE.1);
-                    }
                 }
 
                 if ui
@@ -111,10 +99,14 @@ pub fn draw_standard_titlebar(
             });
         });
 
-    // Trigger native OS window drag when pressing anywhere on the titlebar NOT owned by a button!
+    // Trigger native OS window drag when pressing anywhere on the titlebar NOT owned by a button
+    // and outside the outer edge resize hit-zone.
     if ctx.input.pressed
         && !ctx.any_active()
-        && ctx.input.pointer.is_some_and(|p| bar_rect.contains(p))
+        && !ctx.any_popup_open()
+        && ctx.input.pointer.is_some_and(|p| {
+            bar_rect.contains(p) && detect_resize_edge(p, ctx.screen).is_none()
+        })
     {
         ctx.drag_window();
         on_drag_started();
@@ -155,7 +147,7 @@ pub fn draw_home_stage(
     region(ctx, "home_stage", area, |ui| {
         ui.opacity = fade;
         ui.enabled = interactive;
-        // Optional Discord-style Auto-Updater Banner at top of Home
+        // Optional Seamless Auto-Updater Banner at top of Home
         let upd = coord.update_ui_state();
         if let Some(info) = &upd.available {
             if info.update_available
@@ -429,15 +421,6 @@ pub fn draw_home_stage(
             ui.ctx.request_repaint();
         }
     });
-
-    // Also allow dragging the compact Home window from any empty glass area outside the Orb & Gear!
-    if interactive
-        && ctx.input.pressed
-        && !ctx.any_active()
-        && ctx.input.pointer.is_some_and(|p| ctx.screen.contains(p) && p.y > 48.0)
-    {
-        ctx.drag_window();
-    }
 }
 
 #[inline]

@@ -13,10 +13,10 @@ use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WKey, NamedKey};
 use winit::window::Theme as WinitTheme;
-use winit::window::{CursorIcon, Window, WindowId};
+use winit::window::{CursorIcon, ResizeDirection, Window, WindowButtons, WindowId};
 
 use crate::color::Color;
-use crate::context::{Context, Cursor, HostCommand, Waker};
+use crate::context::{Context, Cursor, HostCommand, ResizeEdge, Waker};
 use crate::geometry::{Rect, vec2};
 pub use crate::gpu::{FrameStats, Quality};
 use crate::gpu::{Gpu, Renderer};
@@ -109,6 +109,8 @@ pub trait App {
     fn window_created(&mut self, _window: &winit::window::Window) {}
     /// Called whenever the window moves on screen (physical outer coordinates).
     fn window_moved(&mut self, _pos: (i32, i32)) {}
+    /// Called whenever the window is resized (physical inner size).
+    fn window_resized(&mut self, _size: (u32, u32)) {}
 }
 
 /// An image for the window and the task bar, in RGBA order with 8 bits per
@@ -149,6 +151,9 @@ pub struct Options {
     pub title_bar_colors: Option<[Color; 2]>,
     /// Show native window borders and title bar. Set `false` for a frameless window.
     pub decorations: bool,
+    /// Allow the window's OS Maximize button. Set `false` to disable accidental maximize
+    /// while still permitting explicit fullscreen transitions.
+    pub maximizable: bool,
 }
 
 impl Default for Options {
@@ -164,6 +169,7 @@ impl Default for Options {
             title_bar_follows_theme: true,
             title_bar_colors: None,
             decorations: true,
+            maximizable: true,
         }
     }
 }
@@ -259,6 +265,7 @@ struct Host<A: App> {
     peaks: Peaks,
     trace: Option<Trace>,
     window_dark: Option<bool>,
+    presented_frame: bool,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -287,6 +294,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         peaks: Peaks::default(),
         trace: Trace::open(),
         window_dark: None,
+        presented_frame: false,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -298,11 +306,17 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
 impl<A: App> Host<A> {
     fn create(&mut self, el: &ActiveEventLoop) -> Result<Live, String> {
         let o = &self.options;
+        let buttons = if o.maximizable {
+            WindowButtons::all()
+        } else {
+            WindowButtons::CLOSE | WindowButtons::MINIMIZE
+        };
         let attrs = Window::default_attributes()
             .with_title(&o.title)
             .with_inner_size(LogicalSize::new(o.size.0, o.size.1))
             .with_min_inner_size(LogicalSize::new(o.min_size.0, o.min_size.1))
             .with_decorations(o.decorations)
+            .with_enabled_buttons(buttons)
             // Shown after the first frame, so there is no flash.
             .with_visible(false);
         let attrs = match &o.icon {
@@ -365,11 +379,29 @@ impl<A: App> Host<A> {
         })
     }
 
-    fn frame(&mut self) {
-        let Some(live) = &mut self.live else { return };
+    /// Ensures at least one complete GPU frame is rendered, presented, and flushed at the
+    /// window's final size before calling `window.set_visible(true)` — eliminating any
+    /// cold-boot or tray-restore Win32 white flash.
+    fn ensure_rendered_frame(&mut self) -> bool {
+        for _ in 0..3 {
+            if self.frame() {
+                if let Some(live) = &self.live {
+                    let _ = live.gpu.device.poll(wgpu::PollType::Wait {
+                        submission_index: None,
+                        timeout: Some(Duration::from_millis(250)),
+                    });
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    fn frame(&mut self) -> bool {
+        let Some(live) = &mut self.live else { return false };
         let PhysicalSize { width, height } = live.window.inner_size();
         if width == 0 || height == 0 {
-            return;
+            return false;
         }
         if (width, height) != (live.config.width, live.config.height) {
             live.config.width = width;
@@ -436,6 +468,8 @@ impl<A: App> Host<A> {
         live.renderer.upload_atlas(&mut self.ctx.text);
 
         use wgpu::CurrentSurfaceTexture as C;
+        let mut target_w = width;
+        let mut target_h = height;
         let frame = match live.surface.get_current_texture() {
             C::Success(t) => t,
             C::Suboptimal(t) => {
@@ -444,20 +478,35 @@ impl<A: App> Host<A> {
                 t
             }
             C::Outdated | C::Lost => {
+                let cur = live.window.inner_size();
+                if cur.width == 0 || cur.height == 0 {
+                    self.redraw = true;
+                    return false;
+                }
+                target_w = cur.width;
+                target_h = cur.height;
+                live.config.width = target_w;
+                live.config.height = target_h;
                 live.surface.configure(&live.gpu.device, &live.config);
-                self.redraw = true;
-                return;
+                match live.surface.get_current_texture() {
+                    C::Success(t) | C::Suboptimal(t) => t,
+                    _ => {
+                        self.redraw = true;
+                        return false;
+                    }
+                }
             }
             _ => {
                 self.redraw = !live.window.is_minimized().unwrap_or(false);
-                return;
+                return false;
             }
         };
         let enc = Instant::now();
         let view = frame.texture.create_view(&Default::default());
-        live.renderer.render(&self.ctx.paint.data, &view, width, height);
+        live.renderer.render(&self.ctx.paint.data, &view, target_w, target_h);
         live.window.pre_present_notify();
         live.gpu.queue.present(frame);
+        self.presented_frame = true;
         let encode_ms = enc.elapsed().as_secs_f32() * 1000.0;
         self.info.encode_ms = smooth(self.info.encode_ms, encode_ms);
         self.info.gpu = live.renderer.frame_stats;
@@ -490,6 +539,9 @@ impl<A: App> Host<A> {
                 Cursor::Text => CursorIcon::Text,
                 Cursor::Grab => CursorIcon::Default,
                 Cursor::ResizeHorizontal => CursorIcon::EwResize,
+                Cursor::ResizeVertical => CursorIcon::NsResize,
+                Cursor::ResizeNwSe => CursorIcon::NwseResize,
+                Cursor::ResizeNeSw => CursorIcon::NeswResize,
                 Cursor::NotAllowed => CursorIcon::NotAllowed,
             });
         }
@@ -498,6 +550,7 @@ impl<A: App> Host<A> {
         self.wake_at =
             self.ctx.repaint_deadline().map(|at| self.start + Duration::from_secs_f64(at.max(0.0)));
         self.sync_window_theme();
+        true
     }
 
     /// A dark title bar on a dark theme, and the title bar colors of the
@@ -536,11 +589,32 @@ impl<A: App> Host<A> {
                 HostCommand::OpenUrl(u) => open_url(&u),
                 HostCommand::Close => el.exit(),
                 HostCommand::Hide => {
+                    self.presented_frame = false;
                     if let Some(l) = &self.live {
                         l.window.set_visible(false);
                     }
                 }
                 HostCommand::Show => {
+                    let (was_visible, need_pre_render) = if let Some(l) = &self.live {
+                        let vis = l.window.is_visible().unwrap_or(false);
+                        if l.window.is_minimized().unwrap_or(false) {
+                            l.window.set_minimized(false);
+                        }
+                        (vis, !vis && !self.presented_frame)
+                    } else {
+                        (true, false)
+                    };
+                    if need_pre_render {
+                        self.ensure_rendered_frame();
+                    } else if !was_visible
+                        && let Some(l) = &self.live
+                    {
+                        let _ = l.gpu.device.poll(wgpu::PollType::Wait {
+                            submission_index: None,
+                            timeout: Some(Duration::from_millis(250)),
+                        });
+                    }
+                    self.sync_window_theme();
                     if let Some(l) = &self.live {
                         l.window.set_visible(true);
                         l.window.set_minimized(false);
@@ -558,6 +632,24 @@ impl<A: App> Host<A> {
                     if let Some(l) = &self.live {
                         let _ = l.window.drag_window();
                         // Windows' modal drag loop consumes WM_LBUTTONUP; release pointer state cleanly.
+                        self.events.push(Event::PointerUp);
+                        self.redraw = true;
+                    }
+                }
+                HostCommand::DragResizeWindow(edge) => {
+                    if let Some(l) = &self.live {
+                        let dir = match edge {
+                            ResizeEdge::North => ResizeDirection::North,
+                            ResizeEdge::South => ResizeDirection::South,
+                            ResizeEdge::West => ResizeDirection::West,
+                            ResizeEdge::East => ResizeDirection::East,
+                            ResizeEdge::NorthWest => ResizeDirection::NorthWest,
+                            ResizeEdge::NorthEast => ResizeDirection::NorthEast,
+                            ResizeEdge::SouthWest => ResizeDirection::SouthWest,
+                            ResizeEdge::SouthEast => ResizeDirection::SouthEast,
+                        };
+                        let _ = l.window.drag_resize_window(dir);
+                        // Windows' modal resize loop consumes WM_LBUTTONUP; release pointer state cleanly.
                         self.events.push(Event::PointerUp);
                         self.redraw = true;
                     }
@@ -647,11 +739,14 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 self.app.window_created(&l.window);
                 self.live = Some(l);
                 self.app.setup(&mut self.ctx);
-                self.frame();
-                if let Some(l) = &self.live
-                    && self.options.visible
-                {
-                    l.window.set_visible(true);
+                if self.options.visible {
+                    // Render & flush a complete GPU frame at the window's final size BEFORE
+                    // calling set_visible(true) so cold-boot never reveals a white Win32 surface.
+                    self.sync_window_theme();
+                    self.ensure_rendered_frame();
+                    if let Some(l) = &self.live {
+                        l.window.set_visible(true);
+                    }
                 }
                 self.redraw = true;
                 self.run_commands(el);
@@ -766,7 +861,13 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 }
                 self.app.window_moved((pos.x, pos.y));
             }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Resized(size) => {
+                if let Some(l) = &mut self.live {
+                    l.refresh_hz = monitor_refresh_hz(&l.window);
+                }
+                self.app.window_resized((size.width, size.height));
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
                 if let Some(l) = &mut self.live {
                     l.refresh_hz = monitor_refresh_hz(&l.window);
                 }

@@ -59,7 +59,7 @@ pub mod guide {}
 
 pub use app::{App, FrameInfo, FrameStats, FrameTimes, Options, Quality, WindowIcon, run};
 pub use color::Color;
-pub use context::{Context, Id, Order, Response, Sense, Waker};
+pub use context::{Context, Id, Order, ResizeEdge, Response, Sense, Waker};
 pub use geometry::{Rect, Vec2, rect, vec2};
 pub use icon::Icon;
 pub use material::{Corner, Glass, GlassShape, Material};
@@ -94,6 +94,6 @@ pub mod prelude {
     pub use crate::widgets::window::Window;
     pub use crate::{
         App, Color, Context, Corner, FrameInfo, Glass, GlassShape, Icon, Id, ImageId, Material, Options,
-        Order, Quality, Rect, Response, Sense, Surface, Theme, Ui, Vec2, Widget, rect, run, vec2,
+        Order, Quality, Rect, ResizeEdge, Response, Sense, Surface, Theme, Ui, Vec2, Widget, rect, run, vec2,
     };
 }

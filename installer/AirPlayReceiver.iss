@@ -1,10 +1,10 @@
-; CastPlay v1.6.2 — Wireless Screen Mirroring for Windows 11 — Inno Setup Installer Script
+; CastPlay v1.6.3 — Wireless Screen Mirroring for Windows 11 — Offline Inno Setup Installer Script
 ; Installs to %LocalAppData%\Programs\CastPlay so future in-app auto-updates require zero UAC,
 ; while cleanly migrating & sweeping away legacy Program Files\CastPlay and Program Files\AirPlay Receiver
 ; and preserving %LocalAppData%\AirPlayReceiver\settings.json.
 
 #define MyAppName "CastPlay"
-#define MyAppVersion "1.6.2"
+#define MyAppVersion "1.6.3"
 #define MyAppPublisher "By.Goichi24"
 #define MyAppExeName "CastPlay.exe"
 
@@ -19,7 +19,7 @@ UsePreviousAppDir=no
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=..\releases
-OutputBaseFilename=CastPlay-Setup-v1.6.2
+OutputBaseFilename=CastPlay-Setup-v1.6.3-Offline
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} — Wireless Screen Mirroring for Windows 11
@@ -105,7 +105,7 @@ Filename: "ie4uinit.exe"; Parameters: "-show"; Flags: runhidden
 
 ; Option to launch app immediately after interactive setup finishes (as original non-elevated user)
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall runasoriginaluser skipifsilent
-; Auto-relaunch CastPlay immediately after /VERYSILENT auto-update (Discord-style, as original non-elevated user)
+; Auto-relaunch CastPlay immediately after /VERYSILENT auto-update (Seamless Auto-Updater, as original non-elevated user)
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--relaunch"; Flags: nowait runasoriginaluser skipifnotsilent
 
 [UninstallRun]

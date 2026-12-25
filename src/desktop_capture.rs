@@ -136,7 +136,7 @@ impl DesktopCapture {
     }
 
     /// Toggles live behind-window capture AND `WDA_EXCLUDEFROMCAPTURE`.
-    /// Turning this OFF allows OBS / Discord to capture CastPlay normally.
+    /// Turning this OFF allows screen recording and screen-sharing apps to capture CastPlay normally.
     pub fn set_enabled(&self, enabled: bool) {
         let prev = self.shared.enabled.swap(enabled, Ordering::SeqCst);
         if prev != enabled {
@@ -204,9 +204,15 @@ impl Drop for DesktopCapture {
 
 #[cfg(windows)]
 pub fn apply_window_chrome(hwnd_raw: isize) {
-    use windows::Win32::Foundation::HWND;
+    apply_window_chrome_theme(hwnd_raw, false);
+}
+
+#[cfg(windows)]
+pub fn apply_window_chrome_theme(hwnd_raw: isize, dark: bool) {
+    use windows::Win32::Foundation::{BOOL, HWND};
     use windows::Win32::Graphics::Dwm::{
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DwmSetWindowAttribute,
     };
 
     if hwnd_raw == 0 {
@@ -221,11 +227,21 @@ pub fn apply_window_chrome(hwnd_raw: isize) {
             &pref as *const _ as *const _,
             std::mem::size_of_val(&pref) as u32,
         );
+        let dark_val = BOOL(if dark { 1 } else { 0 });
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark_val as *const _ as *const _,
+            std::mem::size_of_val(&dark_val) as u32,
+        );
     }
 }
 
 #[cfg(not(windows))]
 pub fn apply_window_chrome(_hwnd_raw: isize) {}
+
+#[cfg(not(windows))]
+pub fn apply_window_chrome_theme(_hwnd_raw: isize, _dark: bool) {}
 
 #[cfg(windows)]
 pub fn set_exclude_from_capture(hwnd_raw: isize, exclude: bool) {
@@ -730,13 +746,13 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
         }
 
         let Some(rect) = query_client_rect_screen(hwnd_raw) else {
-            // Window was minimized via OS taskbar or momentarily not visible: release DXGI
-            // duplication immediately so DWM does zero extra work, then sleep lightly.
+            // Window was minimized via OS taskbar or momentarily not yet revealed during cold-boot:
+            // release DXGI duplication immediately so DWM does zero extra work, then sleep briefly.
             session = None;
             last_rect = None;
             dxgi_backoff_ms = 250;
             let guard = shared.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = shared.wake_cv.wait_timeout(guard, Duration::from_millis(250));
+            let _ = shared.wake_cv.wait_timeout(guard, Duration::from_millis(45));
             last_tick = Instant::now();
             continue;
         };

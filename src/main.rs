@@ -7,7 +7,7 @@ mod services;
 mod ui;
 mod wallpaper;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use coordinator::{AppCoordinator, UiCommand};
@@ -18,9 +18,25 @@ use rust_glass::prelude::*;
 use services::tray::{NativeTray, TrayAction};
 use services::updater::RELAUNCH_ARG;
 use ui::{
-    home, parse_hex_color, stream_view, GearTabId, UiState, COMPACT_SIZE, EXPANDED_SIZE,
+    cursor_for_resize_edge, detect_resize_edge, home, parse_hex_color, stream_view, GearTabId,
+    UiState, COMPACT_SIZE, EXPANDED_SIZE,
 };
 use wallpaper::WALLPAPERS;
+
+/// Decoded/generated wallpaper pixels delivered asynchronously from a background worker
+/// so cold-boot and preset switching never block the GPU UI thread.
+enum AsyncWallpaper {
+    Preset {
+        index: usize,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    },
+    Custom {
+        path: String,
+        result: Result<(u32, u32, Vec<u8>), String>,
+    },
+}
 
 /// RAII guard for the Windows Named Mutex ensuring only one CastPlay instance runs per session.
 /// Released explicitly right before Auto-Updater relaunches the new binary so zero conflict occurs.
@@ -128,12 +144,16 @@ struct CastPlayNativeApp {
     live_pad_px: i32,
     live_has_frame: bool,
 
-    // Capture-Safe / Custom PNG-JPEG Wallpaper
+    // Capture-Safe / Custom PNG-JPEG Wallpaper (loaded asynchronously so cold-boot never stalls)
     wallpaper_shown: Option<usize>,
+    wallpaper_loading: Option<usize>,
     wallpaper_image: Option<ImageId>,
     custom_wp_loaded_path: String,
+    custom_wp_loading_path: String,
     custom_wp_image: Option<ImageId>,
     custom_wp_dims: (u32, u32),
+    pending_wallpaper: Arc<Mutex<Option<AsyncWallpaper>>>,
+    last_chrome_dark: Option<bool>,
 
     // Track previous stream visibility for clean auto-close of Settings on new connect
     prev_stream_visible: bool,
@@ -158,10 +178,14 @@ impl CastPlayNativeApp {
             live_pad_px: CAPTURE_PAD_PX,
             live_has_frame: false,
             wallpaper_shown: None,
+            wallpaper_loading: None,
             wallpaper_image: None,
             custom_wp_loaded_path: String::new(),
+            custom_wp_loading_path: String::new(),
             custom_wp_image: None,
             custom_wp_dims: (0, 0),
+            pending_wallpaper: Arc::new(Mutex::new(None)),
+            last_chrome_dark: None,
             prev_stream_visible: false,
         }
     }
@@ -190,11 +214,20 @@ impl CastPlayNativeApp {
         self.instance_guard.take();
     }
 
-    fn apply_glass_material(&self, ctx: &mut Context, snap: &models::AppStateSnapshot) {
+    fn apply_glass_material(&mut self, ctx: &mut Context, snap: &models::AppStateSnapshot) {
         let s = &snap.settings;
         ctx.theme.dark = snap.effective_dark_mode;
         ctx.theme.adaptive = false;
         ctx.theme.accent = parse_hex_color(&snap.effective_accent_color);
+        ctx.clear_color = if snap.effective_dark_mode {
+            Color::rgb(0.08, 0.11, 0.16)
+        } else {
+            Color::rgb(0.91, 0.96, 0.93)
+        };
+        if self.last_chrome_dark != Some(snap.effective_dark_mode) && self.hwnd_raw != 0 {
+            self.last_chrome_dark = Some(snap.effective_dark_mode);
+            desktop_capture::apply_window_chrome_theme(self.hwnd_raw, snap.effective_dark_mode);
+        }
 
         // Seamless 0..100% glass opacity + style + tint mapping
         let op = (s.glass_opacity as f32 / 100.0).clamp(0.0, 1.0);
@@ -263,12 +296,84 @@ impl CastPlayNativeApp {
         ctx.theme.lens.liquidity = 0.50;
     }
 
+    /// Draws an instant, zero-CPU theme-matched translucent backdrop while DXGI desktop capture
+    /// or async wallpaper rendering prepares its first frame — guaranteeing zero white flash and
+    /// zero cold-boot UI thread blocking.
+    fn draw_fast_fallback_backdrop(&self, ctx: &mut Context, snap: &models::AppStateSnapshot) {
+        let screen = ctx.screen.expand(64.0);
+        let sw = ctx.screen.width();
+        let sh = ctx.screen.height();
+        let dark = ctx.theme.dark;
+        let accent = parse_hex_color(&snap.effective_accent_color);
+        let base = if dark {
+            Color::rgb(0.08, 0.11, 0.16)
+        } else {
+            Color::rgb(0.91, 0.96, 0.93)
+        };
+        let top_glow = rect(-40.0, -40.0, sw * 0.72, sh * 0.55);
+        let bot_glow = rect(sw * 0.35, sh * 0.50, sw * 0.75, sh * 0.62);
+        let glow_alpha = if dark { 0.14 } else { 0.12 };
+
+        let mut bg = ctx.background();
+        bg.fill(screen, 0.0, base);
+        // Subtle ambient corner tint so Liquid Glass panels refract gracefully from frame 1
+        bg.fill(top_glow, Corner::Capsule, accent.alpha(glow_alpha));
+        bg.fill(
+            bot_glow,
+            Corner::Capsule,
+            Color::rgb(0.06, 0.73, 0.51).alpha(glow_alpha * 0.85),
+        );
+    }
+
+    fn drain_async_wallpaper(&mut self, ctx: &mut Context) {
+        let ready = self
+            .pending_wallpaper
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        let Some(item) = ready else { return };
+        match item {
+            AsyncWallpaper::Preset {
+                index,
+                width,
+                height,
+                rgba,
+            } => {
+                self.wallpaper_loading = None;
+                if let Some(old) = self.wallpaper_image.take() {
+                    ctx.remove_image(old);
+                }
+                self.wallpaper_image = Some(ctx.add_image(width, height, rgba));
+                self.wallpaper_shown = Some(index);
+            }
+            AsyncWallpaper::Custom { path, result } => {
+                self.custom_wp_loading_path.clear();
+                if let Some(old) = self.custom_wp_image.take() {
+                    ctx.remove_image(old);
+                }
+                match result {
+                    Ok((w, h, rgba)) => {
+                        self.custom_wp_image = Some(ctx.add_image(w, h, rgba));
+                        self.custom_wp_dims = (w, h);
+                        self.custom_wp_loaded_path = path;
+                    }
+                    Err(_) => {
+                        self.custom_wp_loaded_path = path;
+                        self.custom_wp_dims = (0, 0);
+                    }
+                }
+            }
+        }
+    }
+
     fn sync_and_draw_backdrop(
         &mut self,
         ctx: &mut Context,
         snap: &models::AppStateSnapshot,
         in_live_video_stream: bool,
     ) {
+        self.drain_async_wallpaper(ctx);
+
         // Pause DXGI desktop capture while Direct3D11 video fills the canvas or window is hidden
         // so 60 FPS mirroring & tray standby use 0% extra capture GPU!
         let want_live =
@@ -302,42 +407,55 @@ impl CastPlayNativeApp {
 
         let op = (snap.settings.glass_opacity as f32 / 100.0).clamp(0.0, 1.0);
 
-        if want_live && self.live_has_frame {
-            if let Some(img) = self.live_img {
-                let pad_logical = self.live_pad_px as f32 / ctx.pixels_per_point.max(0.5);
-                let target = ctx.screen.expand(pad_logical);
-                // Base ~5% subtle frost scrim scaling smoothly with user's 0–100% transparency slider
-                let scrim_alpha = 0.05 + op * 0.62;
-                let scrim = if ctx.theme.dark {
-                    Color::rgb(0.06, 0.08, 0.12).alpha(scrim_alpha)
-                } else {
-                    Color::rgb(0.95, 0.96, 0.99).alpha(scrim_alpha)
-                };
-                let mut bg = ctx.background();
-                bg.image(target, 0.0, img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
-                bg.fill(target, 0.0, scrim);
+        if want_live {
+            if self.live_has_frame {
+                if let Some(img) = self.live_img {
+                    let pad_logical = self.live_pad_px as f32 / ctx.pixels_per_point.max(0.5);
+                    let target = ctx.screen.expand(pad_logical);
+                    // Base ~5% subtle frost scrim scaling smoothly with user's 0–100% transparency slider
+                    let scrim_alpha = 0.05 + op * 0.62;
+                    let scrim = if ctx.theme.dark {
+                        Color::rgb(0.06, 0.08, 0.12).alpha(scrim_alpha)
+                    } else {
+                        Color::rgb(0.95, 0.96, 0.99).alpha(scrim_alpha)
+                    };
+                    let mut bg = ctx.background();
+                    bg.image(target, 0.0, img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+                    bg.fill(target, 0.0, scrim);
+                    return;
+                }
+            } else {
+                // Waiting for first DXGI frame on cold boot: paint instant lightweight GPU backdrop
+                // instead of blocking the UI thread with synchronous CPU wallpaper generation!
+                self.draw_fast_fallback_backdrop(ctx, snap);
                 return;
             }
         }
 
-        // Custom uploaded PNG / JPEG background wallpaper (with aspect-fill cover crop!)
+        // Custom uploaded PNG / JPEG background wallpaper (loaded asynchronously with aspect-fill cover crop)
         let custom_path = snap.settings.custom_wallpaper_path.trim();
         if !custom_path.is_empty() {
-            if self.custom_wp_loaded_path != custom_path {
-                if let Some(old) = self.custom_wp_image.take() {
-                    ctx.remove_image(old);
-                }
-                match ui::load_custom_wallpaper_rgba(custom_path) {
-                    Ok((w, h, rgba)) => {
-                        self.custom_wp_image = Some(ctx.add_image(w, h, rgba));
-                        self.custom_wp_dims = (w, h);
-                        self.custom_wp_loaded_path = custom_path.to_string();
-                    }
-                    Err(_) => {
-                        self.custom_wp_loaded_path = custom_path.to_string();
-                        self.custom_wp_dims = (0, 0);
-                    }
-                }
+            if self.custom_wp_loaded_path != custom_path
+                && self.custom_wp_loading_path != custom_path
+            {
+                self.custom_wp_loading_path = custom_path.to_string();
+                let path_owned = custom_path.to_string();
+                let slot = self.pending_wallpaper.clone();
+                let waker = ctx.waker();
+                let _ = std::thread::Builder::new()
+                    .name("castplay-wp-load".into())
+                    .spawn(move || {
+                        let result = ui::load_custom_wallpaper_rgba(&path_owned);
+                        if let Ok(mut g) = slot.lock() {
+                            *g = Some(AsyncWallpaper::Custom {
+                                path: path_owned,
+                                result,
+                            });
+                        }
+                        if let Some(w) = waker {
+                            w.wake();
+                        }
+                    });
             }
             if let Some(img) = self.custom_wp_image {
                 let screen = ctx.screen.expand(64.0);
@@ -358,28 +476,46 @@ impl CastPlayNativeApp {
                 bg.fill(screen, 0.0, scrim);
                 return;
             }
+            self.draw_fast_fallback_backdrop(ctx, snap);
+            return;
         }
 
-        // Built-in procedural wallpaper preset fallback
+        // Built-in procedural wallpaper preset fallback (generated asynchronously at compact
+        // 480×320 resolution so smooth gradients upscale identically on GPU without UI stalls)
         let wp_idx = snap
             .settings
             .wallpaper_preset_index
             .min(WALLPAPERS.len() - 1);
         self.ui_state.wallpaper_idx = wp_idx;
-        if self.wallpaper_shown != Some(wp_idx) {
-            if let Some(old) = self.wallpaper_image.take() {
-                ctx.remove_image(old);
-            }
-            let preset = &WALLPAPERS[wp_idx];
-            let (w, h) = (1200, 800);
-            let pixels = (preset.render)(w, h);
-            self.wallpaper_image = Some(ctx.add_image(w, h, pixels));
-            self.wallpaper_shown = Some(wp_idx);
+        if self.wallpaper_shown != Some(wp_idx) && self.wallpaper_loading != Some(wp_idx) {
+            self.wallpaper_loading = Some(wp_idx);
+            let render_fn = WALLPAPERS[wp_idx].render;
+            let slot = self.pending_wallpaper.clone();
+            let waker = ctx.waker();
+            let _ = std::thread::Builder::new()
+                .name("castplay-wp-gen".into())
+                .spawn(move || {
+                    let (w, h) = (480, 320);
+                    let rgba = render_fn(w, h);
+                    if let Ok(mut g) = slot.lock() {
+                        *g = Some(AsyncWallpaper::Preset {
+                            index: wp_idx,
+                            width: w,
+                            height: h,
+                            rgba,
+                        });
+                    }
+                    if let Some(w) = waker {
+                        w.wake();
+                    }
+                });
         }
         if let Some(img) = self.wallpaper_image {
             let screen = ctx.screen.expand(64.0);
             ctx.background()
                 .image(screen, 0.0, img, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+        } else {
+            self.draw_fast_fallback_backdrop(ctx, snap);
         }
     }
 
@@ -521,7 +657,9 @@ impl App for CastPlayNativeApp {
             if let Ok(handle) = window.window_handle() {
                 if let RawWindowHandle::Win32(h) = handle.as_raw() {
                     self.hwnd_raw = h.hwnd.get();
-                    desktop_capture::apply_window_chrome(self.hwnd_raw);
+                    let dark = self.coord.is_effective_dark_mode();
+                    self.last_chrome_dark = Some(dark);
+                    desktop_capture::apply_window_chrome_theme(self.hwnd_raw, dark);
                 }
             }
         }
@@ -536,10 +674,42 @@ impl App for CastPlayNativeApp {
         }
     }
 
+    fn window_resized(&mut self, _size: (u32, u32)) {
+        if let Some(cap) = &self.capture {
+            cap.notify_moved();
+        }
+        if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+            self.coord.schedule_persist_window_bounds(bounds);
+        }
+    }
+
     fn setup(&mut self, ctx: &mut Context) {
+        let snap = self.coord.snapshot();
+        ctx.theme.dark = snap.effective_dark_mode;
+        ctx.clear_color = if snap.effective_dark_mode {
+            Color::rgb(0.08, 0.11, 0.16)
+        } else {
+            Color::rgb(0.91, 0.96, 0.93)
+        };
+
         // Upload real embedded CastPlay logo into GPU texture
         if let Some((w, h, rgba)) = ui::load_castplay_logo_rgba() {
             self.ui_state.logo_image = Some(ctx.add_image(w, h, rgba));
+        }
+
+        // Restore persisted main window bounds BEFORE first GPU render/present so swapchain
+        // configures once at the final window dimensions with zero cold-boot resize flash.
+        if let Some(saved) = snap.settings.main_window_bounds.as_ref() {
+            let monitors = services::native_window::enumerate_monitors();
+            if let Some(valid) = services::native_window::validate_or_center_bounds(
+                Some(saved),
+                &monitors,
+                "",
+                COMPACT_SIZE.0 as u32,
+                COMPACT_SIZE.1 as u32,
+            ) {
+                apply_physical_bounds_win32(self.hwnd_raw, &valid);
+            }
         }
 
         // Initialize Native Windows System Tray INSIDE winit's active Win32 EventLoop (resumed/setup)
@@ -564,7 +734,6 @@ impl App for CastPlayNativeApp {
             if let Some(tray) = &mut self.tray {
                 tray.start_event_bridge(waker.clone());
             }
-            let snap = self.coord.snapshot();
             if self.hwnd_raw != 0 {
                 self.capture = Some(DesktopCapture::start(
                     self.hwnd_raw,
@@ -572,21 +741,6 @@ impl App for CastPlayNativeApp {
                     snap.settings.live_desktop_refraction,
                     !self.start_minimized,
                 ));
-            }
-        }
-
-        // Restore persisted main window bounds safely across multi-monitor setups
-        let snap = self.coord.snapshot();
-        if let Some(saved) = snap.settings.main_window_bounds.as_ref() {
-            let monitors = services::native_window::enumerate_monitors();
-            if let Some(valid) = services::native_window::validate_or_center_bounds(
-                Some(saved),
-                &monitors,
-                "",
-                COMPACT_SIZE.0 as u32,
-                COMPACT_SIZE.1 as u32,
-            ) {
-                apply_physical_bounds_win32(self.hwnd_raw, &valid);
             }
         }
 
@@ -776,6 +930,31 @@ impl App for CastPlayNativeApp {
                 },
             );
         }
+
+        // Interactive frameless edge/corner resizing (all 4 edges + 4 corners) & free empty-area
+        // window dragging across Home and Settings (respecting active controls & open popups).
+        if !is_fullscreen && !ctx.any_active() && !ctx.any_popup_open() {
+            if let Some(pointer) = ctx.input.pointer {
+                if let Some(edge) = detect_resize_edge(pointer, ctx.screen) {
+                    ctx.cursor = cursor_for_resize_edge(edge);
+                    if ctx.input.pressed {
+                        ctx.drag_resize_window(edge);
+                        if let Some(c) = &self.capture {
+                            c.notify_moved();
+                        }
+                    }
+                } else if ctx.input.pressed
+                    && (!in_stream_mode || self.ui_state.gear_open)
+                    && ctx.screen.contains(pointer)
+                    && pointer.y > 48.0
+                {
+                    ctx.drag_window();
+                    if let Some(c) = &self.capture {
+                        c.notify_moved();
+                    }
+                }
+            }
+        }
     }
 
     fn file_dropped(&mut self, _ctx: &mut Context, path: &std::path::Path) {
@@ -947,8 +1126,14 @@ fn main() {
         return;
     };
 
-    services::updater::cleanup_old_binary();
-    services::uxplay::cleanup_orphaned_temp_directories();
+    // Run startup filesystem cleanup asynchronously so cold-boot window creation never blocks
+    // on %TEMP% directory scans or locked file retries.
+    let _ = std::thread::Builder::new()
+        .name("castplay-startup-cleanup".into())
+        .spawn(|| {
+            services::updater::cleanup_old_binary();
+            services::uxplay::cleanup_orphaned_temp_directories();
+        });
 
     let coord = match AppCoordinator::try_new() {
         Ok(c) => c,
@@ -963,6 +1148,7 @@ fn main() {
         size: COMPACT_SIZE,
         min_size: (420.0, 480.0),
         decorations: false,
+        maximizable: false,
         // Use the primary High-Performance GPU driving the user's monitor (144Hz/240Hz ready);
         // idle GPU usage remains 0% because rust-glass only renders on input/animation.
         low_power: false,
@@ -1024,5 +1210,32 @@ mod tests {
         drop(first);
         let after_release = SingleInstanceGuard::acquire_named(&name, Duration::from_millis(200));
         assert!(after_release.is_some(), "re-acquisition after drop should succeed");
+    }
+
+    #[test]
+    fn detects_all_resize_edges_corners_and_interior_accurately() {
+        let screen = rect(0.0, 0.0, 820.0, 620.0);
+
+        // 4 corners
+        assert_eq!(detect_resize_edge(vec2(3.0, 3.0), screen), Some(ResizeEdge::NorthWest));
+        assert_eq!(detect_resize_edge(vec2(816.0, 4.0), screen), Some(ResizeEdge::NorthEast));
+        assert_eq!(detect_resize_edge(vec2(5.0, 616.0), screen), Some(ResizeEdge::SouthWest));
+        assert_eq!(detect_resize_edge(vec2(815.0, 615.0), screen), Some(ResizeEdge::SouthEast));
+
+        // 4 edges
+        assert_eq!(detect_resize_edge(vec2(400.0, 3.0), screen), Some(ResizeEdge::North));
+        assert_eq!(detect_resize_edge(vec2(400.0, 616.0), screen), Some(ResizeEdge::South));
+        assert_eq!(detect_resize_edge(vec2(3.0, 300.0), screen), Some(ResizeEdge::West));
+        assert_eq!(detect_resize_edge(vec2(816.0, 300.0), screen), Some(ResizeEdge::East));
+
+        // Interior empty area -> None (eligible for free window drag)
+        assert_eq!(detect_resize_edge(vec2(100.0, 100.0), screen), None);
+        assert_eq!(detect_resize_edge(vec2(410.0, 310.0), screen), None);
+
+        // Cursor mapping
+        assert_eq!(cursor_for_resize_edge(ResizeEdge::West), rust_glass::context::Cursor::ResizeHorizontal);
+        assert_eq!(cursor_for_resize_edge(ResizeEdge::North), rust_glass::context::Cursor::ResizeVertical);
+        assert_eq!(cursor_for_resize_edge(ResizeEdge::NorthWest), rust_glass::context::Cursor::ResizeNwSe);
+        assert_eq!(cursor_for_resize_edge(ResizeEdge::NorthEast), rust_glass::context::Cursor::ResizeNeSw);
     }
 }

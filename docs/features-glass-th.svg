@@ -82,7 +82,7 @@
       <text x="74" y="56" fill="#059669" font-size="11.5" font-weight="700">wgpu · DXGI Desktop Duplication</text>
       <text x="22" y="92" fill="#14532d" font-size="13.2" font-weight="500">หักเหพื้นหลัง Windows จริงหลังหน้าต่างแบบ</text>
       <text x="22" y="112" fill="#14532d" font-size="13.2" font-weight="500">เรียลไทม์ พร้อมแอนิเมชันสปริง iOS 26 และ</text>
-      <text x="22" y="132" fill="#14532d" font-size="13.2" font-weight="500">โหมดพื้นหลังวอลเปเปอร์สำหรับสตรีม OBS</text>
+      <text x="22" y="132" fill="#14532d" font-size="13.2" font-weight="500">โหมดพื้นหลังวอลเปเปอร์สำหรับโปรแกรมอัดหน้าจอ</text>
       <text x="22" y="154" fill="#047857" font-size="11.5" font-weight="700">0% Idle GPU · ลื่นถึง 120–240Hz</text>
     </g>
 
@@ -151,12 +151,12 @@
       <line x1="42" y1="1.3" x2="324" y2="1.3" stroke="url(#glossLine)" stroke-width="1.8"/>
       <rect x="22" y="20" width="40" height="40" rx="14" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.45"/>
       <path d="M 42 30 L 42 45 M 36 40 L 42 46 L 48 40 M 33 49 L 51 49" fill="none" stroke="#047857" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="74" y="38" fill="#052e16" font-size="17" font-weight="750">อัปเดตอัตโนมัติไม่ติด UAC</text>
-      <text x="74" y="56" fill="#059669" font-size="11.5" font-weight="700">ตรวจ SHA-256 · สลับไฟล์ไวสไตล์ Discord</text>
-      <text x="22" y="92" fill="#14532d" font-size="13.2" font-weight="500">ติดตั้งใน %LocalAppData%\Programs\CastPlay</text>
-      <text x="22" y="112" fill="#14532d" font-size="13.2" font-weight="500">อัปเดตตัวเองจาก GitHub Releases ได้ทันที</text>
-      <text x="22" y="132" fill="#14532d" font-size="13.2" font-weight="500">โดยไม่เด้ง UAC และรักษาค่าตั้งค่าเดิม 100%</text>
-      <text x="22" y="154" fill="#047857" font-size="11.5" font-weight="700">ตั้งค่ากฎ Windows Firewall ให้อัตโนมัติ</text>
+      <text x="74" y="38" fill="#052e16" font-size="17" font-weight="750">One-Click Web Installer</text>
+      <text x="74" y="56" fill="#059669" font-size="11.5" font-weight="700">Zero-Wizard · Zero-UAC Auto-Updater</text>
+      <text x="22" y="92" fill="#14532d" font-size="13.2" font-weight="500">ตัวติดตั้ง CastPlaySetup.exe ขนาด 0.83 MB</text>
+      <text x="22" y="112" fill="#14532d" font-size="13.2" font-weight="500">โหลดและตรวจ SHA-256 อัตโนมัติไม่ติด UAC</text>
+      <text x="22" y="132" fill="#14532d" font-size="13.2" font-weight="500">พร้อม Seamless Auto-Updater รักษาค่าเดิม</text>
+      <text x="22" y="154" fill="#047857" font-size="11.5" font-weight="700">แคช Media Engine อัตโนมัติ · มี Offline เสริม</text>
     </g>
   </g>
 </svg>

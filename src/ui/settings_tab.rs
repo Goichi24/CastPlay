@@ -139,7 +139,7 @@ pub fn draw_settings_tab(
     ui.card(|ui| {
         ui.spacing = 10.0;
 
-        // Native Rust Live Behind-Window Windows Desktop toggle (OBS Capture-Safe switch)
+        // Native Rust Live Behind-Window Windows Desktop toggle (Capture-Safe switch)
         let mut live_desktop = settings.live_desktop_refraction;
         SettingsRow::new(tr(
             is_en,
@@ -149,14 +149,14 @@ pub fn draw_settings_tab(
         .subtitle(if live_desktop {
             tr(
                 is_en,
-                "เห็นและหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ (ปิดหากต้องการอัดหน้าจอด้วย OBS/Discord)",
-                "Refracts real live Windows desktop behind CastPlay (turn OFF to record in OBS/Discord)",
+                "เห็นและหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ (ปิดหากต้องการอัดหรือแชร์หน้าจอ)",
+                "Refracts real live Windows desktop behind CastPlay (turn OFF for screen recording/sharing)",
             )
         } else {
             tr(
                 is_en,
-                "โหมดวอลเปเปอร์ในตัว (Capture-Safe) — OBS / Discord จับภาพหน้าต่างได้ปกติ",
-                "Wallpaper Mode (Capture-Safe) — OBS / Discord can capture CastPlay normally",
+                "โหมดวอลเปเปอร์ในตัว (Capture-Safe) — โปรแกรมอัดและแชร์หน้าจอจับภาพหน้าต่างได้ปกติ",
+                "Wallpaper Mode (Capture-Safe) — screen recording & sharing apps capture CastPlay normally",
             )
         })
         .icon(Icon::Window, Color::BLUE)

@@ -12,6 +12,67 @@ use rust_glass::prelude::*;
 
 pub const COMPACT_SIZE: (f32, f32) = (440.0, 540.0);
 pub const EXPANDED_SIZE: (f32, f32) = (820.0, 620.0);
+/// Outer logical pixel thickness for interactive edge window resizing.
+pub const RESIZE_BORDER_PX: f32 = 7.0;
+/// Corner logical pixel hit-zone for diagonal interactive window resizing.
+pub const RESIZE_CORNER_PX: f32 = 12.0;
+
+/// Detects whether `pointer` lies in any of the 4 outer edges or 4 corners of `screen`
+/// for frameless interactive window resizing.
+pub fn detect_resize_edge(pointer: Vec2, screen: Rect) -> Option<ResizeEdge> {
+    if !screen.contains(pointer) || screen.width() < 64.0 || screen.height() < 64.0 {
+        return None;
+    }
+    let left_dist = pointer.x - screen.min.x;
+    let right_dist = screen.max.x - pointer.x;
+    let top_dist = pointer.y - screen.min.y;
+    let bottom_dist = screen.max.y - pointer.y;
+
+    let near_left = left_dist <= RESIZE_BORDER_PX;
+    let near_right = right_dist <= RESIZE_BORDER_PX;
+    let near_top = top_dist <= RESIZE_BORDER_PX;
+    let near_bottom = bottom_dist <= RESIZE_BORDER_PX;
+
+    if !(near_left || near_right || near_top || near_bottom) {
+        return None;
+    }
+
+    let corner_left = left_dist <= RESIZE_CORNER_PX;
+    let corner_right = right_dist <= RESIZE_CORNER_PX;
+    let corner_top = top_dist <= RESIZE_CORNER_PX;
+    let corner_bottom = bottom_dist <= RESIZE_CORNER_PX;
+
+    if corner_top && corner_left {
+        Some(ResizeEdge::NorthWest)
+    } else if corner_top && corner_right {
+        Some(ResizeEdge::NorthEast)
+    } else if corner_bottom && corner_left {
+        Some(ResizeEdge::SouthWest)
+    } else if corner_bottom && corner_right {
+        Some(ResizeEdge::SouthEast)
+    } else if near_top {
+        Some(ResizeEdge::North)
+    } else if near_bottom {
+        Some(ResizeEdge::South)
+    } else if near_left {
+        Some(ResizeEdge::West)
+    } else if near_right {
+        Some(ResizeEdge::East)
+    } else {
+        None
+    }
+}
+
+/// Maps a [`ResizeEdge`] to the corresponding directional resize cursor.
+pub fn cursor_for_resize_edge(edge: ResizeEdge) -> rust_glass::context::Cursor {
+    use rust_glass::context::Cursor;
+    match edge {
+        ResizeEdge::West | ResizeEdge::East => Cursor::ResizeHorizontal,
+        ResizeEdge::North | ResizeEdge::South => Cursor::ResizeVertical,
+        ResizeEdge::NorthWest | ResizeEdge::SouthEast => Cursor::ResizeNwSe,
+        ResizeEdge::NorthEast | ResizeEdge::SouthWest => Cursor::ResizeNeSw,
+    }
+}
 
 pub const ACCENT_PRESETS: &[(&str, &str, &str)] = &[
     ("#38BDF8", "ฟ้าสกาย", "Sky Blue"),
@@ -75,7 +136,7 @@ pub struct UiState {
     pub last_synced_accent: String,
     pub custom_picker_color: Color,
 
-    // Wallpaper preset index when user disables Live Desktop (Capture-Safe / OBS mode)
+    // Wallpaper preset index when user disables Live Desktop (Capture-Safe mode)
     pub wallpaper_idx: usize,
 
     // Cached GPU textures

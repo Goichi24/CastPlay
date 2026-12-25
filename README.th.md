@@ -1,7 +1,7 @@
 <div align="center">
 
-<a href="https://github.com/Goichi24/CastPlay/releases/latest">
-  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.2 — iOS 26 Liquid Glass Engine" width="100%" />
+<a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.3 — iOS 26 Liquid Glass Engine" width="100%" />
 </a>
 
 <br/><br/>
@@ -10,8 +10,8 @@
 
 <br/><br/>
 
-<a href="https://github.com/Goichi24/CastPlay/releases/latest">
-  <img src="https://img.shields.io/badge/ดาวน์โหลด-CastPlay%20v1.6.2-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlay v1.6.2" />
+<a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
+  <img src="https://img.shields.io/badge/ติดตั้งคลิกเดียว-CastPlaySetup.exe%20(v1.6.3)-059669?style=for-the-badge&logo=windows11&logoColor=white" alt="ดาวน์โหลด CastPlaySetup.exe (v1.6.3 One-Click Web Installer)" />
 </a>
 &nbsp;
 <a href="#โครงสร้างระบบ">
@@ -35,14 +35,14 @@
 
 <br/>
 
-> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.6.2`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, แอนิเมชันสปริง **iOS 26**, **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
+> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.6.3`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, แอนิเมชันสปริง **iOS 26**, **One-Click Web Installer ขนาด 0.83 MB** (`Zero-Wizard` / `Zero-UAC`), **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
 
 <br/>
 
 ## จุดเด่นของ CastPlay
 
 <div align="center">
-  <img src="docs/features-glass-th.svg" alt="จุดเด่น CastPlay v1.6.2 ธีมกระจก iOS 26" width="100%" />
+  <img src="docs/features-glass-th.svg" alt="จุดเด่น CastPlay v1.6.3 ธีมกระจก iOS 26" width="100%" />
 </div>
 
 <br/>
@@ -85,7 +85,7 @@
 
 ## วิธีใช้งาน
 
-1. ดาวน์โหลด **`CastPlay-Setup-v1.6.2.exe`** (`55.8 MB`) จากหน้า **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)** แล้วติดตั้งตามปกติ *(ตั้งค่ากฎ Windows Firewall ให้อัตโนมัติ และติดตั้งลง `%LocalAppData%\Programs\CastPlay` เพื่อรองรับอัปเดตอัตโนมัติแบบไม่ติด UAC)*
+1. ดาวน์โหลด **`CastPlaySetup.exe`** (`0.83 MB` — **One-Click Web Installer**, Zero-Wizard & Zero-UAC) ได้ที่ **[ดาวน์โหลดทันที](https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe)** *(ดึงเวอร์ชันล่าสุดพร้อม Media Engine และตรวจ SHA-256 อัตโนมัติ ติดตั้งลง `%LocalAppData%\Programs\CastPlay` แล้วเปิดแอปทันทีโดยไม่ต้องกด Next และไม่เด้ง UAC — ทั้งนี้มีตัวติดตั้งแบบ Offline `CastPlay-Setup-v1.6.3-Offline.exe` เป็นทางเลือกเสริมในหน้า **[GitHub Releases](https://github.com/Goichi24/CastPlay/releases/latest)**)*
 2. เชื่อมต่อ **iPhone / iPad / Mac** และ **PC Windows** ให้อยู่ในวง **Wi-Fi / LAN เดียวกัน**
 3. เปิด **CastPlay**, เลือกการ์ดเครือข่ายให้ตรง (`Wi-Fi`, `LAN` หรือ `VPN`) แล้วกด **ปุ่มกระจก Power Orb** ให้เป็น **ON**
 4. บนอุปกรณ์ Apple เปิด **Control Center → Screen Mirroring (การสะท้อนหน้าจอ)** แล้วเลือกชื่อ CastPlay ของเครื่องคุณ
@@ -99,7 +99,7 @@
 ## โครงสร้างระบบ
 
 <div align="center">
-  <img src="docs/architecture-glass.svg" alt="โครงสร้างระบบ CastPlay v1.6.2 Native Rust" width="100%" />
+  <img src="docs/architecture-glass.svg" alt="โครงสร้างระบบ CastPlay v1.6.3 Native Rust" width="100%" />
 </div>
 
 <p align="center">
@@ -125,7 +125,8 @@
 | **v1.5.0** | Rust + Tauri v2 + React | ~55.9 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
 | **v1.6.0** | Native Rust + wgpu Liquid Glass แท้ 100% (`rust-glass` + DXGI) | 55.8 MB | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
 | **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, รีใช้บัฟเฟอร์ DXGI และอัปเกรด Auto-Updater) | 55.8 MB | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
-| **v1.6.2** | **Native Rust + wgpu (รีลอนช์อัตโนมัติแบบ Discord หลัง Silent Update, ย้ายลง `%LocalAppData%` และเก็บกวาดไฟล์ชั่วคราว)** | **55.8 MB** | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
+| **v1.6.2** | Native Rust + wgpu (รีลอนช์อัตโนมัติแบบ Seamless หลัง Silent Update, ย้ายลง `%LocalAppData%` และเก็บกวาดไฟล์ชั่วคราว) | 55.8 MB | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
+| **v1.6.3** | **Native Rust + wgpu (One-Click Web Installer `CastPlaySetup.exe`, แก้ Cold-Boot ค้างขาว, ลากปรับขนาด 8 ทิศทาง & ปรับกระจก TabBar)** | **0.83 MB Web / 55.8 MB Offline** | [`v1.6.3`](https://github.com/Goichi24/CastPlay/tree/v1.6.3) |
 
 ดูประวัติการเปลี่ยนแปลงทั้งหมดได้ที่ **[CHANGELOG.md](CHANGELOG.md)**
 

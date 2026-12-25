@@ -8,7 +8,7 @@ use rust_glass::prelude::*;
 
 use crate::coordinator::AppCoordinator;
 use crate::models::{AppStateSnapshot, DisplayMode, DisplayStatePayload};
-use crate::ui::{format_elapsed_clock, tr, GearTabId, UiState};
+use crate::ui::{detect_resize_edge, format_elapsed_clock, tr, GearTabId, UiState};
 
 /// Handles Stream Mode keyboard shortcuts (`M`, `Space`/`P`, `S`, `F11`/`Esc`).
 pub fn handle_stream_shortcuts(
@@ -384,10 +384,14 @@ pub fn draw_stream_topbar(
             ui.clip = old_clip;
         });
 
-    // Trigger native OS window drag when pressing anywhere on the 44px stream bar not owned by a control!
+    // Trigger native OS window drag when pressing anywhere on the 44px stream bar not owned by a control
+    // and outside the outer edge resize hit-zone.
     if ctx.input.pressed
         && !ctx.any_active()
-        && ctx.input.pointer.is_some_and(|p| bar_rect.contains(p))
+        && !ctx.any_popup_open()
+        && ctx.input.pointer.is_some_and(|p| {
+            bar_rect.contains(p) && detect_resize_edge(p, ctx.screen).is_none()
+        })
     {
         ctx.drag_window();
         on_drag_started();

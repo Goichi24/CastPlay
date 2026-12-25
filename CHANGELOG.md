@@ -4,8 +4,26 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.3] — 2026-12-25
+### Cold-Boot White Window Fix, Frameless Edge Resize/Drag, Compact TabBar & One-Click Web Installer (`CastPlaySetup.exe`)
+- **Zero-Flash Cold-Boot & System Tray Restore (`crates/rust-glass/src/app.rs`, `src/main.rs`, `src/desktop_capture.rs`):**
+  - Reordered window startup (`resumed()`) and tray restore (`HostCommand::Show`) so a complete GPU frame is rendered, presented, and flushed at the window's final dimensions **before** `window.set_visible(true)` is ever called, automatically reconfiguring and retrying in-place if the DXGI swapchain reports `Outdated`/`Lost` on cold boot.
+  - Set theme-matched DWM window chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`) and harmonious initial GPU clear color, moved startup temp-file cleanup off the UI thread, and replaced the synchronous `1200×800` CPU mesh wallpaper render on frame 1 with an instant GPU ambient backdrop + asynchronous background wallpaper loading (`480×320`).
+- **Streamlined Window Controls, 8-Direction Resize & Free Side Dragging (`src/ui/home.rs`, `src/ui/mod.rs`, `src/main.rs`, `crates/rust-glass`):**
+  - Removed the accidental Maximize button from `draw_standard_titlebar()` (balanced 2-button Minimize `-` and Hide-to-Tray `×` cluster) and disabled the Win32/winit Maximize button (`WindowButtons::CLOSE | WindowButtons::MINIMIZE`) while preserving `F11` Full Screen mode during AirPlay streaming.
+  - Added full 8-direction frameless interactive resizing across all 4 edges and 4 corners (`drag_resize_window` + directional resize cursors `EwResize`, `NsResize`, `NwseResize`, `NeswResize`, `min_size` enforcement, live `DesktopCapture` re-crop, and persisted `WindowBounds`), plus free window dragging from empty side/background areas on both Home and Settings.
+- **Refined Floating TabBar Optical Droplet (`crates/rust-glass/src/widgets/tab_bar.rs`):**
+  - Tightened the lifted optical glass droplet from `pill_w + 26 × 82` to `pill_w + 14 × 68`, toned lifted icon/label magnification from `0.16` to `0.10`, and softened bar press swell while retaining crisp iOS 26 refraction and chromatic rim dispersion.
+- **Native Rust One-Click Web Installer (`crates/castplay-installer` → `CastPlaySetup.exe`, `0.83 MB`):**
+  - Built a lightweight, zero-dependency-bloat native Win32 installer (**Zero-Wizard / Zero-UAC** with embedded `asInvoker` + `PerMonitorV2` manifest, Windows 11 rounded splash UI, automatic Light/Dark theme, live progress bar, cancel & retry handling).
+  - Automatically terminates running instances, fetches the latest GitHub Release + `update-manifest.json` (with `SHA256SUMS.txt` fallback), strictly verifies SHA-256 before installing `CastPlay.exe` and smart-cached `CastPlay-Engine-v1.74.zip` into `%LocalAppData%\Programs\CastPlay`, copies itself to `Update.exe`, creates Desktop & Start Menu shortcuts via COM (`IShellLinkW`), registers `HKCU\...\Uninstall\CastPlay` for Windows Installed Apps (`Update.exe --uninstall`, preserving `settings.json` unless `--purge-data`), and launches `CastPlay.exe --relaunch`.
+- **Upgraded Seamless Auto-Updater & Extended `update-manifest.json` (`src/services/updater.rs`):**
+  - Added optional backward-compatible `engine_zip_name`, `engine_sha256`, `web_installer_name`, and `web_installer_sha256` fields to `UpdateManifest`, and upgraded `select_update_plan()` + `prepare_staged_update()` to seamlessly coordinate Fast Binary Swap, Zero-UAC Web Installer engine upgrades, and offline installer fallbacks.
+
+---
+
 ## [v1.6.2] — 2026-12-25
-### Discord-Style Silent Installer Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup
+### Seamless Silent Installer Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup
 - **Inno Setup Silent Auto-Relaunch & Legacy Migration (`installer/AirPlayReceiver.iss`):**
   - Added `UsePreviousAppDir=no` so upgrading from legacy `C:\Program Files\AirPlay Receiver` or `C:\Program Files\CastPlay` installs always migrates cleanly to `%LocalAppData%\Programs\CastPlay` (unlocking Zero-UAC Fast Binary Swap updates from `v1.6.2` onward).
   - Updated `PrepareToInstall` to sweep away both `{autopf}\CastPlay` and `{autopf}\AirPlay Receiver` while keeping `%LocalAppData%\AirPlayReceiver\settings.json` intact.
@@ -18,7 +36,7 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ## [v1.6.1] — 2026-12-25
 ### Native Rust Backend Stability, Zero-Wakeup Idle Optimization & Hardened Zero-UAC Auto-Updater
-- **Hardened Discord-Style Zero-UAC Auto-Updater (`src/services/updater.rs`, `src/coordinator.rs`):**
+- **Hardened Zero-UAC Auto-Updater (`src/services/updater.rs`, `src/coordinator.rs`):**
   - Split HTTP timeouts between the GitHub Releases API JSON request and the `update-manifest.json` / `SHA256SUMS.txt` asset fetches (preventing CDN redirects from starving startup checks), with automatic `SHA256SUMS.txt` fallback and manifest version validation.
   - Refactored update application into a deterministic teardown sequence: downloads & verifies SHA-256 while live, cleanly terminates `uxplay.exe` and restores power-sleep state, performs atomic binary swap (`CastPlay.exe` → `CastPlay.exe.old`) with automatic rollback on error, then drops `DesktopCapture`, removes the `NativeTray` icon, and releases the single-instance Named Mutex **before** spawning the new binary.
   - Upgraded startup `CastPlay.exe.old` cleanup with non-blocking background backoff retries so the previous binary is deleted automatically even if Windows briefly holds a file lock during process handoff.
@@ -37,7 +55,7 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 ## [v1.6.0] — 2026-12-25
 ### Native Rust + Liquid Glass Engine (wgpu + DXGI Live Refraction), Multi-Monitor, Audio & Zero-UAC Auto-Updater
 - **100% Native Rust + wgpu Liquid Glass Engine (`rust-glass`):** Replaced Tauri v2 + WebView2 + React with a pure Native Rust GPU-rendered UI (`wgpu` + `winit` + `cosmic-text`) featuring zero WebView2 RAM overhead, native 120Hz/144Hz/240Hz frame pacing, and 0% idle GPU usage.
-- **Live Behind-Window Desktop Refraction (DXGI Desktop Duplication):** Captures and refracts the real Windows desktop behind CastPlay in real time via `IDXGIOutputDuplication` + `WDA_EXCLUDEFROMCAPTURE` (with automatic GDI fallback and toggleable Capture-Safe / custom wallpaper mode for OBS & Discord).
+- **Live Behind-Window Desktop Refraction (DXGI Desktop Duplication):** Captures and refracts the real Windows desktop behind CastPlay in real time via `IDXGIOutputDuplication` + `WDA_EXCLUDEFROMCAPTURE` (with automatic GDI fallback and toggleable Capture-Safe / custom wallpaper mode for screen recording & screen-sharing apps).
 - **iOS 26 Spring Morphing UI & Floating TabBar:** Fluid GPU-driven spring morph from Compact Home (`440×540`) to Settings (`820×620`) with floating bottom-center optical BLOB TabBar, real optical corner chromatic dispersion, and native Win32 rounded corners.
 - **Native Windows System Tray & `--minimized` Auto-Start:** Built-in `tray-icon` + `muda` System Tray menu with zero-GPU background event bridge, Windows Startup `--minimized` silent tray launch, and embedded Windows icon/version resources (`winresource`).
 - **Diagnostic Logs:** Added a bounded Rust ring buffer capturing app lifecycle, network/mDNS, power, audio, updater, and `uxplay.exe` events with automatic PIN & user-path redaction, plus a one-click **Copy Diagnostic Report** button and collapsible viewer in **About**.
@@ -45,7 +63,7 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 - **Stream Mute & Synced Volume Slider:** Extended Windows WASAPI2 (`ISimpleAudioVolume`) to provide instant **Mute** (shortcut `M`) and a persistent **Volume Slider** synced in real time between the Stream Toolbar and System Tray.
 - **Window Bounds Persistence & Multi-Monitor Target Selector:** Saves last window size/position to `%LocalAppData%\AirPlayReceiver\settings.json` (500ms debounced) with off-screen monitor recovery, and lets you pick which connected Windows monitor opens Mirror / Full Screen sessions.
 - **Live Status (`REC mm:ss` & Session Duration) & Recent Devices:** Real-time connection duration and recording timer badges, optional connection notifications/sound, and persistent Recent Devices history (up to 10 Apple devices).
-- **Discord-Style Auto-Updater & `%LocalAppData%` Migration:**
+- **Seamless Auto-Updater & `%LocalAppData%` Migration:**
   - Migrated Inno Setup install path to `%LocalAppData%\Programs\CastPlay` (cleaning up legacy `Program Files\CastPlay` while keeping Windows Firewall rules and `settings.json`) so future in-app updates require **zero UAC**.
   - Non-blocking startup update check against GitHub Releases with **mandatory SHA-256 checksum verification**, fast binary swap (`CastPlay.exe` -> `CastPlay.exe.old`) + automatic relaunch, silent installer fallback, and manual **Check Updates** in **About**.
 

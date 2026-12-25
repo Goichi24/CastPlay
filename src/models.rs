@@ -451,7 +451,7 @@ pub struct AirPlaySettings {
     /// Automatically check GitHub Releases for updates on startup (max 3.5s non-blocking timeout).
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
-    /// Native Rust real behind-window Windows Desktop refraction (turn OFF for OBS/Discord capture).
+    /// Native Rust real behind-window Windows Desktop refraction (turn OFF for screen capture apps).
     #[serde(default = "default_true")]
     pub live_desktop_refraction: bool,
     /// Built-in wallpaper preset index when Live Desktop Refraction is OFF.

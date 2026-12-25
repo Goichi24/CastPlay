@@ -24,7 +24,8 @@ pub struct UpdateCheckResult {
     pub latest_version: String,
     pub release_notes: String,
     pub release_url: String,
-    /// `"fast"` (replace CastPlay.exe in-place), `"installer"` (run Setup /VERYSILENT), or `"none"`.
+    /// `"fast"` (replace CastPlay.exe in-place), `"web_installer"` (Zero-UAC CastPlaySetup.exe),
+    /// `"installer"` (offline Setup /VERYSILENT), or `"none"`.
     pub update_mode: String,
     pub download_url: String,
     pub expected_sha256: String,
@@ -50,9 +51,17 @@ pub struct UpdateManifest {
     #[serde(default)]
     pub app_sha256: String,
     #[serde(default)]
+    pub web_installer_name: String,
+    #[serde(default)]
+    pub web_installer_sha256: String,
+    #[serde(default)]
     pub installer_name: String,
     #[serde(default)]
     pub installer_sha256: String,
+    #[serde(default)]
+    pub engine_zip_name: String,
+    #[serde(default)]
+    pub engine_sha256: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -272,7 +281,7 @@ fn is_current_exe_dir_writable() -> bool {
     }
 }
 
-/// Pure decision function choosing between `"fast"`, `"installer"`, and `"none"` update modes.
+/// Pure decision function choosing between `"fast"`, `"web_installer"`, `"installer"`, and `"none"`.
 fn select_update_plan(
     current_version: &str,
     current_engine_version: &str,
@@ -309,11 +318,16 @@ fn select_update_plan(
         let lower = a.name.to_ascii_lowercase();
         lower == "castplay.exe" || lower == "castplay-win-x64.exe"
     });
+    let web_installer_asset = release.assets.iter().find(|a| {
+        let lower = a.name.to_ascii_lowercase();
+        lower == "castplaysetup.exe"
+    });
     let installer_asset = release.assets.iter().find(|a| {
         let lower = a.name.to_ascii_lowercase();
         lower.starts_with("castplay-setup") && lower.ends_with(".exe")
     });
 
+    // 1) Fast Zero-UAC Binary Swap when install dir is writable and Media Engine is unchanged
     if dir_writable && engine_unchanged {
         if let Some(asset) = app_asset {
             if let Some(sha) = checksums
@@ -335,6 +349,29 @@ fn select_update_plan(
         }
     }
 
+    // 2) Zero-UAC One-Click Web Installer when engine version changed in a writable per-user install
+    if dir_writable && !engine_unchanged {
+        if let Some(asset) = web_installer_asset {
+            if let Some(sha) = checksums
+                .get(&asset.name.to_ascii_lowercase())
+                .and_then(|s| normalize_sha256(s))
+            {
+                return UpdateCheckResult {
+                    update_available: true,
+                    current_version: current_version.to_string(),
+                    latest_version,
+                    release_notes: release.body.clone(),
+                    release_url: release.html_url.clone(),
+                    update_mode: "web_installer".to_string(),
+                    download_url: asset.browser_download_url.clone(),
+                    expected_sha256: sha,
+                    asset_name: asset.name.clone(),
+                };
+            }
+        }
+    }
+
+    // 3) Offline installer (used for legacy Program Files migration or fallback when Web Installer is absent)
     if let Some(asset) = installer_asset {
         let sha = checksums
             .get(&asset.name.to_ascii_lowercase())
@@ -351,6 +388,26 @@ fn select_update_plan(
             expected_sha256: sha,
             asset_name: asset.name.clone(),
         };
+    }
+
+    // 4) Web Installer fallback if no offline installer asset is published
+    if let Some(asset) = web_installer_asset {
+        if let Some(sha) = checksums
+            .get(&asset.name.to_ascii_lowercase())
+            .and_then(|s| normalize_sha256(s))
+        {
+            return UpdateCheckResult {
+                update_available: true,
+                current_version: current_version.to_string(),
+                latest_version,
+                release_notes: release.body.clone(),
+                release_url: release.html_url.clone(),
+                update_mode: "web_installer".to_string(),
+                download_url: asset.browser_download_url.clone(),
+                expected_sha256: sha,
+                asset_name: asset.name.clone(),
+            };
+        }
     }
 
     UpdateCheckResult {
@@ -442,9 +499,19 @@ pub async fn check_for_updates(
                                 checksums.insert(m.app_exe_name.to_ascii_lowercase(), sha);
                             }
                         }
+                        if !m.web_installer_name.is_empty() {
+                            if let Some(sha) = normalize_sha256(&m.web_installer_sha256) {
+                                checksums.insert(m.web_installer_name.to_ascii_lowercase(), sha);
+                            }
+                        }
                         if !m.installer_name.is_empty() {
                             if let Some(sha) = normalize_sha256(&m.installer_sha256) {
                                 checksums.insert(m.installer_name.to_ascii_lowercase(), sha);
+                            }
+                        }
+                        if !m.engine_zip_name.is_empty() {
+                            if let Some(sha) = normalize_sha256(&m.engine_sha256) {
+                                checksums.insert(m.engine_zip_name.to_ascii_lowercase(), sha);
                             }
                         }
                         manifest = Some(m);
@@ -463,6 +530,11 @@ pub async fn check_for_updates(
             lower == "castplay.exe" || lower == "castplay-win-x64.exe"
         })
         .map(|a| a.name.to_ascii_lowercase());
+    let web_installer_key = release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case("castplaysetup.exe"))
+        .map(|a| a.name.to_ascii_lowercase());
     let installer_key = release
         .assets
         .iter()
@@ -475,6 +547,9 @@ pub async fn check_for_updates(
     let missing_hash = app_key
         .as_ref()
         .is_some_and(|k| !checksums.contains_key(k))
+        || web_installer_key
+            .as_ref()
+            .is_some_and(|k| !checksums.contains_key(k))
         || installer_key
             .as_ref()
             .is_some_and(|k| !checksums.contains_key(k));
@@ -680,7 +755,8 @@ fn swap_binary_with_rollback(current_exe: &Path, staged_tmp: &Path) -> Result<Pa
     Ok(old_exe)
 }
 
-/// Performs the binary swap (`fast` mode) or prepares the silent installer (`installer` mode).
+/// Performs the binary swap (`fast` mode), prepares the Zero-UAC One-Click Web Installer
+/// (`web_installer` mode), or prepares the silent offline installer (`installer` mode).
 /// Call AFTER stopping `uxplay.exe` and BEFORE releasing `NativeTray` + single-instance mutex
 /// and calling [`spawn_prepared_relaunch`].
 pub fn prepare_staged_update(staged: &StagedUpdate) -> Result<PreparedRelaunch, String> {
@@ -692,6 +768,15 @@ pub fn prepare_staged_update(staged: &StagedUpdate) -> Result<PreparedRelaunch, 
             executable: current_exe,
             args: vec![RELAUNCH_ARG.to_string()],
             old_backup: Some(old_exe),
+        })
+    } else if staged.update_mode == "web_installer" {
+        let web_setup_exe = staged.tmp_path.with_extension("exe");
+        fs::rename(&staged.tmp_path, &web_setup_exe)
+            .map_err(|e| format!("Failed to prepare Web Installer executable: {e}"))?;
+        Ok(PreparedRelaunch {
+            executable: web_setup_exe,
+            args: vec!["--update".to_string()],
+            old_backup: None,
         })
     } else {
         let installer_exe = staged.tmp_path.with_extension("exe");
@@ -797,7 +882,8 @@ mod tests {
 
     #[test]
     fn parses_update_manifest_json() {
-        let json = r#"{
+        // Legacy v1.6.1 / v1.6.2 manifest (backward compatible without engine_zip_name / engine_sha256)
+        let legacy_json = r#"{
             "version": "1.6.1",
             "engine_version": "1.74",
             "app_exe_name": "CastPlay.exe",
@@ -805,10 +891,31 @@ mod tests {
             "installer_name": "CastPlay-Setup-v1.6.1.exe",
             "installer_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }"#;
-        let m: UpdateManifest = serde_json::from_str(json).expect("manifest parses");
-        assert_eq!(m.version, "1.6.1");
-        assert_eq!(m.engine_version, "1.74");
-        assert_eq!(m.app_exe_name, "CastPlay.exe");
+        let legacy: UpdateManifest = serde_json::from_str(legacy_json).expect("legacy manifest parses");
+        assert_eq!(legacy.version, "1.6.1");
+        assert_eq!(legacy.engine_version, "1.74");
+        assert_eq!(legacy.app_exe_name, "CastPlay.exe");
+        assert!(legacy.engine_zip_name.is_empty());
+        assert!(legacy.engine_sha256.is_empty());
+
+        // Extended v1.6.3+ manifest with engine zip & web installer fields
+        let v163_json = r#"{
+            "version": "1.6.3",
+            "engine_version": "1.74",
+            "app_exe_name": "CastPlay.exe",
+            "app_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "web_installer_name": "CastPlaySetup.exe",
+            "web_installer_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "installer_name": "CastPlay-Setup-v1.6.3-Offline.exe",
+            "installer_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "engine_zip_name": "CastPlay-Engine-v1.74.zip",
+            "engine_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }"#;
+        let m: UpdateManifest = serde_json::from_str(v163_json).expect("v1.6.3 manifest parses");
+        assert_eq!(m.version, "1.6.3");
+        assert_eq!(m.web_installer_name, "CastPlaySetup.exe");
+        assert_eq!(m.engine_zip_name, "CastPlay-Engine-v1.74.zip");
+        assert_eq!(m.engine_sha256.len(), 64);
     }
 
     #[test]
@@ -821,8 +928,12 @@ mod tests {
             engine_version: "1.74".to_string(),
             app_exe_name: "CastPlay.exe".to_string(),
             app_sha256: app_hash.clone(),
+            web_installer_name: String::new(),
+            web_installer_sha256: String::new(),
             installer_name: "CastPlay-Setup-v1.6.1.exe".to_string(),
             installer_sha256: inst_hash.clone(),
+            engine_zip_name: String::new(),
+            engine_sha256: String::new(),
         };
         let mut checksums = HashMap::new();
         checksums.insert("castplay.exe".to_string(), app_hash.clone());
@@ -845,7 +956,7 @@ mod tests {
         assert_eq!(inst_unwritable.asset_name, "CastPlay-Setup-v1.6.1.exe");
         assert_eq!(inst_unwritable.expected_sha256, inst_hash);
 
-        // Case 3: Engine version upgraded (1.74 -> 1.75) -> fallback to installer
+        // Case 3: Engine version upgraded (1.74 -> 1.75) without Web Installer -> fallback to offline installer
         let mut engine_bump = manifest.clone();
         engine_bump.engine_version = "1.75".to_string();
         let inst_engine = select_update_plan(
@@ -859,10 +970,63 @@ mod tests {
         assert_eq!(inst_engine.update_mode, "installer");
         assert_eq!(inst_engine.asset_name, "CastPlay-Setup-v1.6.1.exe");
 
-        // Case 4: Already on v1.6.1 -> no update
+        // Case 4: Engine version upgraded with Web Installer present -> Zero-UAC web_installer
+        let web_hash = "c".repeat(64);
+        let mut release_with_web = release.clone();
+        release_with_web.tag_name = "v1.6.3".to_string();
+        release_with_web.assets.push(GitHubAsset {
+            name: "CastPlaySetup.exe".to_string(),
+            browser_download_url: "https://example.invalid/CastPlaySetup.exe".to_string(),
+        });
+        checksums.insert("castplaysetup.exe".to_string(), web_hash.clone());
+        let web_engine = select_update_plan(
+            "1.6.2",
+            "1.74",
+            &release_with_web,
+            Some(&engine_bump),
+            &checksums,
+            true,
+        );
+        assert_eq!(web_engine.update_mode, "web_installer");
+        assert_eq!(web_engine.asset_name, "CastPlaySetup.exe");
+        assert_eq!(web_engine.expected_sha256, web_hash);
+
+        // Case 5: Already on v1.6.1 -> no update
         let same = select_update_plan("1.6.1", "1.74", &release, Some(&manifest), &checksums, true);
         assert!(!same.update_available);
         assert_eq!(same.update_mode, "none");
+    }
+
+    #[test]
+    fn prepares_web_installer_and_offline_installer_modes_correctly() {
+        let dir = std::env::temp_dir().join(format!("castplay_upd_prep_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create temp dir");
+
+        let web_tmp = dir.join("CastPlay_update_web.tmp");
+        fs::write(&web_tmp, b"web-installer").expect("write web tmp");
+        let prep_web = prepare_staged_update(&StagedUpdate {
+            tmp_path: web_tmp,
+            update_mode: "web_installer".to_string(),
+        })
+        .expect("prepare web_installer");
+        assert_eq!(prep_web.args, vec!["--update".to_string()]);
+        assert!(prep_web.executable.exists());
+        assert!(prep_web.old_backup.is_none());
+
+        let off_tmp = dir.join("CastPlay_update_off.tmp");
+        fs::write(&off_tmp, b"offline-installer").expect("write off tmp");
+        let prep_off = prepare_staged_update(&StagedUpdate {
+            tmp_path: off_tmp,
+            update_mode: "installer".to_string(),
+        })
+        .expect("prepare offline installer");
+        assert_eq!(
+            prep_off.args,
+            vec!["/VERYSILENT".to_string(), "/NORESTART".to_string()]
+        );
+        assert!(prep_off.executable.exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

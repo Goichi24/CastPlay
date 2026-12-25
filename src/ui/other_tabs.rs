@@ -98,13 +98,13 @@ pub fn draw_guide_tab(ui: &mut Ui, is_en: bool) {
             [
                 "• If your iPhone cannot see CastPlay, click 'Configure Firewall' in the System tab.",
                 "• Using a VPN? Select your real Wi-Fi/Ethernet adapter in Settings → Network Adapter.",
-                "• Need to record CastPlay inside OBS or Discord? Toggle OFF 'Live Windows Desktop' in Settings.",
+                "• Need to record CastPlay inside screen recording or screen-sharing apps? Toggle OFF 'Live Windows Desktop' in Settings.",
             ]
         } else {
             [
                 "• หาก iPhone/iPad มองไม่เห็นชื่อเครื่อง ให้กดปุ่ม 'ตั้งค่า Firewall' ในแท็บ ติดตั้งและระบบ",
                 "• หากเปิด VPN ไว้ ให้เลือกการ์ด Wi-Fi / LAN จริงในหน้า ตั้งค่า → การ์ดเครือข่าย",
-                "• หากต้องการอัดหน้าต่าง CastPlay ด้วย OBS / Discord ให้ปิดสวิตช์ 'พื้นหลังกระจกจริง' ชั่วคราว",
+                "• หากต้องการอัดหน้าต่าง CastPlay ด้วยโปรแกรมอัดหน้าจอหรือแชร์หน้าจอ ให้ปิดสวิตช์ 'พื้นหลังกระจกจริง' ชั่วคราว",
             ]
         };
         for tip in tips {
@@ -347,7 +347,7 @@ pub fn draw_about_tab(
 
     ui.space(10.0);
 
-    // Card 2: Discord-Style Auto-Updater
+    // Card 2: Seamless Zero-UAC Auto-Updater
     let upd = coord.update_ui_state();
     ui.card(|ui| {
         ui.spacing = 8.0;
@@ -520,20 +520,20 @@ pub fn draw_about_tab(
     // Card 5: Release Notes
     ui.card(|ui| {
         ui.spacing = 5.0;
-        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.2 Native)", "Release Notes (v1.6.2 Native Rust)"));
+        ui.strong(tr(is_en, "บันทึกการเปลี่ยนแปลง (Release Notes v1.6.3 Native)", "Release Notes (v1.6.3 Native Rust)"));
         let notes = if is_en {
             [
-                "• Discord-style automatic relaunch after Silent Installer updates (/VERYSILENT /NORESTART now immediately reopens CastPlay as the normal non-elevated user via --relaunch)",
-                "• Forced clean migration from legacy Program Files installs (AirPlay Receiver & CastPlay) to %LocalAppData%\\Programs\\CastPlay while keeping settings.json intact — enabling Zero-UAC Fast Swap updates from v1.6.2 onward",
-                "• Automatic startup sweep of leftover CastPlay_update_*.exe and CastPlay_update_*.tmp files in %TEMP% and beside CastPlay.exe (non-blocking retry cleanup)",
-                "• Retains v1.6.1 zero-wakeup Event-Driven System Tray, DXGI buffer recycling, and Windows Single-Instance Named Mutex handoff",
+                "• Eliminated cold-boot and tray-restore white window freeze by presenting & flushing the first complete GPU frame before revealing the window, using theme-matched DWM chrome and non-blocking async wallpaper/startup tasks",
+                "• Introduced CastPlaySetup.exe — a lightweight ~2–4 MB Zero-Wizard, Zero-UAC One-Click Web Installer with Windows 11 rounded splash UI, strict SHA-256 verification, smart Media Engine caching, and Windows Installed Apps uninstall support",
+                "• Removed accidental Maximize button from the titlebar while adding smooth 8-direction edge/corner resizing with directional cursors and free empty-area window dragging across Home & Settings",
+                "• Refined Floating TabBar optical droplet proportions for a crisper, more compact iOS 26 feel and extended update-manifest.json for seamless Web Installer & Media Engine updates",
             ]
         } else {
             [
-                "• แก้บั๊ก Auto-Updater โหมด Silent Installer (/VERYSILENT /NORESTART) ให้เปิด CastPlay กลับขึ้นมาอัตโนมัติทันทีแบบ Discord ด้วยสิทธิ์ผู้ใช้ปกติ (ผ่าน --relaunch)",
-                "• บังคับย้ายโฟลเดอร์ติดตั้งเก่าจาก Program Files (ทั้ง AirPlay Receiver และ CastPlay) ไปยัง %LocalAppData%\\Programs\\CastPlay อย่างสะอาดพร้อมคง settings.json เดิมไว้ครบ — ตั้งแต่ v1.6.2 เป็นต้นไปอัปเดตแบบ Fast Zero-UAC ไม่เด้ง UAC อีก",
-                "• เก็บกวาดไฟล์ติดตั้งชั่วคราว CastPlay_update_*.exe และ CastPlay_update_*.tmp ใน %TEMP% และข้าง CastPlay.exe อัตโนมัติหลังอัปเดตเสร็จ (แบบ non-blocking retry)",
-                "• คงความเสถียรระดับเรือธงจาก v1.6.1 ทั้ง System Tray แบบ Zero-Wakeup, การรีใช้บัฟเฟอร์ DXGI และระบบป้องกันเปิดโปรแกรมซ้อน (Named Mutex)",
+                "• แก้บั๊กเปิดเครื่องใหม่หรือเปิดจาก System Tray แล้วหน้าต่างค้างสีขาว โดยเรนเดอร์และ present เฟรม GPU เสร็จสมบูรณ์ก่อนแสดงหน้าต่าง พร้อมตั้งสี DWM ตามธีมและย้ายงานหนักออกจาก UI thread ตอน Cold Boot",
+                "• เปิดตัว CastPlaySetup.exe — One-Click Web Installer ขนาดกะทัดรัด (~2–4 MB) แบบ Zero-Wizard / Zero-UAC หน้าต่าง Splash มุมโค้ง Windows 11 ตรวจ SHA-256 เข้มงวด แคช Media Engine อัตโนมัติ และถอนการติดตั้งจาก Windows Installed Apps ได้จริง",
+                "• นำปุ่มขยายเต็มจอออกจาก Titlebar เพื่อป้องกันการกดพลาด พร้อมเพิ่มการลากปรับขนาดอิสระจากขอบ 4 ด้าน + มุม 4 มุม (เคอร์เซอร์ตามทิศทางจริง) และลากย้ายหน้าต่างจากพื้นที่ว่างด้านข้างได้ทั้งหน้า Home และ Settings",
+                "• ปรับขนาดกระจกลากของ Floating TabBar ให้กระชับละมุนขึ้นสไตล์ iOS 26 และขยาย update-manifest.json ให้รองรับ Seamless Auto-Updater ร่วมกับ Web Installer และ Media Engine",
             ]
         };
         for note in notes {

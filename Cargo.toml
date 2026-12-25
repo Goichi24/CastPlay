@@ -1,6 +1,10 @@
+[workspace]
+members = [".", "crates/rust-glass", "crates/castplay-installer"]
+resolver = "2"
+
 [package]
 name = "castplay"
-version = "1.6.2"
+version = "1.6.3"
 edition = "2021"
 description = "CastPlay — Wireless Screen Mirroring with Native Rust Liquid Glass Engine"
 authors = ["By.Goichi24"]

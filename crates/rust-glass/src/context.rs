@@ -91,8 +91,35 @@ pub enum Cursor {
     Grab,
     /// A horizontal resize arrow.
     ResizeHorizontal,
+    /// A vertical resize arrow.
+    ResizeVertical,
+    /// A diagonal top-left / bottom-right resize arrow.
+    ResizeNwSe,
+    /// A diagonal top-right / bottom-left resize arrow.
+    ResizeNeSw,
     /// The widget is disabled.
     NotAllowed,
+}
+
+/// Edge or corner of the window used to start an interactive OS resize.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResizeEdge {
+    /// Top edge.
+    North,
+    /// Bottom edge.
+    South,
+    /// Left edge.
+    West,
+    /// Right edge.
+    East,
+    /// Top-left corner.
+    NorthWest,
+    /// Top-right corner.
+    NorthEast,
+    /// Bottom-left corner.
+    SouthWest,
+    /// Bottom-right corner.
+    SouthEast,
 }
 
 /// What happened to a widget this frame.
@@ -224,6 +251,8 @@ pub enum HostCommand {
     Resize(f32, f32),
     /// Start an interactive native window drag (for frameless titlebars).
     DragWindow,
+    /// Start an interactive native window resize from an edge or corner.
+    DragResizeWindow(ResizeEdge),
     /// Pin or unpin the window above other windows.
     SetAlwaysOnTop(bool),
     /// Enter or leave borderless fullscreen.
@@ -1320,6 +1349,11 @@ impl Context {
         self.host_commands.push(HostCommand::DragWindow);
     }
 
+    /// Begins a native OS window resize from the given edge or corner.
+    pub fn drag_resize_window(&mut self, edge: ResizeEdge) {
+        self.host_commands.push(HostCommand::DragResizeWindow(edge));
+    }
+
     /// Pins or unpins the window above all other windows.
     pub fn set_always_on_top(&mut self, on: bool) {
         self.host_commands.push(HostCommand::SetAlwaysOnTop(on));
@@ -1374,6 +1408,10 @@ impl Context {
     /// Returns `true` if the popup `id` is open.
     pub fn popup_open(&self, id: Id) -> bool {
         self.open_popups.get(&id).copied().unwrap_or(false)
+    }
+    /// Returns `true` if any popup is currently open.
+    pub fn any_popup_open(&self) -> bool {
+        self.open_popups.values().any(|&open| open)
     }
     /// Opens or closes the popup `id`.
     pub fn set_popup(&mut self, id: Id, open: bool) {
