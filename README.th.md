@@ -1,12 +1,12 @@
 <div align="center">
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
-  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.3 — iOS 26 Liquid Glass Engine" width="100%" />
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.55 — iOS 26 Liquid Glass Engine" width="100%" />
 </a>
 
 <br/><br/>
 
-<a href="README.md">🇺🇸 English</a> &nbsp;&nbsp;·&nbsp;&nbsp; <b>🇹🇭 ภาษาไทย</b>
+<a href="README.md">🇺🇸 English</a> &nbsp;&nbsp;·&nbsp;&nbsp; <b>🇹🇭 ภาษาไทย</b> &nbsp;&nbsp;·&nbsp;&nbsp; <a href="docs/PATCH_NOTES.th.md">📝 ประวัติการพัฒนา &amp; Patch Notes</a>
 
 <br/><br/>
 
@@ -29,13 +29,14 @@
 <a href="#วิธีใช้งาน">วิธีใช้งาน</a> &nbsp;·&nbsp;
 <a href="#โครงสร้างระบบ">โครงสร้างระบบ</a> &nbsp;·&nbsp;
 <a href="#วิวัฒนาการ">วิวัฒนาการ</a> &nbsp;·&nbsp;
+<a href="docs/PATCH_NOTES.th.md">Patch Notes</a> &nbsp;·&nbsp;
 <a href="#วิธี-build">วิธี Build</a>
 
 </div>
 
 <br/>
 
-> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.6.3`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, แอนิเมชันสปริง **iOS 26**, **One-Click Web Installer ขนาด 0.83 MB** (`Zero-Wizard` / `Zero-UAC`), **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
+> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.6.55`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, มุมโค้ง **28px ผ่าน DirectComposition**, ลากหน้าต่างลื่น **144Hz–240Hz** แบบ Zero-Copy UV, แอนิเมชันสปริง **iOS 26**, **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
 
 <br/>
 
@@ -116,21 +117,21 @@
 
 <br/>
 
-| เวอร์ชัน | สถาปัตยกรรม | ขนาดตัวติดตั้ง | Tag |
-| :--- | :--- | :---: | :---: |
-| **v1.0.0** | .NET 9 / WPF (`AirPlayReceiver`) | ~142 MB | [`v1.0.0`](https://github.com/Goichi24/CastPlay/tree/v1.0.0) |
-| **v1.1.0 – v1.1.3** | .NET 9 / WPF | ~142 MB | [`v1.1.0`](https://github.com/Goichi24/CastPlay/tree/v1.1.0) – [`v1.1.3`](https://github.com/Goichi24/CastPlay/tree/v1.1.3) |
-| **v1.2.0 – v1.4.0** | .NET 9 / WPF (เปลี่ยนชื่อเป็น **CastPlay**) | ~119–143 MB | เก็บไฟล์ติดตั้งแยก |
-| **v1.4.1** | .NET 9 / WPF (เวอร์ชันสุดท้ายก่อนย้ายระบบ) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
-| **v1.5.0** | Rust + Tauri v2 + React | ~55.9 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
-| **v1.6.0** | Native Rust + wgpu Liquid Glass แท้ 100% (`rust-glass` + DXGI) | 55.8 MB | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
-| **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, รีใช้บัฟเฟอร์ DXGI และอัปเกรด Auto-Updater) | 55.8 MB | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
-| **v1.6.2** | Native Rust + wgpu (รีลอนช์อัตโนมัติแบบ Seamless หลัง Silent Update, ย้ายลง `%LocalAppData%` และเก็บกวาดไฟล์ชั่วคราว) | 55.8 MB | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
-| **v1.6.3** | Native Rust + wgpu (One-Click Web Installer `CastPlaySetup.exe`, แก้ Cold-Boot ค้างขาว, ลากปรับขนาด 8 ทิศทาง & ปรับกระจก TabBar) | 55.8 MB | [`v1.6.3`](https://github.com/Goichi24/CastPlay/tree/v1.6.3) |
-| **v1.6.5** | Native Rust + wgpu (สะท้อนพื้นหลังเรียลไทม์ขณะลาก/ย่อขยาย, ปรับขนาด Stream 8 ทิศทาง, Tray 2 ภาษา 100% & ส่ง Feedback ในแอป) | 55.8 MB | [`v1.6.5`](https://github.com/Goichi24/CastPlay/tree/v1.6.5) |
-| **v1.6.55** | **อัปเดตแพตช์ปลอดภัย (แก้จอดำบน VM/WARP, ภาพหลัก Obsidian Studio, ปรับขนาดปุ่มเลือกรูปและปุ่มเลือกสีอิสระ)** | **55.8 MB** | [`v1.6.55`](https://github.com/Goichi24/CastPlay/tree/v1.6.55) |
+| เวอร์ชัน | สถาปัตยกรรม | ขนาดตัวติดตั้ง | Patch Notes | Tag |
+| :--- | :--- | :---: | :---: | :---: |
+| **v1.0.0** | .NET 9 / WPF (`AirPlayReceiver`) | ~142 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v100--2026-12-06) | [`v1.0.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.0.0) |
+| **v1.1.0 – v1.1.3** | .NET 9 / WPF (กันเปิดซ้อน, Volume Mixer, Pause & Auto-Crop Screenshot) | ~142 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v113--2026-12-08) | [`v1.1.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.1.0) – [`v1.1.3`](https://github.com/Goichi24/CastPlay/releases/tag/v1.1.3) |
+| **v1.2.0 – v1.4.0** | .NET 9 / WPF (เปลี่ยนชื่อเป็น **CastPlay**) | ~119–143 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v120--v140--2026-12-08-ถง-2026-12-20) | Archive |
+| **v1.4.1** | .NET 9 / WPF (เวอร์ชัน WPF สุดท้าย: PIN, อัด MP4, Now Playing) | ~119 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v141--2026-12-20) | [`v1.4.1`](https://github.com/Goichi24/CastPlay/releases/tag/v1.4.1) |
+| **v1.5.0** | Rust + Tauri v2 + React (Job Objects, Rust mDNS, 2 ภาษา ไทย/อังกฤษ) | ~55.9 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v150--2026-12-22) | [`v1.5.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.5.0) |
+| **v1.6.0** | Native Rust + wgpu Liquid Glass แท้ 100% (`rust-glass` + DXGI + Zero-UAC Updater) | 55.8 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v160--2026-12-25) | [`v1.6.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.0) |
+| **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, รีใช้บัฟเฟอร์ DXGI และอัปเกรด Auto-Updater) | 55.8 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v161--2026-12-25) | [`v1.6.1`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.1) |
+| **v1.6.2** | Native Rust + wgpu (รีลอนช์อัตโนมัติแบบ Seamless หลัง Silent Update, ย้ายลง `%LocalAppData%` และเก็บกวาดไฟล์ชั่วคราว) | 55.8 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v162--2026-12-25) | [`v1.6.2`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.2) |
+| **v1.6.3** | Native Rust + wgpu (One-Click Web Installer, แก้ Cold-Boot ค้างขาว, ลากปรับขนาด 8 ทิศทาง & ปรับกระจก TabBar) | 55.8 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v163--2026-12-25) | [`v1.6.3`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.3) |
+| **v1.6.5** | Native Rust + wgpu (สะท้อนพื้นหลังเรียลไทม์ขณะลาก/ย่อขยาย, ปรับขนาด Stream 8 ทิศทาง, Tray 2 ภาษา 100% & ส่ง Feedback ในแอป) | 55.8 MB | [อ่านเพิ่ม](docs/PATCH_NOTES.th.md#v165--2026-12-25) | [`v1.6.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.5) |
+| **v1.6.55** | **มุมโค้ง 28px DirectComposition, ลาก Zero-Copy UV 144–240Hz, สปริงมอร์ฟ, แก้จอดำ VM/WARP & พื้นหลัง Obsidian Studio** | **55.8 MB** | [**อ่านเพิ่ม**](docs/PATCH_NOTES.th.md#v1655--2026-12-27) | [`v1.6.55`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.55) |
 
-ดูประวัติการเปลี่ยนแปลงทั้งหมดได้ที่ **[CHANGELOG.md](CHANGELOG.md)**
+อ่าน **ประวัติการพัฒนา, Patch Notes และรายการแก้บั๊ก (What's Fixed)** อย่างละเอียดตั้งแต่เวอร์ชันแรกได้ที่ **[docs/PATCH_NOTES.th.md](docs/PATCH_NOTES.th.md)** ([English](docs/PATCH_NOTES.md)) หรือสรุปย่อใน **[CHANGELOG.md](CHANGELOG.md)**
 
 <br/>
 

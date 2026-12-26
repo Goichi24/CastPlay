@@ -1,12 +1,12 @@
 <div align="center">
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
-  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.3 — iOS 26 Liquid Glass Engine" width="100%" />
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.55 — iOS 26 Liquid Glass Engine" width="100%" />
 </a>
 
 <br/><br/>
 
-<b>🇺🇸 English</b> &nbsp;&nbsp;·&nbsp;&nbsp; <a href="README.th.md">🇹🇭 ภาษาไทย</a>
+<b>🇺🇸 English</b> &nbsp;&nbsp;·&nbsp;&nbsp; <a href="README.th.md">🇹🇭 ภาษาไทย</a> &nbsp;&nbsp;·&nbsp;&nbsp; <a href="docs/PATCH_NOTES.md">📝 Patch Notes &amp; What's Fixed</a>
 
 <br/><br/>
 
@@ -29,13 +29,14 @@
 <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
 <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
 <a href="#evolution">Evolution</a> &nbsp;·&nbsp;
+<a href="docs/PATCH_NOTES.md">Patch Notes</a> &nbsp;·&nbsp;
 <a href="#build">Build</a>
 
 </div>
 
 <br/>
 
-> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.3`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **iOS 26 spring morphing**, a **0.83 MB One-Click Web Installer** (`Zero-Wizard` / `Zero-UAC`), adapter-bound **Rust mDNS**, and **Windows Job Objects**.
+> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.55`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **DirectComposition 28px rounded corners**, **144Hz–240Hz zero-copy UV dragging**, **iOS 26 spring morphing**, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
 
 <br/>
 
@@ -116,21 +117,21 @@
 
 <br/>
 
-| Version | Architecture | Installer | Tag |
-| :--- | :--- | :---: | :---: |
-| **v1.0.0** | .NET 9 / WPF (`AirPlayReceiver`) | ~142 MB | [`v1.0.0`](https://github.com/Goichi24/CastPlay/tree/v1.0.0) |
-| **v1.1.0 – v1.1.3** | .NET 9 / WPF | ~142 MB | [`v1.1.0`](https://github.com/Goichi24/CastPlay/tree/v1.1.0) – [`v1.1.3`](https://github.com/Goichi24/CastPlay/tree/v1.1.3) |
-| **v1.2.0 – v1.4.0** | .NET 9 / WPF (rebranded to **CastPlay**) | ~119–143 MB | Binary archive |
-| **v1.4.1** | .NET 9 / WPF (final legacy snapshot) | ~119 MB | [`v1.4.1`](https://github.com/Goichi24/CastPlay/tree/v1.4.1) |
-| **v1.5.0** | Rust + Tauri v2 + React | ~55.9 MB | [`v1.5.0`](https://github.com/Goichi24/CastPlay/tree/v1.5.0) |
-| **v1.6.0** | 100% Native Rust + wgpu Liquid Glass (`rust-glass` + DXGI) | 55.8 MB | [`v1.6.0`](https://github.com/Goichi24/CastPlay/tree/v1.6.0) |
-| **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, DXGI Buffer Reuse & Hardened Auto-Updater) | 55.8 MB | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
-| **v1.6.2** | Native Rust + wgpu (Seamless Silent Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup) | 55.8 MB | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
-| **v1.6.3** | Native Rust + wgpu (One-Click Web Installer `CastPlaySetup.exe`, Zero-Flash Cold-Boot, 8-Way Resize & Refined TabBar) | 55.8 MB | [`v1.6.3`](https://github.com/Goichi24/CastPlay/tree/v1.6.3) |
-| **v1.6.5** | Native Rust + wgpu (Real-Time Drag/Resize Desktop Refraction, 8-Way Stream Resize, 100% Bilingual Tray & In-App Feedback) | 55.8 MB | [`v1.6.5`](https://github.com/Goichi24/CastPlay/tree/v1.6.5) |
-| **v1.6.55** | **Safe Patch Update (VM/WARP Black-Screen Fix, Obsidian Studio Default, Settings UI & Accent Picker Polish)** | **55.8 MB** | [`v1.6.55`](https://github.com/Goichi24/CastPlay/tree/v1.6.55) |
+| Version | Architecture | Installer | Patch Notes | Tag |
+| :--- | :--- | :---: | :---: | :---: |
+| **v1.0.0** | .NET 9 / WPF (`AirPlayReceiver`) | ~142 MB | [Notes](docs/PATCH_NOTES.md#v100--2026-12-06) | [`v1.0.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.0.0) |
+| **v1.1.0 – v1.1.3** | .NET 9 / WPF (Single-Instance, Volume Mixer, Pause & Auto-Crop Screenshot) | ~142 MB | [Notes](docs/PATCH_NOTES.md#v113--2026-12-08) | [`v1.1.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.1.0) – [`v1.1.3`](https://github.com/Goichi24/CastPlay/releases/tag/v1.1.3) |
+| **v1.2.0 – v1.4.0** | .NET 9 / WPF (rebranded to **CastPlay**) | ~119–143 MB | [Notes](docs/PATCH_NOTES.md#v120--v140--2026-12-08-to-2026-12-20) | Archive |
+| **v1.4.1** | .NET 9 / WPF (Final WPF snapshot: PIN, MP4 Recording, Now Playing) | ~119 MB | [Notes](docs/PATCH_NOTES.md#v141--2026-12-20) | [`v1.4.1`](https://github.com/Goichi24/CastPlay/releases/tag/v1.4.1) |
+| **v1.5.0** | Rust + Tauri v2 + React (Job Objects, Rust mDNS, Bilingual TH/EN) | ~55.9 MB | [Notes](docs/PATCH_NOTES.md#v150--2026-12-22) | [`v1.5.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.5.0) |
+| **v1.6.0** | 100% Native Rust + wgpu Liquid Glass (`rust-glass` + DXGI + Zero-UAC Updater) | 55.8 MB | [Notes](docs/PATCH_NOTES.md#v160--2026-12-25) | [`v1.6.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.0) |
+| **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, DXGI Buffer Reuse & Hardened Auto-Updater) | 55.8 MB | [Notes](docs/PATCH_NOTES.md#v161--2026-12-25) | [`v1.6.1`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.1) |
+| **v1.6.2** | Native Rust + wgpu (Seamless Silent Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup) | 55.8 MB | [Notes](docs/PATCH_NOTES.md#v162--2026-12-25) | [`v1.6.2`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.2) |
+| **v1.6.3** | Native Rust + wgpu (One-Click Web Installer, Zero-Flash Cold-Boot, 8-Way Resize & Refined TabBar) | 55.8 MB | [Notes](docs/PATCH_NOTES.md#v163--2026-12-25) | [`v1.6.3`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.3) |
+| **v1.6.5** | Native Rust + wgpu (Real-Time Drag/Resize Refraction, 8-Way Stream Resize, Bilingual Tray & In-App Feedback) | 55.8 MB | [Notes](docs/PATCH_NOTES.md#v165--2026-12-25) | [`v1.6.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.5) |
+| **v1.6.55** | **DirectComposition 28px Glass, 144Hz–240Hz UV Drag, Spring Morph, VM/WARP Fix & Obsidian Studio Default** | **55.8 MB** | [**Notes**](docs/PATCH_NOTES.md#v1655--2026-12-27) | [`v1.6.55`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.55) |
 
-Full release history in **[CHANGELOG.md](CHANGELOG.md)**.
+Read the complete version-by-version **Development History, Patch Notes & What's Fixed** in **[docs/PATCH_NOTES.md](docs/PATCH_NOTES.md)** ([ภาษาไทย](docs/PATCH_NOTES.th.md)) or the summary in **[CHANGELOG.md](CHANGELOG.md)**.
 
 <br/>
 

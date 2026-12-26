@@ -2,10 +2,21 @@
 
 All notable milestones in the evolution of **CastPlay** (originally **AirPlayReceiver**).
 
+> Looking for the complete **Development History, Patch Notes & What's Fixed** log (with commit breakdowns, bug IDs, and Thai/English versions)?
+> See **[docs/PATCH_NOTES.md](docs/PATCH_NOTES.md)** (English) or **[docs/PATCH_NOTES.th.md](docs/PATCH_NOTES.th.md)** (ภาษาไทย).
+
 ---
 
 ## [v1.6.55] — 2026-12-27
-### Safe Patch Update: Software/VM Black-Screen Fix, Obsidian Studio Default & Settings UI Polish
+### DirectComposition 28px Rounded Glass, 144Hz–240Hz UV Drag, Spring Morph & Safe Patch Fixes
+- **DirectComposition GPU Anti-Aliased 28px Rounded Corners (`19facd1`, `f29876a`, `41bf2da`):**
+  - Migrated the frameless window to pure `WS_POPUP` backed by Windows **DirectComposition** (`CompositionVisual` + `WS_EX_NOREDIRECTIONBITMAP`) with deeply rounded `28px` iOS 26 corners, anti-aliased Liquid Glass rim, smooth 8-way resize, and removed redundant outer border strokes / sharp DWM corner triangles.
+- **Zero-Copy Full-Monitor UV Drag & Mailbox Present (`a674cbf`):**
+  - Switched live desktop glass refraction during dragging to zero-copy full-monitor UV sampling with `PresentMode::Mailbox` for smooth **144Hz–240Hz** window movement.
+- **Synchronized Spring Expand/Shrink Morph (`18674cc`):**
+  - Synchronized OS window expand/shrink resizing with the internal spring morph animation between Home and Settings.
+- **Feedback Worker Production Wiring & Rate-Limit Fix (`c3d1ad0`, `2be62ec`):**
+  - Wired the live Cloudflare Worker endpoint for in-app feedback and fixed `docs/feedback-worker/worker.js` to count rate limits only after GitHub issue creation succeeds.
 - **Windows 10 VM / WARP Software-Adapter Black-Screen Fix (`crates/rust-glass/src/gpu/mod.rs`, `crates/rust-glass/src/app.rs`):**
   - Added `Gpu::is_software_adapter()` pre-window check so CPU/WARP adapters (e.g. VMware Workstation Windows 10 or PCs without DX12/Vulkan drivers) automatically bypass `DirectComposition` (`CompositionVisual` + `WS_EX_NOREDIRECTIONBITMAP`) and fall back to a standard `HWND` swapchain with GDI `CreateRoundRectRgn` rounded corners and `Quality::Low`, while hardware GPUs keep full anti-aliased `DirectComposition` 28px rounded corners.
 - **Default Wallpaper Preset (`src/wallpaper.rs`, `src/models.rs`, `src/ui/mod.rs`):**
