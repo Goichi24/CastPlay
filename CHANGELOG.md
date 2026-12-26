@@ -4,6 +4,18 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.55] — 2026-12-27
+### Safe Patch Update: Software/VM Black-Screen Fix, Obsidian Studio Default & Settings UI Polish
+- **Windows 10 VM / WARP Software-Adapter Black-Screen Fix (`crates/rust-glass/src/gpu/mod.rs`, `crates/rust-glass/src/app.rs`):**
+  - Added `Gpu::is_software_adapter()` pre-window check so CPU/WARP adapters (e.g. VMware Workstation Windows 10 or PCs without DX12/Vulkan drivers) automatically bypass `DirectComposition` (`CompositionVisual` + `WS_EX_NOREDIRECTIONBITMAP`) and fall back to a standard `HWND` swapchain with GDI `CreateRoundRectRgn` rounded corners and `Quality::Low`, while hardware GPUs keep full anti-aliased `DirectComposition` 28px rounded corners.
+- **Default Wallpaper Preset (`src/wallpaper.rs`, `src/models.rs`, `src/ui/mod.rs`):**
+  - Changed the default first-run built-in wallpaper preset from `Sequoia Aurora` to **`Obsidian Studio`** (`DEFAULT_WALLPAPER_PRESET_INDEX = 3`), preserving saved indices for existing users.
+- **Settings UI Alignment & Accent Color Polish (`src/ui/settings_tab.rs`, `crates/rust-glass/src/widgets/color_picker.rs`):**
+  - Matched the **Upload PNG/JPG** (`เลือกรูป PNG/JPG`) button's exact width and Regular height to the wallpaper preset selector (`ComboBox`).
+  - Added `.size(f32)` to `ColorPicker`, enlarged the custom Accent Color picker swatch (`32px`) slightly above the recommended preset swatches (`26px`), and added clean horizontal separation (`12px` extra gap) from the recommended presets.
+
+---
+
 ## [v1.6.5] — 2026-12-25
 ### Real-Time Drag/Resize Desktop Refraction, 8-Direction Stream Mode Resize, 100% Bilingual Tray & In-App Feedback System
 - **Real-Time Live Windows Desktop Reflection During Drag & Resize (`crates/rust-glass/src/app.rs`, `src/desktop_capture.rs`, `src/main.rs` — BUG-01):**

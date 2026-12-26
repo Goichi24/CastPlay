@@ -15,15 +15,15 @@ fn main() {
         res.set("LegalCopyright", "Copyright (C) 2026 By.Goichi24");
         res.set("OriginalFilename", "CastPlay.exe");
         res.set("InternalName", "CastPlay");
-        res.set("ProductVersion", "1.6.3.0");
-        res.set("FileVersion", "1.6.3.0");
+        res.set("ProductVersion", "1.6.55.0");
+        res.set("FileVersion", "1.6.55.0");
         res.set_version_info(
             winresource::VersionInfo::PRODUCTVERSION,
-            0x0001_0006_0003_0000,
+            0x0001_0006_0037_0000,
         );
         res.set_version_info(
             winresource::VersionInfo::FILEVERSION,
-            0x0001_0006_0003_0000,
+            0x0001_0006_0037_0000,
         );
 
         if let Err(err) = res.compile() {

@@ -127,7 +127,8 @@
 | **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, DXGI Buffer Reuse & Hardened Auto-Updater) | 55.8 MB | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
 | **v1.6.2** | Native Rust + wgpu (Seamless Silent Auto-Relaunch, Forced `%LocalAppData%` Migration & Temp Cleanup) | 55.8 MB | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
 | **v1.6.3** | Native Rust + wgpu (One-Click Web Installer `CastPlaySetup.exe`, Zero-Flash Cold-Boot, 8-Way Resize & Refined TabBar) | 55.8 MB | [`v1.6.3`](https://github.com/Goichi24/CastPlay/tree/v1.6.3) |
-| **v1.6.5** | **Native Rust + wgpu (Real-Time Drag/Resize Desktop Refraction, 8-Way Stream Resize, 100% Bilingual Tray & In-App Feedback)** | **55.8 MB** | [`v1.6.5`](https://github.com/Goichi24/CastPlay/tree/v1.6.5) |
+| **v1.6.5** | Native Rust + wgpu (Real-Time Drag/Resize Desktop Refraction, 8-Way Stream Resize, 100% Bilingual Tray & In-App Feedback) | 55.8 MB | [`v1.6.5`](https://github.com/Goichi24/CastPlay/tree/v1.6.5) |
+| **v1.6.55** | **Safe Patch Update (VM/WARP Black-Screen Fix, Obsidian Studio Default, Settings UI & Accent Picker Polish)** | **55.8 MB** | [`v1.6.55`](https://github.com/Goichi24/CastPlay/tree/v1.6.55) |
 
 Full release history in **[CHANGELOG.md](CHANGELOG.md)**.
 

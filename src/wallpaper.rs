@@ -6,6 +6,8 @@ pub struct WallpaperPreset {
     pub render: fn(u32, u32) -> Vec<u8>,
 }
 
+pub const DEFAULT_WALLPAPER_PRESET_INDEX: usize = 3;
+
 pub const WALLPAPERS: &[WallpaperPreset] = &[
     WallpaperPreset { name: "Sequoia Aurora", render: render_aurora },
     WallpaperPreset { name: "Ocean Glass", render: render_ocean },

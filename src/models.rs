@@ -218,6 +218,10 @@ fn default_one() -> u32 {
     1
 }
 
+fn default_wallpaper_preset_index() -> usize {
+    crate::wallpaper::DEFAULT_WALLPAPER_PRESET_INDEX
+}
+
 /// Individual completed mirroring session record for a Recent Device.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
@@ -455,7 +459,7 @@ pub struct AirPlaySettings {
     #[serde(default = "default_true")]
     pub live_desktop_refraction: bool,
     /// Built-in wallpaper preset index when Live Desktop Refraction is OFF.
-    #[serde(default)]
+    #[serde(default = "default_wallpaper_preset_index")]
     pub wallpaper_preset_index: usize,
     /// Optional custom PNG/JPEG background wallpaper file path (empty = use built-in preset).
     #[serde(default)]
@@ -496,7 +500,7 @@ impl Default for AirPlaySettings {
             recent_devices: Vec::new(),
             auto_check_updates: true,
             live_desktop_refraction: true,
-            wallpaper_preset_index: 0,
+            wallpaper_preset_index: default_wallpaper_preset_index(),
             custom_wallpaper_path: String::new(),
         }
     }

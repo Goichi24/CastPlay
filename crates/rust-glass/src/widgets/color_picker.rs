@@ -18,18 +18,25 @@ pub fn format_rgb_hex(color: Color) -> String {
 /// A color swatch that opens a picker when clicked.
 pub struct ColorPicker<'a> {
     color: &'a mut Color,
+    size: f32,
 }
 
 impl<'a> ColorPicker<'a> {
     /// Creates a picker that edits `color`.
     pub fn new(color: &'a mut Color) -> Self {
-        Self { color }
+        Self { color, size: 28.0 }
+    }
+
+    /// Sets the diameter of the circular color picker swatch in logical points.
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size.max(16.0);
+        self
     }
 }
 
 impl Widget for ColorPicker<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let mut r = ui.allocate_response(vec2(28.0, 28.0), Sense::Click);
+        let mut r = ui.allocate_response(vec2(self.size, self.size), Sense::Click);
         ui.ctx.focusable(r.id);
         if let Some(n) = ui.access(r.id, Role::ColorWell, r.rect) {
             n.label("Color").value(format_rgb_hex(*self.color));

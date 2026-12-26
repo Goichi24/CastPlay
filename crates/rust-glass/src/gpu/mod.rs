@@ -88,6 +88,22 @@ impl Gpu {
         let i = self.adapter.get_info();
         format!("{} ({:?})", i.name, i.backend)
     }
+
+    /// Probes whether the selected adapter is a software/CPU rasterizer (e.g. WARP on VMs).
+    pub fn is_software_adapter(instance: &wgpu::Instance, low_power: bool) -> bool {
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: if low_power {
+                wgpu::PowerPreference::LowPower
+            } else {
+                wgpu::PowerPreference::HighPerformance
+            },
+            compatible_surface: None,
+            ..Default::default()
+        })) else {
+            return false;
+        };
+        adapter.get_info().device_type == wgpu::DeviceType::Cpu
+    }
 }
 
 #[repr(C)]

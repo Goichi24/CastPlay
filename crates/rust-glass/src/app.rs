@@ -245,7 +245,7 @@ pub(crate) fn run_ui(
 }
 
 #[cfg(windows)]
-fn apply_pure_popup_style(window: &Window) {
+fn apply_pure_popup_style(window: &Window, clear_rgn: bool) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::{HRGN, SetWindowRgn};
@@ -278,7 +278,9 @@ fn apply_pure_popup_style(window: &Window) {
             let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex as i32);
         }
 
-        let _ = SetWindowRgn(hwnd, HRGN::default(), false);
+        if clear_rgn {
+            let _ = SetWindowRgn(hwnd, HRGN::default(), false);
+        }
         let _ = SetWindowPos(
             hwnd,
             None,
@@ -288,6 +290,34 @@ fn apply_pure_popup_style(window: &Window) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
+    }
+}
+
+/// Applies a GDI rounded-rectangle window region when DirectComposition is unavailable
+/// (e.g. software/WARP rendering inside a VM).
+#[cfg(windows)]
+fn apply_gdi_round_region(window: &Window, width: u32, height: u32, radius_px: f32) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, HRGN, SetWindowRgn};
+
+    if width == 0 || height == 0 {
+        return;
+    }
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
+    let hwnd = HWND(h.hwnd.get() as *mut _);
+    let max_d = width.min(height) as i32;
+    let d = ((radius_px * 2.0).round() as i32).clamp(0, max_d);
+    unsafe {
+        let rgn = if d > 0 {
+            CreateRoundRectRgn(0, 0, width as i32 + 1, height as i32 + 1, d, d)
+        } else {
+            HRGN::default()
+        };
+        if SetWindowRgn(hwnd, rgn, true) == 0 && !rgn.is_invalid() {
+            let _ = DeleteObject(rgn);
+        }
     }
 }
 
@@ -467,17 +497,23 @@ impl<A: App> Host<A> {
             .with_enabled_buttons(buttons)
             // Shown after the first frame, so there is no flash.
             .with_visible(false);
+        let instance = Gpu::instance();
         #[cfg(windows)]
-        let use_dcomp_clip = !o.decorations && o.corner_radius > 0.0;
+        let is_custom_rounded = !o.decorations && o.corner_radius > 0.0;
         #[cfg(windows)]
-        if use_dcomp_clip {
+        let use_dcomp_clip = is_custom_rounded && !Gpu::is_software_adapter(&instance, o.low_power);
+        #[cfg(windows)]
+        if is_custom_rounded {
             use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-            // Disable the Win32 GDI redirection surface & DWM shadow so DirectComposition's
-            // hardware anti-aliased rounded clip renders with 100% transparent exterior corners.
+            // Disable the Win32 GDI redirection surface & DWM shadow when DirectComposition's
+            // hardware anti-aliased rounded clip is active; on software/WARP adapters (VMs),
+            // keep the standard HWND redirection surface so frames composite without a black screen.
             attrs = attrs
-                .with_no_redirection_bitmap(true)
                 .with_undecorated_shadow(false)
                 .with_corner_preference(CornerPreference::DoNotRound);
+            if use_dcomp_clip {
+                attrs = attrs.with_no_redirection_bitmap(true);
+            }
         }
         let attrs = match &o.icon {
             Some(i) => match winit::window::Icon::from_rgba(i.rgba.clone(), i.width, i.height) {
@@ -491,8 +527,8 @@ impl<A: App> Host<A> {
         };
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         #[cfg(windows)]
-        if use_dcomp_clip {
-            apply_pure_popup_style(&window);
+        if is_custom_rounded {
+            apply_pure_popup_style(&window, use_dcomp_clip);
         }
         let proxy = self.proxy.clone();
         self.ctx.set_waker(Waker(Arc::new(move || {
@@ -501,7 +537,6 @@ impl<A: App> Host<A> {
         // Must exist before the window is shown.
         let access = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
         fit_on_screen(&window);
-        let instance = Gpu::instance();
         #[cfg(windows)]
         let (mut dcomp, surface) = if use_dcomp_clip {
             if let Some(dc) = DCompClip::new(&window) {
@@ -525,6 +560,9 @@ impl<A: App> Host<A> {
         #[cfg(not(windows))]
         let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
         let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
+        if gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            self.ctx.quality = Quality::Low;
+        }
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps
             .formats
@@ -557,9 +595,13 @@ impl<A: App> Host<A> {
         config.desired_maximum_frame_latency = 2;
         surface.configure(&gpu.device, &config);
         #[cfg(windows)]
-        if let Some(dc) = &mut dcomp {
+        {
             let ppp = window.scale_factor() as f32;
-            dc.sync(config.width, config.height, self.ctx.window_corner_radius * ppp, true);
+            if let Some(dc) = &mut dcomp {
+                dc.sync(config.width, config.height, self.ctx.window_corner_radius * ppp, true);
+            } else if is_custom_rounded {
+                apply_gdi_round_region(&window, config.width, config.height, self.ctx.window_corner_radius * ppp);
+            }
         }
         let renderer = Renderer::new(&gpu, format);
         let refresh_hz = monitor_refresh_hz(&window);
@@ -734,9 +776,13 @@ impl<A: App> Host<A> {
         live.window.pre_present_notify();
         live.gpu.queue.present(frame);
         #[cfg(windows)]
-        if let Some(dcomp) = &mut live.dcomp {
+        {
             let radius_px = self.ctx.window_corner_radius * ppp;
-            dcomp.sync(target_w, target_h, radius_px, dcomp_needs_commit);
+            if let Some(dcomp) = &mut live.dcomp {
+                dcomp.sync(target_w, target_h, radius_px, dcomp_needs_commit);
+            } else if dcomp_needs_commit && !self.options.decorations && self.options.corner_radius > 0.0 {
+                apply_gdi_round_region(&live.window, target_w, target_h, radius_px);
+            }
         }
         self.presented_frame = true;
         self.last_frame_at = Instant::now();
@@ -851,8 +897,8 @@ impl<A: App> Host<A> {
                     if let Some(l) = &self.live {
                         l.window.set_visible(true);
                         #[cfg(windows)]
-                        if l.dcomp.is_some() {
-                            apply_pure_popup_style(&l.window);
+                        if l.dcomp.is_some() || (!self.options.decorations && self.options.corner_radius > 0.0) {
+                            apply_pure_popup_style(&l.window, l.dcomp.is_some());
                         }
                         l.window.set_minimized(false);
                         l.window.focus_window();
@@ -994,8 +1040,8 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     if let Some(l) = &self.live {
                         l.window.set_visible(true);
                         #[cfg(windows)]
-                        if l.dcomp.is_some() {
-                            apply_pure_popup_style(&l.window);
+                        if l.dcomp.is_some() || (!self.options.decorations && self.options.corner_radius > 0.0) {
+                            apply_pure_popup_style(&l.window, l.dcomp.is_some());
                         }
                     }
                 }

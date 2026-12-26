@@ -167,7 +167,7 @@ pub fn draw_settings_tab(
         let seg4_w = (card_w * 0.56).clamp(210.0, 348.0);
         let seg3_w = (card_w * 0.46).clamp(180.0, 258.0);
         let tint_slider_w = (card_w * 0.25).clamp(88.0, 160.0);
-        let wp_combo_w = (card_w * 0.24).clamp(112.0, 168.0);
+        let wp_ctrl_w = (card_w * 0.28).clamp(162.0, 174.0);
 
         // Native Rust Live Behind-Window Windows Desktop toggle (Capture-Safe switch)
         let mut live_desktop = settings.live_desktop_refraction;
@@ -232,7 +232,7 @@ pub fn draw_settings_tab(
                 ui.horizontal(|ui| {
                     ui.spacing = 6.0;
                     if ComboBox::new(&mut preset_idx, &wp_names)
-                        .width(wp_combo_w)
+                        .width(wp_ctrl_w)
                         .show(ui)
                     {
                         ui_state.wallpaper_idx = preset_idx;
@@ -244,7 +244,7 @@ pub fn draw_settings_tab(
                             Button::new(tr(is_en, "เลือกรูป PNG/JPG", "Upload PNG/JPG"))
                                 .icon(Icon::Photo)
                                 .prominent()
-                                .small(),
+                                .width(wp_ctrl_w),
                         )
                         .clicked()
                     {
@@ -261,7 +261,7 @@ pub fn draw_settings_tab(
 
                     if has_custom
                         && ui
-                            .add(Button::new("").icon(Icon::RotateCcw).small().width(28.0))
+                            .add(Button::icon_only(Icon::RotateCcw))
                             .clicked()
                     {
                         coord.set_custom_wallpaper_path(String::new());
@@ -428,9 +428,9 @@ pub fn draw_settings_tab(
                 ui.caption(&badge);
             });
 
-        let narrow_accent = card_w < 540.0;
+        let narrow_accent = card_w < 560.0;
         let draw_picker_controls = |ui: &mut Ui, ui_state: &mut UiState| {
-            let cp = ui.add(ColorPicker::new(&mut ui_state.custom_picker_color));
+            let cp = ui.add(ColorPicker::new(&mut ui_state.custom_picker_color).size(32.0));
             if cp.changed() {
                 let hex = color_to_hex(ui_state.custom_picker_color);
                 ui_state.hex_draft = hex.clone();
@@ -500,12 +500,13 @@ pub fn draw_settings_tab(
             }
 
             if !narrow_accent {
-                ui.space(4.0);
+                ui.space(12.0);
                 draw_picker_controls(ui, ui_state);
             }
         });
 
         if narrow_accent {
+            ui.space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing = 6.0;
                 draw_picker_controls(ui, ui_state);

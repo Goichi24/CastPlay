@@ -688,19 +688,19 @@ pub fn draw_about_tab(
         ui.strong(&rn_title);
         let notes = if is_en {
             [
-                "• Fixed real-time Windows desktop glass reflection freezing during Win32 modal drag & resize so behind-window refraction tracks 1:1 on 60/120/144/240Hz monitors",
-                "• Enabled full 8-direction interactive resizing in Windowed Stream Mode with real-time Direct3D11 video layout sync (0px edge-to-edge in F11 Full Screen)",
-                "• Completed 100% bilingual (TH/EN) localization across System Tray menu items (including Volume 100%/50%), tooltips, toasts, errors, and downloader progress",
-                "• Polished UI & performance: full Disconnect modal closing animation, dynamic Gear Bubble Morph origin with remembered Home/Settings sizes, per-tab scroll positions, click-safe Settings cards, 6-digit ColorPicker hex, debounced Set Device Name, responsive layouts, and ~30 FPS standby glow",
-                "• Renamed Settings labels to 'Set Device Name' and 'Recording', and added an in-app Send Feedback card (Cloudflare Worker -> GitHub Issues) with pre-filled GitHub fallback",
+                "• Added automatic software-adapter (WARP / VM) fallback in rust-glass: skips DirectComposition + WS_EX_NOREDIRECTIONBITMAP on CPU adapters to prevent black screens on Windows 10 VMs and driverless PCs, with GDI rounded corners and automatic Low glass quality",
+                "• Changed the default first-run built-in wallpaper preset from Sequoia Aurora to Obsidian Studio",
+                "• Matched the Upload PNG/JPG button size (width & height) identically to the wallpaper preset selector",
+                "• Improved Accent Color layout with extra visual separation and a slightly larger free ColorPicker swatch",
+                "• Safe Zero-UAC patch update with SHA-256 verification and DirectComposition GPU anti-aliased 28px rounded corners on hardware GPUs",
             ]
         } else {
             [
-                "• แก้บัคพื้นหลังกระจกจริง (Live Windows Desktop Reflection) ค้างขณะลาก/ย่อขยายหน้าต่าง ให้หักเหและไหลตามพื้นหลังจริง 1:1 แบบเรียลไทม์บนจอ 60/120/144/240Hz",
-                "• แก้บัคหน้า Stream Mode แบบหน้าต่างให้ลากขยายและย่อหน้าต่างได้อิสระครบ 8 ทิศทาง พร้อมปรับขนาดวิดีโอ Direct3D11 ตามทันทีแบบไม่มีดีเลย์ (และเต็มขอบ 100% ในโหมด F11)",
-                "• แปลภาษา System Tray (รวม Volume 100%/50%), Tooltip ครบทั้ง 5 สถานะ, Toast, Error และข้อความดาวน์โหลดครบ 100% ไม่มีภาษาไทยปนในโหมดภาษาอังกฤษ",
-                "• ปรับปรุง UI/Animation และประสิทธิภาพ: อนิเมชั่นปิด Disconnect Modal สมบูรณ์, คำนวณจุดเริ่ม Settings Bubble Morph จากตำแหน่งปุ่มเฟืองจริงพร้อมจำขนาดหน้าต่าง, แยกตำแหน่ง Scroll แต่ละแท็บ, ไม่แย่งคลิกบนการ์ดตั้งค่า, แก้ ColorPicker Hex 6 หลัก, Debounce ชื่ออุปกรณ์, Responsive Layout และลด Idle GPU เป็น ~30 FPS",
-                "• เปลี่ยนชื่อฟีเจอร์ในหน้าตั้งค่าเป็น Set Device Name และ Recording พร้อมเพิ่มระบบส่ง Feedback ในหน้า About ผ่าน Cloudflare Worker → GitHub Issues และปุ่ม Report on GitHub",
+                "• เพิ่มระบบ fallback อัตโนมัติสำหรับเครื่องที่ไม่มีการ์ดจอ DX12/Vulkan (WARP / VMware Windows 10) เพื่อแก้ปัญหาจอดำ พร้อมตัดมุมโค้งด้วย GDI และปรับคุณภาพกระจกเป็น Low อัตโนมัติเพื่อความลื่นไหล",
+                "• เปลี่ยนภาพพื้นหลังหลักเริ่มต้นสำหรับเครื่องที่ติดตั้งใหม่จาก Sequoia Aurora เป็น Obsidian Studio",
+                "• ปรับขนาดปุ่ม เลือกรูป PNG/JPG (กว้างและสูง) ให้เท่ากับปุ่มเลือกวอลเปเปอร์พอดี",
+                "• ปรับสีเน้น (Accent Color) ให้ปุ่มเลือกสีอิสระเว้นระยะห่างจากสีแนะนำและมีขนาดใหญ่กว่าสีแนะนำเล็กน้อย",
+                "• อัปเดตแพตช์ปลอดภัยแบบ Zero-UAC พร้อมตรวจเช็ค SHA-256 และคงขอบโค้ง 28px Anti-Aliased ผ่าน DirectComposition บนการ์ดจอจริง",
             ]
         };
         for note in notes {

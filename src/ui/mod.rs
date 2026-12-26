@@ -192,7 +192,7 @@ impl UiState {
             feedback_contact: String::new(),
             feedback_include_sysinfo: true,
             feedback_last_cleared_seq: 0,
-            wallpaper_idx: 0,
+            wallpaper_idx: crate::wallpaper::DEFAULT_WALLPAPER_PRESET_INDEX,
             logo_image: None,
             paused_image: None,
             paused_image_loaded: false,

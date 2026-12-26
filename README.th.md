@@ -127,7 +127,8 @@
 | **v1.6.1** | Native Rust + wgpu (Zero-Wakeup Tray, รีใช้บัฟเฟอร์ DXGI และอัปเกรด Auto-Updater) | 55.8 MB | [`v1.6.1`](https://github.com/Goichi24/CastPlay/tree/v1.6.1) |
 | **v1.6.2** | Native Rust + wgpu (รีลอนช์อัตโนมัติแบบ Seamless หลัง Silent Update, ย้ายลง `%LocalAppData%` และเก็บกวาดไฟล์ชั่วคราว) | 55.8 MB | [`v1.6.2`](https://github.com/Goichi24/CastPlay/tree/v1.6.2) |
 | **v1.6.3** | Native Rust + wgpu (One-Click Web Installer `CastPlaySetup.exe`, แก้ Cold-Boot ค้างขาว, ลากปรับขนาด 8 ทิศทาง & ปรับกระจก TabBar) | 55.8 MB | [`v1.6.3`](https://github.com/Goichi24/CastPlay/tree/v1.6.3) |
-| **v1.6.5** | **Native Rust + wgpu (สะท้อนพื้นหลังเรียลไทม์ขณะลาก/ย่อขยาย, ปรับขนาด Stream 8 ทิศทาง, Tray 2 ภาษา 100% & ส่ง Feedback ในแอป)** | **55.8 MB** | [`v1.6.5`](https://github.com/Goichi24/CastPlay/tree/v1.6.5) |
+| **v1.6.5** | Native Rust + wgpu (สะท้อนพื้นหลังเรียลไทม์ขณะลาก/ย่อขยาย, ปรับขนาด Stream 8 ทิศทาง, Tray 2 ภาษา 100% & ส่ง Feedback ในแอป) | 55.8 MB | [`v1.6.5`](https://github.com/Goichi24/CastPlay/tree/v1.6.5) |
+| **v1.6.55** | **อัปเดตแพตช์ปลอดภัย (แก้จอดำบน VM/WARP, ภาพหลัก Obsidian Studio, ปรับขนาดปุ่มเลือกรูปและปุ่มเลือกสีอิสระ)** | **55.8 MB** | [`v1.6.55`](https://github.com/Goichi24/CastPlay/tree/v1.6.55) |
 
 ดูประวัติการเปลี่ยนแปลงทั้งหมดได้ที่ **[CHANGELOG.md](CHANGELOG.md)**
 
