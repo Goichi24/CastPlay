@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
-  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.7 — iOS 26 Liquid Glass Engine" width="100%" />
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.7.0 — iOS 26 Liquid Glass Engine" width="100%" />
 </a>
 
 <br/><br/>
@@ -36,7 +36,7 @@
 
 <br/>
 
-> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.6.7`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, มุมโค้ง **28px ผ่าน DirectComposition**, ลากหน้าต่างลื่น **144Hz–240Hz** แบบ Zero-Copy UV, **Liquid Glass Droplet Lab** แต่งหยดกระจกได้ 12 ค่า, แอนิเมชันสปริง **iOS 26**, **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
+> พัฒนาโดย **[By.Goichi24](https://github.com/Goichi24)** เป็นโปรเจกต์ Portfolio นักศึกษา — วิวัฒนาการจาก **.NET 9 / WPF** (`v1.0–v1.4`) สู่ **Tauri v2** (`v1.5`) และล่าสุด **Native Rust + wgpu Liquid Glass แท้ 100% (`v1.7.0`)** ที่หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน **DXGI Desktop Duplication**, มุมโค้ง **28px ผ่าน DirectComposition**, ลากหน้าต่างลื่น **144Hz–240Hz** แบบ Zero-Copy UV, **Liquid Glass Droplet Lab** แต่งหยดกระจกได้ 12 ค่า, แอนิเมชันสปริง **iOS 26**, **Rust mDNS** เลือกการ์ดเครือข่าย และ **Windows Job Objects**
 
 <br/>
 

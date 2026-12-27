@@ -4,7 +4,7 @@
 
 **🇺🇸 English** &nbsp;&nbsp;·&nbsp;&nbsp; [🇹🇭 ภาษาไทย](PATCH_NOTES.th.md) &nbsp;&nbsp;·&nbsp;&nbsp; [🏠 README](../README.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📋 CHANGELOG](../CHANGELOG.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📦 GitHub Releases](https://github.com/Goichi24/CastPlay/releases)
 
-<sub>Complete chronological engineering log, patch notes, and bug-fix history of <b>CastPlay</b> (originally <b>AirPlayReceiver</b>) from <code>v1.0.0</code> to <code>v1.6.7</code>.</sub>
+<sub>Complete chronological engineering log, patch notes, and bug-fix history of <b>CastPlay</b> (originally <b>AirPlayReceiver</b>) from <code>v1.0.0</code> to <code>v1.7.0</code>.</sub>
 
 </div>
 
@@ -18,7 +18,7 @@ CastPlay evolved across **three major architectural generations** in pursuit of 
 | :--- | :--- | :--- | :---: | :--- |
 | **Era 1: Genesis** | `v1.0.0` – `v1.4.1` | C# / .NET 9 / WPF + Win32 Interop | `~142 MB` → `~119 MB` | Original AirPlay receiver shell wrapping external `UxPlay + GStreamer`, evolving into **CastPlay** with PIN, MP4 recording & Now Playing |
 | **Era 2: Hybrid Rust** | `v1.5.0` | Rust + Tauri v2 + Tokio + React/TS | `~55.9 MB` | Rewrote backend in Rust with **Windows Job Objects**, adapter-bound `mdns-sd`, Acrylic Liquid Glass, and bilingual TH/EN UI (cut size by >50%) |
-| **Era 3: Pure Native Rust** | `v1.6.0` – `v1.6.7` | 100% Native Rust + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | Eliminated WebView2/Node.js entirely; real-time behind-window DXGI refraction, DirectComposition 28px corners, 144Hz–240Hz Mailbox pacing, Droplet Lab, Zero-UAC Auto-Updater |
+| **Era 3: Pure Native Rust** | `v1.6.0` – `v1.7.0` | 100% Native Rust + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | Eliminated WebView2/Node.js entirely; real-time behind-window DXGI refraction, DirectComposition 28px corners, 144Hz–240Hz Mailbox pacing, Droplet Lab, Zero-UAC Auto-Updater |
 
 ---
 
@@ -26,7 +26,7 @@ CastPlay evolved across **three major architectural generations** in pursuit of 
 
 | Version | Release Date | Era | Highlights & Key Fixes | Tag / Release |
 | :--- | :---: | :--- | :--- | :---: |
-| [**v1.6.7**](#v167--2026-12-28) | 2026-12-28 | Native Rust + wgpu | Liquid Glass Droplet Lab (12 controls + 4 presets), non-modal multi-monitor drag fix, Custom Save Folder, Open Output Folder, Scroll Wheel Volume (±5%), Remember Last Settings Tab | [`v1.6.7`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.7) |
+| [**v1.7.0**](#v170--2026-12-28) | 2026-12-28 | Native Rust + wgpu | Liquid Glass Droplet Lab (12 controls + 4 presets), non-modal multi-monitor drag fix, Custom Save Folder, Open Output Folder, Scroll Wheel Volume (±5%), Remember Last Settings Tab | [`v1.7.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.0) |
 | [**v1.6.55**](#v1655--2026-12-27) | 2026-12-27 | Native Rust + wgpu | DirectComposition 28px rounded corners, zero-copy UV drag + Mailbox 144–240Hz, spring morph, VM/WARP black-screen fix, Obsidian Studio default | [`v1.6.55`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.55) |
 | [**v1.6.5**](#v165--2026-12-25) | 2026-12-25 | Native Rust + wgpu | Real-time drag/resize desktop reflection (`BUG-01`), 8-way Stream resize (`BUG-03`), 100% bilingual tray, `BUG-01`–`BUG-13` fixes, In-App Feedback | [`v1.6.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.5) |
 | [**v1.6.3**](#v163--2026-12-25) | 2026-12-25 | Native Rust + wgpu | Zero-flash cold-boot & tray restore, 8-way frameless resize, refined TabBar droplet, `0.83 MB` One-Click Web Installer | [`v1.6.3`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.3) |
@@ -48,8 +48,8 @@ CastPlay evolved across **three major architectural generations** in pursuit of 
 
 ---
 
-## [v1.6.7] — 2026-12-28
-> **Era:** Native Rust + wgpu Liquid Glass · **Tag:** [`v1.6.7`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.7) · **Installer:** `CastPlaySetup.exe` (`0.83 MB` Web Installer) · **Engine:** `v1.74`
+## [v1.7.0] — 2026-12-28
+> **Era:** Native Rust + wgpu Liquid Glass · **Tag:** [`v1.7.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.0) · **Installer:** `CastPlaySetup.exe` (`0.83 MB` Web Installer) · **Engine:** `v1.74`
 
 ### ✨ What's New
 - **Liquid Glass Droplet Lab & Hardware-Calibrated iOS 26 Optics:**

@@ -1,10 +1,10 @@
-; CastPlay v1.6.7 — Wireless Screen Mirroring for Windows 11 — All-in-One Inno Setup Installer Script
+; CastPlay v1.7.0 — Wireless Screen Mirroring for Windows 11 — All-in-One Inno Setup Installer Script
 ; Installs to %LocalAppData%\Programs\CastPlay so future in-app auto-updates require zero UAC,
 ; while cleanly migrating & sweeping away legacy Program Files\CastPlay and Program Files\AirPlay Receiver
 ; and preserving %LocalAppData%\AirPlayReceiver\settings.json.
 
 #define MyAppName "CastPlay"
-#define MyAppVersion "1.6.7"
+#define MyAppVersion "1.7.0"
 #define MyAppPublisher "By.Goichi24"
 #define MyAppExeName "CastPlay.exe"
 

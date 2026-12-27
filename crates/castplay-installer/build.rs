@@ -13,15 +13,15 @@ fn main() {
         res.set("LegalCopyright", "Copyright (C) 2026 By.Goichi24");
         res.set("OriginalFilename", "CastPlaySetup.exe");
         res.set("InternalName", "CastPlaySetup");
-        res.set("ProductVersion", "1.6.7.0");
-        res.set("FileVersion", "1.6.7.0");
+        res.set("ProductVersion", "1.7.0.0");
+        res.set("FileVersion", "1.7.0.0");
         res.set_version_info(
             winresource::VersionInfo::PRODUCTVERSION,
-            0x0001_0006_0007_0000,
+            0x0001_0007_0000_0000,
         );
         res.set_version_info(
             winresource::VersionInfo::FILEVERSION,
-            0x0001_0006_0007_0000,
+            0x0001_0007_0000_0000,
         );
 
         // Explicit `asInvoker` manifest prevents Windows Installer Detection heuristics
@@ -29,7 +29,7 @@ fn main() {
         res.set_manifest(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.6.7.0" processorArchitecture="amd64" name="By.Goichi24.CastPlay.Installer" type="win32"/>
+  <assemblyIdentity version="1.7.0.0" processorArchitecture="amd64" name="By.Goichi24.CastPlay.Installer" type="win32"/>
   <description>CastPlay One-Click Web Installer</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

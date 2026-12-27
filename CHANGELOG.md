@@ -7,7 +7,7 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
-## [v1.6.7] — 2026-12-28
+## [v1.7.0] — 2026-12-28
 ### Liquid Glass Droplet Lab, Seamless Multi-Monitor Drag, Custom Save Folder, Scroll Volume & Tab Memory
 - **Liquid Glass Droplet Lab & Hardware-Matched iOS 26 Optics (`src/models.rs`, `src/main.rs`, `src/ui/settings_tab.rs`, `crates/rust-glass`):**
   - Calibrated lifted TabBar / Slider / Toggle / Segmented droplets to real iOS 26 hardware optics (100% crystal-clear center, delicate corner-focused prism dispersion, tight top/bottom meniscus pinch, and fluid 100% liquidity bounce).

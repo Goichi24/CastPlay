@@ -4,7 +4,7 @@
 
 [🇺🇸 English](PATCH_NOTES.md) &nbsp;&nbsp;·&nbsp;&nbsp; **🇹🇭 ภาษาไทย** &nbsp;&nbsp;·&nbsp;&nbsp; [🏠 หน้าหลัก (README)](../README.th.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📋 CHANGELOG](../CHANGELOG.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📦 GitHub Releases](https://github.com/Goichi24/CastPlay/releases)
 
-<sub>บันทึกประวัติการพัฒนาเชิงเทคนิค, Patch Notes และรายการแก้บั๊กอย่างละเอียดทุกเวอร์ชันของ <b>CastPlay</b> (เดิมชื่อ <b>AirPlayReceiver</b>) ตั้งแต่ <code>v1.0.0</code> จนถึง <code>v1.6.7</code></sub>
+<sub>บันทึกประวัติการพัฒนาเชิงเทคนิค, Patch Notes และรายการแก้บั๊กอย่างละเอียดทุกเวอร์ชันของ <b>CastPlay</b> (เดิมชื่อ <b>AirPlayReceiver</b>) ตั้งแต่ <code>v1.0.0</code> จนถึง <code>v1.7.0</code></sub>
 
 </div>
 
@@ -18,7 +18,7 @@
 | :--- | :--- | :--- | :---: | :--- |
 | **ยุคที่ 1: จุดเริ่มต้น** | `v1.0.0` – `v1.4.1` | C# / .NET 9 / WPF + Win32 Interop | `~142 MB` → `~119 MB` | ตัวรับ AirPlay ยุคแรกครอบเอนจิน `UxPlay + GStreamer` ก่อนรีแบรนด์เป็น **CastPlay** และเพิ่ม PIN, อัด MP4, Now Playing |
 | **ยุคที่ 2: Hybrid Rust** | `v1.5.0` | Rust + Tauri v2 + Tokio + React/TS | `~55.9 MB` | รีไรต์ Backend เป็น Rust ทั้งหมด เพิ่ม **Windows Job Objects**, `mdns-sd` เลือกการ์ดเน็ต, กระจก Acrylic และรองรับ 2 ภาษา ไทย/อังกฤษ (ลดขนาดลง >50%) |
-| **ยุคที่ 3: Native Rust แท้** | `v1.6.0` – `v1.6.7` | Native Rust 100% + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | ตัด WebView2 และ Node.js ทิ้งทั้งหมด หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน DXGI, มุมโค้ง 28px ผ่าน DirectComposition, Droplet Lab, ลื่น 144–240Hz และ Auto-Updater ไม่เด้ง UAC |
+| **ยุคที่ 3: Native Rust แท้** | `v1.6.0` – `v1.7.0` | Native Rust 100% + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | ตัด WebView2 และ Node.js ทิ้งทั้งหมด หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน DXGI, มุมโค้ง 28px ผ่าน DirectComposition, Droplet Lab, ลื่น 144–240Hz และ Auto-Updater ไม่เด้ง UAC |
 
 ---
 
@@ -26,7 +26,7 @@
 
 | เวอร์ชัน | วันที่ปล่อย | ยุคสถาปัตยกรรม | สรุปไฮไลต์ & สิ่งที่แก้ไข | Tag / Release |
 | :--- | :---: | :--- | :--- | :---: |
-| [**v1.6.7**](#v167--2026-12-28) | 2026-12-28 | Native Rust + wgpu | Liquid Glass Droplet Lab (12 ค่า + 4 พรีเซ็ต), แก้บั๊กลากข้ามจอแบบ Non-Modal, เลือกโฟลเดอร์บันทึกเอง, ปุ่มเปิดโฟลเดอร์, สกรอลล์ปรับเสียง ±5%, จำแท็บตั้งค่าล่าสุด | [`v1.6.7`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.7) |
+| [**v1.7.0**](#v170--2026-12-28) | 2026-12-28 | Native Rust + wgpu | Liquid Glass Droplet Lab (12 ค่า + 4 พรีเซ็ต), แก้บั๊กลากข้ามจอแบบ Non-Modal, เลือกโฟลเดอร์บันทึกเอง, ปุ่มเปิดโฟลเดอร์, สกรอลล์ปรับเสียง ±5%, จำแท็บตั้งค่าล่าสุด | [`v1.7.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.0) |
 | [**v1.6.55**](#v1655--2026-12-27) | 2026-12-27 | Native Rust + wgpu | มุมโค้ง 28px ผ่าน DirectComposition, ลากหน้าต่าง Zero-Copy UV 144–240Hz, สปริงย่อขยายซิงก์, แก้จอดำบน VM/WARP, ภาพหลัก Obsidian Studio | [`v1.6.55`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.55) |
 | [**v1.6.5**](#v165--2026-12-25) | 2026-12-25 | Native Rust + wgpu | สะท้อนพื้นหลังเรียลไทม์ขณะลาก/ย่อขยาย (`BUG-01`), ปรับขนาดหน้า Stream 8 ทิศทาง (`BUG-03`), Tray 2 ภาษา 100%, แก้ `BUG-01`–`BUG-13`, ระบบส่ง Feedback ในแอป | [`v1.6.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.5) |
 | [**v1.6.3**](#v163--2026-12-25) | 2026-12-25 | Native Rust + wgpu | แก้จอกระพริบขาวตอนเปิดแอป/เรียกจาก Tray, ลากปรับขนาดหน้าต่าง 8 ทิศทาง, ปรับขนาดหยดกระจก TabBar, Web Installer ขนาด `0.83 MB` | [`v1.6.3`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.3) |
@@ -48,8 +48,8 @@
 
 ---
 
-## [v1.6.7] — 2026-12-28
-> **ยุค:** Native Rust + wgpu Liquid Glass · **Tag:** [`v1.6.7`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.7) · **ตัวติดตั้ง:** `CastPlaySetup.exe` (`0.83 MB` Web Installer) · **เอนจิน:** `v1.74`
+## [v1.7.0] — 2026-12-28
+> **ยุค:** Native Rust + wgpu Liquid Glass · **Tag:** [`v1.7.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.0) · **ตัวติดตั้ง:** `CastPlaySetup.exe` (`0.83 MB` Web Installer) · **เอนจิน:** `v1.74`
 
 ### ✨ ฟีเจอร์ใหม่และการอัปเกรด (What's New)
 - **Liquid Glass Droplet Lab และค่าแสง iOS 26 เทียบเครื่องจริง 100%:**

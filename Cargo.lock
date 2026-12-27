@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "castplay"
-version = "1.6.7"
+version = "1.7.0"
 dependencies = [
  "chrono",
  "futures-util",
@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "castplay-installer"
-version = "1.6.7"
+version = "1.7.0"
 dependencies = [
  "png",
  "serde",
