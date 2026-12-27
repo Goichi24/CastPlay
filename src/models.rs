@@ -210,6 +210,154 @@ fn default_glass_tint() -> u8 {
     30
 }
 
+pub const DEFAULT_DROPLET_DISPERSION: u8 = 50;
+pub const DEFAULT_DROPLET_CORNER_DISPERSION: u8 = 70;
+pub const DEFAULT_DROPLET_REFRACTION: u8 = 0;
+pub const DEFAULT_DROPLET_BEZEL_DEPTH: u8 = 0;
+pub const DEFAULT_DROPLET_PINCH: u8 = 60;
+pub const DEFAULT_DROPLET_ICON_WARP: u8 = 50;
+pub const DEFAULT_DROPLET_MAGNIFY: u8 = 0;
+pub const DEFAULT_DROPLET_RIM_GLOW: u8 = 20;
+pub const DEFAULT_DROPLET_DARK_EDGE: u8 = 40;
+pub const DEFAULT_DROPLET_FROST_BLUR: u8 = 0;
+pub const DEFAULT_DROPLET_SIZE: u8 = 46;
+pub const DEFAULT_DROPLET_LIQUIDITY: u8 = 100;
+
+/// Complete 12-parameter fine-grained Liquid Glass Droplet Lab profile (each 0..=100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DropletOptics {
+    pub dispersion: u8,
+    pub corner_dispersion: u8,
+    pub refraction: u8,
+    pub bezel_depth: u8,
+    pub pinch: u8,
+    pub icon_warp: u8,
+    pub magnify: u8,
+    pub rim_glow: u8,
+    pub dark_edge: u8,
+    pub frost_blur: u8,
+    pub size: u8,
+    pub liquidity: u8,
+}
+
+impl DropletOptics {
+    pub const fn ios26() -> Self {
+        Self {
+            dispersion: DEFAULT_DROPLET_DISPERSION,
+            corner_dispersion: DEFAULT_DROPLET_CORNER_DISPERSION,
+            refraction: DEFAULT_DROPLET_REFRACTION,
+            bezel_depth: DEFAULT_DROPLET_BEZEL_DEPTH,
+            pinch: DEFAULT_DROPLET_PINCH,
+            icon_warp: DEFAULT_DROPLET_ICON_WARP,
+            magnify: DEFAULT_DROPLET_MAGNIFY,
+            rim_glow: DEFAULT_DROPLET_RIM_GLOW,
+            dark_edge: DEFAULT_DROPLET_DARK_EDGE,
+            frost_blur: DEFAULT_DROPLET_FROST_BLUR,
+            size: DEFAULT_DROPLET_SIZE,
+            liquidity: DEFAULT_DROPLET_LIQUIDITY,
+        }
+    }
+
+    pub const fn crystal() -> Self {
+        Self {
+            dispersion: 0,
+            corner_dispersion: 0,
+            refraction: 50,
+            bezel_depth: 28,
+            pinch: 18,
+            icon_warp: 45,
+            magnify: 30,
+            rim_glow: 82,
+            dark_edge: 30,
+            frost_blur: 0,
+            size: 40,
+            liquidity: 45,
+        }
+    }
+
+    pub const fn prism() -> Self {
+        Self {
+            dispersion: 85,
+            corner_dispersion: 45,
+            refraction: 78,
+            bezel_depth: 52,
+            pinch: 48,
+            icon_warp: 82,
+            magnify: 55,
+            rim_glow: 88,
+            dark_edge: 52,
+            frost_blur: 0,
+            size: 62,
+            liquidity: 65,
+        }
+    }
+
+    pub const fn jelly() -> Self {
+        Self {
+            dispersion: 45,
+            corner_dispersion: 35,
+            refraction: 68,
+            bezel_depth: 44,
+            pinch: 38,
+            icon_warp: 70,
+            magnify: 72,
+            rim_glow: 78,
+            dark_edge: 45,
+            frost_blur: 0,
+            size: 75,
+            liquidity: 95,
+        }
+    }
+}
+
+fn default_droplet_dispersion() -> u8 {
+    DEFAULT_DROPLET_DISPERSION
+}
+
+fn default_droplet_corner_dispersion() -> u8 {
+    DEFAULT_DROPLET_CORNER_DISPERSION
+}
+
+fn default_droplet_refraction() -> u8 {
+    DEFAULT_DROPLET_REFRACTION
+}
+
+fn default_droplet_bezel_depth() -> u8 {
+    DEFAULT_DROPLET_BEZEL_DEPTH
+}
+
+fn default_droplet_pinch() -> u8 {
+    DEFAULT_DROPLET_PINCH
+}
+
+fn default_droplet_icon_warp() -> u8 {
+    DEFAULT_DROPLET_ICON_WARP
+}
+
+fn default_droplet_magnify() -> u8 {
+    DEFAULT_DROPLET_MAGNIFY
+}
+
+fn default_droplet_rim_glow() -> u8 {
+    DEFAULT_DROPLET_RIM_GLOW
+}
+
+fn default_droplet_dark_edge() -> u8 {
+    DEFAULT_DROPLET_DARK_EDGE
+}
+
+fn default_droplet_frost_blur() -> u8 {
+    DEFAULT_DROPLET_FROST_BLUR
+}
+
+fn default_droplet_size() -> u8 {
+    DEFAULT_DROPLET_SIZE
+}
+
+fn default_droplet_liquidity() -> u8 {
+    DEFAULT_DROPLET_LIQUIDITY
+}
+
 fn default_stream_volume() -> u8 {
     100
 }
@@ -424,6 +572,42 @@ pub struct AirPlaySettings {
     /// Continuous glass tint intensity 0..=100 (balances clarity & text contrast over wallpapers).
     #[serde(default = "default_glass_tint")]
     pub glass_tint: u8,
+    /// Liquid Glass Droplet Lab: chromatic rainbow dispersion 0..=100 (35 = iOS 26 default).
+    #[serde(default = "default_droplet_dispersion")]
+    pub droplet_dispersion: u8,
+    /// Liquid Glass Droplet Lab: corner prism concentration 0..=100 (35 = iOS 26 default).
+    #[serde(default = "default_droplet_corner_dispersion")]
+    pub droplet_corner_dispersion: u8,
+    /// Liquid Glass Droplet Lab: bezel lens refraction strength 0..=100 (60 = iOS 26 default).
+    #[serde(default = "default_droplet_refraction")]
+    pub droplet_refraction: u8,
+    /// Liquid Glass Droplet Lab: refracting bezel width 0..=100 (35 = iOS 26 default).
+    #[serde(default = "default_droplet_bezel_depth")]
+    pub droplet_bezel_depth: u8,
+    /// Liquid Glass Droplet Lab: top/bottom meniscus edge pinch 0..=100 (30 = iOS 26 default).
+    #[serde(default = "default_droplet_pinch")]
+    pub droplet_pinch: u8,
+    /// Liquid Glass Droplet Lab: icon & label rim warp strength 0..=100 (60 = iOS 26 default).
+    #[serde(default = "default_droplet_icon_warp")]
+    pub droplet_icon_warp: u8,
+    /// Liquid Glass Droplet Lab: convex lens magnification 0..=100 (40 = 1.06x iOS 26 default).
+    #[serde(default = "default_droplet_magnify")]
+    pub droplet_magnify: u8,
+    /// Liquid Glass Droplet Lab: specular rim brightness 0..=100 (72 = iOS 26 default).
+    #[serde(default = "default_droplet_rim_glow")]
+    pub droplet_rim_glow: u8,
+    /// Liquid Glass Droplet Lab: dark refractive contact edge 0..=100 (42 = iOS 26 default).
+    #[serde(default = "default_droplet_dark_edge")]
+    pub droplet_dark_edge: u8,
+    /// Liquid Glass Droplet Lab: inner droplet frost/blur 0..=100 (0 = 100% crystal clear).
+    #[serde(default = "default_droplet_frost_blur")]
+    pub droplet_frost_blur: u8,
+    /// Liquid Glass Droplet Lab: lifted droplet size / protrusion 0..=100 (45 = 70pt iOS 26 default).
+    #[serde(default = "default_droplet_size")]
+    pub droplet_size: u8,
+    /// Liquid Glass Droplet Lab: elastic jelly bounce / liquidity 0..=100 (55 = iOS 26 default).
+    #[serde(default = "default_droplet_liquidity")]
+    pub droplet_liquidity: u8,
     /// UI language preference: Auto (OS region), th, or en.
     #[serde(default)]
     pub language: AppLanguage,
@@ -464,6 +648,12 @@ pub struct AirPlaySettings {
     /// Optional custom PNG/JPEG background wallpaper file path (empty = use built-in preset).
     #[serde(default)]
     pub custom_wallpaper_path: String,
+    /// Optional custom output folder for both Screenshots and MP4 Recordings (empty = OS defaults).
+    #[serde(default)]
+    pub custom_save_dir: String,
+    /// Last active Settings tab ("settings", "guide", "system", "about", "licenses").
+    #[serde(default)]
+    pub last_settings_tab: String,
 }
 
 impl Default for AirPlaySettings {
@@ -489,6 +679,18 @@ impl Default for AirPlaySettings {
             glass_opacity: default_glass_opacity(),
             glass_material_style: GlassMaterialStyle::Regular,
             glass_tint: default_glass_tint(),
+            droplet_dispersion: default_droplet_dispersion(),
+            droplet_corner_dispersion: default_droplet_corner_dispersion(),
+            droplet_refraction: default_droplet_refraction(),
+            droplet_bezel_depth: default_droplet_bezel_depth(),
+            droplet_pinch: default_droplet_pinch(),
+            droplet_icon_warp: default_droplet_icon_warp(),
+            droplet_magnify: default_droplet_magnify(),
+            droplet_rim_glow: default_droplet_rim_glow(),
+            droplet_dark_edge: default_droplet_dark_edge(),
+            droplet_frost_blur: default_droplet_frost_blur(),
+            droplet_size: default_droplet_size(),
+            droplet_liquidity: default_droplet_liquidity(),
             language: AppLanguage::Auto,
             accent_color: String::new(),
             stream_volume: default_stream_volume(),
@@ -502,6 +704,8 @@ impl Default for AirPlaySettings {
             live_desktop_refraction: true,
             wallpaper_preset_index: default_wallpaper_preset_index(),
             custom_wallpaper_path: String::new(),
+            custom_save_dir: String::new(),
+            last_settings_tab: String::new(),
         }
     }
 }
@@ -548,6 +752,38 @@ impl AirPlaySettings {
         None
     }
 
+    /// Validates a user-provided custom output directory path.
+    /// Returns `Ok(None)` for empty input (use OS defaults), `Ok(Some(PathBuf))` for a safe
+    /// absolute path, or `Err(...)` for null-bytes, control characters, or relative paths.
+    pub fn validate_custom_save_dir(raw: &str) -> Result<Option<std::path::PathBuf>, &'static str> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.chars().any(|c| c == '\0' || c.is_control()) {
+            return Err("invalid_chars");
+        }
+        let path = std::path::Path::new(trimmed);
+        if !path.is_absolute() {
+            return Err("relative_path");
+        }
+        // Reject Windows device namespace prefixes (\\.\ or \\?\) for safety
+        if trimmed.starts_with(r"\\.\") || trimmed.starts_with(r"\\?\") {
+            return Err("device_prefix");
+        }
+        Ok(Some(path.to_path_buf()))
+    }
+
+    /// Normalizes a persisted Settings tab name to one of the known tab identifiers.
+    pub fn normalize_settings_tab(raw: &str) -> String {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "settings" | "guide" | "system" | "about" | "licenses" => {
+                raw.trim().to_ascii_lowercase()
+            }
+            _ => String::new(),
+        }
+    }
+
     /// Sanitizes loaded or updated settings in place.
     pub fn sanitize(&mut self) {
         if self.device_name.trim().is_empty() {
@@ -570,12 +806,46 @@ impl AirPlaySettings {
         self.access_pin = Self::normalize_pin(&self.access_pin);
         self.glass_opacity = self.glass_opacity.min(100);
         self.glass_tint = self.glass_tint.min(100);
+        self.droplet_dispersion = self.droplet_dispersion.min(100);
+        self.droplet_corner_dispersion = self.droplet_corner_dispersion.min(100);
+        self.droplet_refraction = self.droplet_refraction.min(100);
+        self.droplet_bezel_depth = self.droplet_bezel_depth.min(100);
+        self.droplet_pinch = self.droplet_pinch.min(100);
+        self.droplet_icon_warp = self.droplet_icon_warp.min(100);
+        self.droplet_magnify = self.droplet_magnify.min(100);
+        self.droplet_rim_glow = self.droplet_rim_glow.min(100);
+        self.droplet_dark_edge = self.droplet_dark_edge.min(100);
+        self.droplet_frost_blur = self.droplet_frost_blur.min(100);
+        self.droplet_size = self.droplet_size.min(100);
+        self.droplet_liquidity = self.droplet_liquidity.min(100);
         self.preferred_network_interface = self.preferred_network_interface.trim().to_string();
         self.accent_color = Self::normalize_hex_color(&self.accent_color).unwrap_or_default();
         self.stream_volume = self.stream_volume.min(100);
         self.target_monitor = self.target_monitor.trim().to_string();
+        self.custom_save_dir = match Self::validate_custom_save_dir(&self.custom_save_dir) {
+            Ok(Some(p)) => p.to_string_lossy().to_string(),
+            _ => String::new(),
+        };
+        self.last_settings_tab = Self::normalize_settings_tab(&self.last_settings_tab);
         if self.recent_devices.len() > 10 {
             self.recent_devices.truncate(10);
+        }
+    }
+
+    pub fn droplet_optics(&self) -> DropletOptics {
+        DropletOptics {
+            dispersion: self.droplet_dispersion,
+            corner_dispersion: self.droplet_corner_dispersion,
+            refraction: self.droplet_refraction,
+            bezel_depth: self.droplet_bezel_depth,
+            pinch: self.droplet_pinch,
+            icon_warp: self.droplet_icon_warp,
+            magnify: self.droplet_magnify,
+            rim_glow: self.droplet_rim_glow,
+            dark_edge: self.droplet_dark_edge,
+            frost_blur: self.droplet_frost_blur,
+            size: self.droplet_size,
+            liquidity: self.droplet_liquidity,
         }
     }
 }

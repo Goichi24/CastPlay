@@ -19,18 +19,27 @@ pub struct TabBar<'a> {
     tabs: &'a [(Icon, &'a str)],
     pitch: f32,
     pill_w: f32,
+    blob_extra_w: f32,
+    blob_h: f32,
 }
 
 impl<'a> TabBar<'a> {
     /// Creates a tab bar with an icon and a label per tab.
     pub fn new(selected: &'a mut usize, tabs: &'a [(Icon, &'a str)]) -> Self {
-        Self { selected, tabs, pitch: 77.0, pill_w: 86.0 }
+        Self { selected, tabs, pitch: 77.0, pill_w: 86.0, blob_extra_w: 18.0, blob_h: 70.0 }
     }
 
     /// Custom horizontal spacing between tab centers and resting pill width (for wider labels).
     pub fn spacing(mut self, pitch: f32, pill_w: f32) -> Self {
         self.pitch = pitch;
         self.pill_w = pill_w;
+        self
+    }
+
+    /// Custom lifted optical droplet dimensions (`extra_w` added to `pill_w`, total `height` in pt).
+    pub fn droplet_size(mut self, extra_w: f32, height: f32) -> Self {
+        self.blob_extra_w = extra_w.clamp(4.0, 40.0);
+        self.blob_h = height.clamp(58.0, 88.0);
         self
     }
 
@@ -43,9 +52,8 @@ impl<'a> TabBar<'a> {
         let pitch = self.pitch;
         let pill = vec2(self.pill_w, 54.0);
         let pad = 4.0;
-        // Compact iOS 26 crystal droplet protruding subtly above & below the bar
-        // so real content & bar edges refract crisply without feeling oversized.
-        let blob = vec2(self.pill_w + 14.0, 68.0);
+        // Authentic iOS 26 crystal droplet (user-tunable via `.droplet_size(...)`).
+        let blob = vec2(self.pill_w + self.blob_extra_w, self.blob_h);
         let size = vec2(pitch * (n - 1) as f32, 0.0) + pill + Vec2::splat(pad * 2.0);
         let bar = Rect::from_center_size(center, size).snap(ctx.pixels_per_point);
         let center = bar.center();
@@ -149,25 +157,26 @@ impl<'a> TabBar<'a> {
         let s = a.surface();
         let accent = ctx.theme.accent;
         let accent = if a.darkness > 0.5 { accent.lerp(Color::WHITE, 0.14) } else { accent };
-        // Pure 100% optical crystal droplet matching real iPhone iOS 26 hardware:
-        // strong edge pinch, genuine corner chromatic dispersion, razor-sharp specular + dark contact rim.
+        // Pure crystal-clear iOS 26 convex water droplet respecting live `ctx.theme.blob` tuning
+        // (blur, rim, dark_edge, refraction, pinch, magnify, dispersion, liquidity).
         let mut m = ctx.theme.blob;
-        m.blur = 0.0;
         m.light_range = (0.0, 1.0);
         m.dark_range = (0.0, 1.0);
-        m.rim = m.rim.max(1.15);
-        m.rim_width = 0.85;
-        m.rim_base = 0.32;
-        m.dark_edge = m.dark_edge.max(0.52);
-        m.inner_glow = 0.14;
         let mut lens =
-            Glass::new(drop, round, m).presence(lift).glow(glow_at, glow * lerp(0.45, 0.16, a.darkness));
+            Glass::new(drop, round, m).presence(lift).glow(glow_at, glow * lerp(0.14, 0.07, a.darkness));
         lens.light_bend = f.bend;
-        // Pass 2: Accent icons & text bend and flare vividly along the curved glass rim!
+        // Pass 2: Pure optical rim refraction for accent icons & text — no double rim/haze!
         let mut wm = ctx.theme.blob_labels;
         wm.blur = 0.0;
         wm.light_range = (0.0, 1.0);
         wm.dark_range = (0.0, 1.0);
+        wm.rim = 0.0;
+        wm.rim_width = 0.0;
+        wm.rim_base = 0.0;
+        wm.dark_edge = 0.0;
+        wm.inner_glow = 0.0;
+        wm.inner_shadow = 0.0;
+        wm.shadow = 0.0;
         let mut warp = Glass::new(drop, round, wm).presence(lift);
         warp.light_bend = f.bend;
         let inside = body.expand(-2.5);
@@ -176,9 +185,9 @@ impl<'a> TabBar<'a> {
 
         let mut p = ctx.painter(layer, Rect::EVERYTHING);
         p.glass(&g);
-        // Resting pill shade fades cleanly to 0% as the droplet lifts into pure crystal glass.
+        // Resting pill shade fades rapidly to 0% as the droplet lifts into pure crystal glass.
         let pill = Color::black(lerp(0.08, 0.42, a.darkness));
-        let rest_alpha = (1.0 - lift * 1.65).max(0.0);
+        let rest_alpha = (1.0 - lift * 2.0).max(0.0);
         if rest_alpha > 0.002 {
             p.fill(drop, round, pill.fade(rest_alpha));
         }

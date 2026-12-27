@@ -96,7 +96,7 @@ pub fn auto_crop_black_bars(source: &DynamicImage) -> DynamicImage {
 }
 
 /// Saves an image to PNG or JPEG based on the file extension.
-pub fn save_image_to_path(img: &DynamicImage, path: &Path) -> Result<(u32, u32), String> {
+pub fn save_image_to_path(img: &DynamicImage, path: &Path, is_en: bool) -> Result<(u32, u32), String> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -104,15 +104,30 @@ pub fn save_image_to_path(img: &DynamicImage, path: &Path) -> Result<(u32, u32),
         .unwrap_or_else(|| "png".to_string());
 
     if ext == "jpg" || ext == "jpeg" {
-        let mut out = std::fs::File::create(path)
-            .map_err(|e| format!("ไม่สามารถสร้างไฟล์ภาพได้: {e}"))?;
+        let mut out = std::fs::File::create(path).map_err(|e| {
+            if is_en {
+                format!("Unable to create image file: {e}")
+            } else {
+                format!("ไม่สามารถสร้างไฟล์ภาพได้: {e}")
+            }
+        })?;
         let rgb = img.to_rgb8();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95);
-        enc.encode_image(&rgb)
-            .map_err(|e| format!("ไม่สามารถบันทึกไฟล์ JPEG ได้: {e}"))?;
+        enc.encode_image(&rgb).map_err(|e| {
+            if is_en {
+                format!("Unable to save JPEG file: {e}")
+            } else {
+                format!("ไม่สามารถบันทึกไฟล์ JPEG ได้: {e}")
+            }
+        })?;
     } else {
-        img.save_with_format(path, ImageFormat::Png)
-            .map_err(|e| format!("ไม่สามารถบันทึกไฟล์ PNG ได้: {e}"))?;
+        img.save_with_format(path, ImageFormat::Png).map_err(|e| {
+            if is_en {
+                format!("Unable to save PNG file: {e}")
+            } else {
+                format!("ไม่สามารถบันทึกไฟล์ PNG ได้: {e}")
+            }
+        })?;
     }
 
     Ok(img.dimensions())
@@ -211,6 +226,86 @@ pub fn get_downloads_folder_path() -> PathBuf {
     std::env::temp_dir()
 }
 
+/// Result of resolving an output directory against `custom_save_dir` with fallback safety.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedOutputDir {
+    pub path: PathBuf,
+    pub fell_back: bool,
+}
+
+/// Verifies that `dir` exists (creating it if missing) and is writable by creating and
+/// immediately removing a tiny PID-scoped probe file.
+fn ensure_writable_dir(dir: &Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() || !dir.is_dir() {
+        return false;
+    }
+    let probe = dir.join(format!(".castplay_write_probe_{}", std::process::id()));
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&probe)
+        .is_ok();
+    if created {
+        let _ = std::fs::remove_file(&probe);
+    }
+    created
+}
+
+/// Resolves the output directory for Screenshots or Recordings:
+/// - Empty `custom_save_dir` -> returns `default_dir` (`fell_back = false`).
+/// - Valid absolute writable `custom_save_dir` -> creates if needed and returns it (`fell_back = false`).
+/// - Invalid, relative, null-byte, or unwritable `custom_save_dir` -> falls back safely to `default_dir` (`fell_back = true`).
+pub fn resolve_output_dir(custom_save_dir: &str, default_dir: PathBuf) -> ResolvedOutputDir {
+    let trimmed = custom_save_dir.trim();
+    if trimmed.is_empty() {
+        let _ = std::fs::create_dir_all(&default_dir);
+        return ResolvedOutputDir {
+            path: default_dir,
+            fell_back: false,
+        };
+    }
+
+    if let Ok(Some(custom_path)) = crate::models::AirPlaySettings::validate_custom_save_dir(trimmed)
+    {
+        if ensure_writable_dir(&custom_path) {
+            return ResolvedOutputDir {
+                path: custom_path,
+                fell_back: false,
+            };
+        }
+    }
+
+    let _ = std::fs::create_dir_all(&default_dir);
+    ResolvedOutputDir {
+        path: default_dir,
+        fell_back: true,
+    }
+}
+
+/// Safely opens `dir` in Windows Explorer by passing the path as a separate argument to
+/// `explorer.exe` (never via `cmd /c` or shell interpolation).
+pub fn open_folder_in_explorer(dir: &Path) -> Result<(), String> {
+    let text = dir.to_string_lossy();
+    if text.trim().is_empty() || text.chars().any(|c| c == '\0' || c.is_control()) {
+        return Err("Invalid directory path".to_string());
+    }
+    let _ = std::fs::create_dir_all(dir);
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +336,41 @@ mod tests {
         }
         let cropped = auto_crop_black_bars(&DynamicImage::ImageRgba8(rgba));
         assert_eq!(cropped.dimensions(), (300, 200));
+    }
+
+    #[test]
+    fn resolve_output_dir_validates_and_falls_back_safely() {
+        let fallback = std::env::temp_dir().join(format!(
+            "castplay_test_fallback_{}",
+            std::process::id()
+        ));
+        let custom = std::env::temp_dir().join(format!(
+            "castplay_test_custom_{}",
+            std::process::id()
+        ));
+
+        // 1) Empty custom_save_dir -> default without fallback flag
+        let r_empty = resolve_output_dir("", fallback.clone());
+        assert_eq!(r_empty.path, fallback);
+        assert!(!r_empty.fell_back);
+
+        // 2) Relative path -> rejected, falls back with fell_back = true
+        let r_rel = resolve_output_dir("relative\\folder", fallback.clone());
+        assert_eq!(r_rel.path, fallback);
+        assert!(r_rel.fell_back);
+
+        // 3) Null byte -> rejected, falls back with fell_back = true
+        let r_null = resolve_output_dir("C:\\Temp\0bad", fallback.clone());
+        assert_eq!(r_null.path, fallback);
+        assert!(r_null.fell_back);
+
+        // 4) Valid absolute writable dir -> created and used
+        let r_ok = resolve_output_dir(&custom.to_string_lossy(), fallback.clone());
+        assert_eq!(r_ok.path, custom);
+        assert!(!r_ok.fell_back);
+        assert!(custom.is_dir());
+
+        let _ = std::fs::remove_dir_all(&fallback);
+        let _ = std::fs::remove_dir_all(&custom);
     }
 }

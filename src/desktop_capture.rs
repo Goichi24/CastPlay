@@ -658,35 +658,14 @@ fn bgra_row_to_rgba_step2(src: &[u8], dst: &mut [u8]) {
 /// GDI fallback (`GetDC(NULL)` + `BitBlt`) capturing the monitor containing `client_rect`.
 /// On Windows 10 2004+ / Windows 11, `WDA_EXCLUDEFROMCAPTURE` excludes CastPlay from `BitBlt` too.
 #[cfg(windows)]
-fn capture_gdi_fallback(client_rect: PhysRect, shared: &SharedState) -> Option<CapturedBackdrop> {
-    use windows::Win32::Foundation::POINT;
+fn capture_gdi_rect(src_x: i32, src_y: i32, cap_w: i32, cap_h: i32, shared: &SharedState) -> Option<CapturedBackdrop> {
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
-        MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC, SRCCOPY, SelectObject,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
     };
 
-    let cx = client_rect.left + client_rect.width / 2;
-    let cy = client_rect.top + client_rect.height / 2;
-    let (src_x, src_y, cap_w, cap_h) = unsafe {
-        let hmon = MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetMonitorInfoW(hmon, &mut info).as_bool() {
-            let r = info.rcMonitor;
-            (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1))
-        } else {
-            (
-                client_rect.left - CAPTURE_PAD_PX,
-                client_rect.top - CAPTURE_PAD_PX,
-                (client_rect.width + CAPTURE_PAD_PX * 2).max(1),
-                (client_rect.height + CAPTURE_PAD_PX * 2).max(1),
-            )
-        }
-    };
-
+    let cap_w = cap_w.max(1);
+    let cap_h = cap_h.max(1);
     unsafe {
         let screen_dc = GetDC(None);
         if screen_dc.is_invalid() {
@@ -758,6 +737,59 @@ fn capture_gdi_fallback(client_rect: PhysRect, shared: &SharedState) -> Option<C
     }
 }
 
+/// Captures a tight virtual-desktop region around `client_rect` across ALL monitors seamlessly
+/// (eliminates edge-clamping glitch stripes while dragging CastPlay across monitor boundaries).
+#[cfg(windows)]
+fn capture_gdi_window_region(client_rect: PhysRect, shared: &SharedState) -> Option<CapturedBackdrop> {
+    let pad = CAPTURE_PAD_PX * 3;
+    capture_gdi_rect(
+        client_rect.left - pad,
+        client_rect.top - pad,
+        client_rect.width + pad * 2,
+        client_rect.height + pad * 2,
+        shared,
+    )
+}
+
+#[cfg(windows)]
+fn capture_gdi_fallback(client_rect: PhysRect, shared: &SharedState) -> Option<CapturedBackdrop> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+
+    let cx = client_rect.left + client_rect.width / 2;
+    let cy = client_rect.top + client_rect.height / 2;
+    let (src_x, src_y, cap_w, cap_h) = unsafe {
+        let hmon = MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut info).as_bool() {
+            let r = info.rcMonitor;
+            (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1))
+        } else {
+            (
+                client_rect.left - CAPTURE_PAD_PX,
+                client_rect.top - CAPTURE_PAD_PX,
+                (client_rect.width + CAPTURE_PAD_PX * 2).max(1),
+                (client_rect.height + CAPTURE_PAD_PX * 2).max(1),
+            )
+        }
+    };
+
+    capture_gdi_rect(src_x, src_y, cap_w, cap_h, shared)
+}
+
+#[cfg(windows)]
+fn rect_straddles_monitor(rect: PhysRect, mon: windows::Win32::Foundation::RECT) -> bool {
+    rect.left - CAPTURE_PAD_PX < mon.left
+        || rect.left + rect.width + CAPTURE_PAD_PX > mon.right
+        || rect.top - CAPTURE_PAD_PX < mon.top
+        || rect.top + rect.height + CAPTURE_PAD_PX > mon.bottom
+}
+
 #[cfg(windows)]
 fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
     let mut session: Option<DxgiOutputSession> = None;
@@ -813,11 +845,19 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
         let cx = rect.left + rect.width / 2;
         let cy = rect.top + rect.height / 2;
 
-        // If user dragged CastPlay onto another monitor, reopen DXGI on that monitor.
+        // If user dragged CastPlay onto another monitor, immediately seed the new monitor's
+        // backdrop via fast GDI BitBlt BEFORE reopening DXGI (eliminates the 100–250ms stale
+        // monitor / UV-clamp glitch while DXGI reinitializes on the destination monitor).
         if let Some(s) = &session {
             if !s.contains_point(cx, cy) {
                 session = None;
                 published_for_session = false;
+                if let Some(backdrop) = capture_gdi_window_region(rect, &shared) {
+                    last_gdi_at = Instant::now();
+                    last_publish_at = last_gdi_at;
+                    shared.publish_frame(backdrop);
+                    waker.wake();
+                }
             }
         }
 
@@ -836,6 +876,28 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
         if cur_moved != last_moved_seq {
             last_moved_seq = cur_moved;
             recent_move_until = now + Duration::from_millis(250);
+        }
+
+        // While the window straddles two monitors (e.g. halfway across a multi-monitor seam),
+        // single-monitor DXGI textures cannot cover both monitors at once and would clamp UVs.
+        // Seamlessly bridge the crossing with a fast virtual-desktop GDI region capture!
+        let straddling = session
+            .as_ref()
+            .is_some_and(|s| rect_straddles_monitor(rect, s.monitor_rect));
+        if straddling {
+            published_for_session = false;
+            if Instant::now() >= last_gdi_at + Duration::from_millis(16) {
+                last_gdi_at = Instant::now();
+                if let Some(backdrop) = capture_gdi_window_region(rect, &shared) {
+                    last_publish_at = last_gdi_at;
+                    shared.publish_frame(backdrop);
+                    waker.wake();
+                }
+            } else {
+                let guard = shared.wake_lock.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = shared.wake_cv.wait_timeout(guard, Duration::from_millis(12));
+            }
+            continue;
         }
 
         if let Some(s) = &mut session {
@@ -863,10 +925,11 @@ fn capture_loop(hwnd_raw: isize, shared: Arc<SharedState>, waker: Waker) {
                         }
                     } else if !s.has_frame
                         && !published_for_session
-                        && Instant::now() >= last_gdi_at + Duration::from_millis(80)
+                        && Instant::now() >= last_gdi_at + Duration::from_millis(24)
                     {
                         // Before DXGI delivers its very first desktop update (completely static
-                        // desktop at launch), seed ONE full-monitor frame via GDI immediately!
+                        // desktop at launch or after switching monitors), seed ONE full-monitor
+                        // frame via GDI immediately!
                         last_gdi_at = Instant::now();
                         if let Some(backdrop) = capture_gdi_fallback(rect, &shared) {
                             published_for_session = true;

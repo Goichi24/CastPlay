@@ -108,12 +108,22 @@ impl GearTabId {
     }
 
     pub fn from_name(name: &str) -> Self {
-        match name {
+        match name.trim().to_ascii_lowercase().as_str() {
             "guide" => GearTabId::Guide,
             "system" => GearTabId::System,
             "about" => GearTabId::About,
             "licenses" => GearTabId::Licenses,
             _ => GearTabId::Settings,
+        }
+    }
+
+    pub fn as_name(self) -> &'static str {
+        match self {
+            GearTabId::Settings => "settings",
+            GearTabId::Guide => "guide",
+            GearTabId::System => "system",
+            GearTabId::About => "about",
+            GearTabId::Licenses => "licenses",
         }
     }
 }
@@ -156,6 +166,9 @@ pub struct UiState {
     // Wallpaper preset index when user disables Live Desktop (Capture-Safe mode)
     pub wallpaper_idx: usize,
 
+    // Debounced persist deadline for scroll-wheel volume adjustments on Stream Topbar
+    pub volume_scroll_persist_at: Option<std::time::Instant>,
+
     // Cached GPU textures
     pub logo_image: Option<ImageId>,
     pub paused_image: Option<ImageId>,
@@ -193,6 +206,7 @@ impl UiState {
             feedback_include_sysinfo: true,
             feedback_last_cleared_seq: 0,
             wallpaper_idx: crate::wallpaper::DEFAULT_WALLPAPER_PRESET_INDEX,
+            volume_scroll_persist_at: None,
             logo_image: None,
             paused_image: None,
             paused_image_loaded: false,
@@ -343,6 +357,62 @@ pub fn pick_wallpaper_image_dialog(is_en: bool) -> Option<String> {
 
 #[cfg(not(windows))]
 pub fn pick_wallpaper_image_dialog(_is_en: bool) -> Option<String> {
+    None
+}
+
+/// Opens the native Windows Folder Picker (`IFileOpenDialog` with `FOS_PICKFOLDERS`).
+/// Call from a background thread so the GPU UI remains 100% responsive.
+#[cfg(windows)]
+pub fn pick_folder_dialog(is_en: bool) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+        SIGDN_FILESYSPATH,
+    };
+
+    unsafe {
+        let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let result = (|| -> Option<String> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let opts = dialog.GetOptions().ok()?;
+            dialog
+                .SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
+                .ok()?;
+            let title_str = if is_en {
+                "Choose Output Folder for Screenshots & Recordings\0"
+            } else {
+                "เลือกโฟลเดอร์สำหรับบันทึกภาพหน้าจอและวิดีโอ\0"
+            };
+            let title: Vec<u16> = title_str.encode_utf16().collect();
+            let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
+            if dialog.Show(None).is_err() {
+                return None;
+            }
+            let item = dialog.GetResult().ok()?;
+            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let path = pwstr.to_string().ok()?;
+            CoTaskMemFree(Some(pwstr.0 as *const _));
+            let trimmed = path.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        })();
+        if com_init {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+#[cfg(not(windows))]
+pub fn pick_folder_dialog(_is_en: bool) -> Option<String> {
     None
 }
 

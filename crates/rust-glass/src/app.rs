@@ -1206,6 +1206,10 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             WindowEvent::ScaleFactorChanged { .. } => {
                 if let Some(l) = &mut self.live {
                     l.refresh_hz = monitor_refresh_hz(&l.window);
+                    // Invalidate cached swapchain size so the following Resized / RedrawRequested
+                    // cleanly reconfigures the surface and commits DirectComposition at the new DPI
+                    // without re-entering frame() mid-WM_DPICHANGED.
+                    l.config.width = 0;
                 }
             }
             WindowEvent::Occluded(false) | WindowEvent::ThemeChanged(_) => {}

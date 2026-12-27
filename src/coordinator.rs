@@ -695,6 +695,143 @@ impl AppCoordinator {
         self.wake_ui();
     }
 
+    pub fn set_droplet_optics_live(&self, optics: crate::models::DropletOptics, persist: bool) {
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.droplet_dispersion = optics.dispersion.min(100);
+            guard.settings.droplet_corner_dispersion = optics.corner_dispersion.min(100);
+            guard.settings.droplet_refraction = optics.refraction.min(100);
+            guard.settings.droplet_bezel_depth = optics.bezel_depth.min(100);
+            guard.settings.droplet_pinch = optics.pinch.min(100);
+            guard.settings.droplet_icon_warp = optics.icon_warp.min(100);
+            guard.settings.droplet_magnify = optics.magnify.min(100);
+            guard.settings.droplet_rim_glow = optics.rim_glow.min(100);
+            guard.settings.droplet_dark_edge = optics.dark_edge.min(100);
+            guard.settings.droplet_frost_blur = optics.frost_blur.min(100);
+            guard.settings.droplet_size = optics.size.min(100);
+            guard.settings.droplet_liquidity = optics.liquidity.min(100);
+            if persist {
+                Some(guard.settings.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(s) = to_save {
+            let _ = self.settings_service.save(&s);
+        }
+        self.wake_ui();
+    }
+
+    pub fn set_custom_save_dir(&self, raw_path: String) {
+        let is_en = self.effective_language() == "en";
+        let trimmed = raw_path.trim();
+        let validated = match AirPlaySettings::validate_custom_save_dir(trimmed) {
+            Ok(Some(p)) => {
+                let res = screenshot::resolve_output_dir(
+                    &p.to_string_lossy(),
+                    screenshot::get_downloads_folder_path(),
+                );
+                if res.fell_back {
+                    self.emit_toast(
+                        if is_en {
+                            "Selected folder is not writable — using default save folder.".to_string()
+                        } else {
+                            "โฟลเดอร์ที่เลือกไม่สามารถเขียนไฟล์ได้ — ใช้โฟลเดอร์เริ่มต้นแทน".to_string()
+                        },
+                        "warning",
+                        None,
+                    );
+                    return;
+                }
+                p.to_string_lossy().to_string()
+            }
+            Ok(None) => String::new(),
+            Err(_) => {
+                self.emit_toast(
+                    if is_en {
+                        "Invalid folder path — please choose a valid local folder.".to_string()
+                    } else {
+                        "พาธโฟลเดอร์ไม่ถูกต้อง — กรุณาเลือกโฟลเดอร์ในเครื่อง".to_string()
+                    },
+                    "error",
+                    None,
+                );
+                return;
+            }
+        };
+
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.custom_save_dir == validated {
+                return;
+            }
+            guard.settings.custom_save_dir = validated;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+        self.wake_ui();
+    }
+
+    pub fn set_last_settings_tab(&self, tab_name: &str) {
+        let normalized = AirPlaySettings::normalize_settings_tab(tab_name);
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.last_settings_tab == normalized {
+                return;
+            }
+            guard.settings.last_settings_tab = normalized;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+    }
+
+    pub fn resolve_screenshots_dir(&self) -> screenshot::ResolvedOutputDir {
+        let custom = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.custom_save_dir.clone()
+        };
+        screenshot::resolve_output_dir(&custom, screenshot::get_downloads_folder_path())
+    }
+
+    pub fn resolve_recordings_dir(&self) -> screenshot::ResolvedOutputDir {
+        let custom = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.custom_save_dir.clone()
+        };
+        screenshot::resolve_output_dir(&custom, crate::services::uxplay::get_recordings_folder_path())
+    }
+
+    pub fn open_output_folder(&self, prefer_recordings: bool) {
+        let is_en = self.effective_language() == "en";
+        let resolved = if prefer_recordings {
+            self.resolve_recordings_dir()
+        } else {
+            self.resolve_screenshots_dir()
+        };
+        if resolved.fell_back {
+            self.emit_toast(
+                if is_en {
+                    "Custom save folder is unavailable — opened default folder instead.".to_string()
+                } else {
+                    "โฟลเดอร์ที่กำหนดใช้งานไม่ได้ — เปิดโฟลเดอร์เริ่มต้นแทน".to_string()
+                },
+                "warning",
+                None,
+            );
+        }
+        if let Err(err) = screenshot::open_folder_in_explorer(&resolved.path) {
+            self.emit_toast(
+                if is_en {
+                    format!("Unable to open output folder: {err}")
+                } else {
+                    format!("ไม่สามารถเปิดโฟลเดอร์บันทึกได้: {err}")
+                },
+                "error",
+                None,
+            );
+        }
+    }
+
     pub fn set_live_desktop_refraction(&self, enabled: bool) {
         let to_save = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1536,19 +1673,32 @@ impl AppCoordinator {
 
     pub fn hide_display_window(&self) {
         self.video_host.reset_session();
-        let (was_visible, overlay_open, saved_main_bounds) = {
+        let (was_visible, overlay_open, saved_main_bounds, was_recording) = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let prev = guard.display_visible;
             let ov = guard.display_overlay_open;
             let main_b = guard.settings.main_window_bounds.clone();
+            let rec_active = guard.recording_started_at_ms.is_some();
             guard.display_visible = false;
             guard.display_has_video = false;
             guard.display_is_paused = false;
             guard.paused_base_frame = None;
             guard.paused_frame_rgba = None;
             guard.recording_started_at_ms = None;
-            (prev, ov, main_b)
+            (prev, ov, main_b, rec_active)
         };
+
+        if was_recording {
+            let is_en = self.effective_language() == "en";
+            let resolved = self.resolve_recordings_dir();
+            let folder_display = resolved.path.to_string_lossy().to_string();
+            let msg = if is_en {
+                format!("Recording saved to {folder_display}")
+            } else {
+                format!("บันทึกวิดีโอลงโฟลเดอร์ {folder_display} แล้ว")
+            };
+            self.emit_toast(msg, "info", None);
+        }
 
         if was_visible {
             self.push_ui_command(UiCommand::SetFullscreen(false));
@@ -1718,11 +1868,26 @@ impl AppCoordinator {
     }
 
     pub async fn capture_and_save_screenshot(&self, target_path: Option<PathBuf>) -> Result<(u32, u32, PathBuf), String> {
-        let path = target_path.unwrap_or_else(|| {
-            let dir = screenshot::get_downloads_folder_path();
-            let name = format!("CastPlay_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
-            dir.join(name)
-        });
+        let is_en = self.effective_language() == "en";
+        let path = match target_path {
+            Some(p) => p,
+            None => {
+                let resolved = self.resolve_screenshots_dir();
+                if resolved.fell_back {
+                    self.emit_toast(
+                        if is_en {
+                            "Custom save folder is unavailable or read-only — saved to Downloads instead.".to_string()
+                        } else {
+                            "โฟลเดอร์ที่กำหนดใช้งานไม่ได้หรือไม่สามารถเขียนไฟล์ได้ — บันทึกลง Downloads แทน".to_string()
+                        },
+                        "warning",
+                        None,
+                    );
+                }
+                let name = format!("CastPlay_{}.png", Local::now().format("%Y%m%d_%H%M%S"));
+                resolved.path.join(name)
+            }
+        };
         let (is_paused, base_img, is_fullscreen) = {
             let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -1743,10 +1908,11 @@ impl AppCoordinator {
         };
 
         let out_path = path.clone();
-        let (w, h) =
-            tokio::task::spawn_blocking(move || screenshot::save_image_to_path(&final_img, &out_path))
-                .await
-                .map_err(|e| e.to_string())??;
+        let (w, h) = tokio::task::spawn_blocking(move || {
+            screenshot::save_image_to_path(&final_img, &out_path, is_en)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         Ok((w, h, path))
     }
 

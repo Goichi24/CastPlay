@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://github.com/Goichi24/CastPlay/releases/latest/download/CastPlaySetup.exe">
-  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.55 — iOS 26 Liquid Glass Engine" width="100%" />
+  <img src="docs/hero-glass.svg" alt="CastPlay v1.6.7 — iOS 26 Liquid Glass Engine" width="100%" />
 </a>
 
 <br/><br/>
@@ -36,7 +36,7 @@
 
 <br/>
 
-> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.55`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **DirectComposition 28px rounded corners**, **144Hz–240Hz zero-copy UV dragging**, **iOS 26 spring morphing**, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
+> Built by **[By.Goichi24](https://github.com/Goichi24)** as a student portfolio project — evolving from **.NET 9 / WPF** (`v1.0–v1.4`) to **Tauri v2** (`v1.5`) and now **100% Native Rust + wgpu Liquid Glass (`v1.6.7`)** with real behind-window **DXGI Desktop Duplication** optical refraction, **DirectComposition 28px rounded corners**, **144Hz–240Hz zero-copy UV dragging**, **Liquid Glass Droplet Lab**, **iOS 26 spring morphing**, adapter-bound **Rust mDNS**, and **Windows Job Objects**.
 
 <br/>
 

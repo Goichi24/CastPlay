@@ -12,7 +12,7 @@ use rust_glass::widgets::press::PressEffect;
 
 use crate::coordinator::AppCoordinator;
 use crate::models::{AppStateSnapshot, ReceiverState};
-use crate::ui::{detect_resize_edge, parse_hex_color, tr, GearTabId, UiState, COMPACT_SIZE};
+use crate::ui::{detect_resize_edge, parse_hex_color, tr, UiState, COMPACT_SIZE};
 
 /// Draws the top `44px` frameless titlebar shared by Home & Settings views.
 /// (Stream Mode uses its own enriched `44px` toolbar in `stream_view.rs`.)
@@ -100,7 +100,7 @@ pub fn draw_standard_titlebar(
             });
         });
 
-    // Trigger native OS window drag when pressing anywhere on the titlebar NOT owned by a button
+    // Trigger smooth non-modal window drag when pressing anywhere on the titlebar NOT owned by a button
     // and outside the outer edge resize hit-zone.
     if ctx.input.pressed
         && !ctx.any_active()
@@ -109,7 +109,6 @@ pub fn draw_standard_titlebar(
             bar_rect.contains(p) && detect_resize_edge(p, ctx.screen).is_none()
         })
     {
-        ctx.drag_window();
         on_drag_started();
     }
 }
@@ -420,7 +419,6 @@ pub fn draw_home_stage(
 
         if gear_resp.clicked() && interactive {
             ui_state.gear_open = true;
-            ui_state.active_tab = GearTabId::Settings;
             // main.rs resizes ONCE cleanly to 820×620 centered and runs GPU spring bloom (zero black void)!
             ui.ctx.request_repaint();
         }

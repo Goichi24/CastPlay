@@ -198,11 +198,10 @@ pub fn thumb_rect(ctx: &Context, center: Vec2, f: &ThumbFrame) -> Rect {
 /// scale of the control.
 pub fn thumb_glass(ctx: &Context, rect: Rect, f: &ThumbFrame, knob: Color, k: f32) -> Glass {
     let mut lens = ctx.theme.lens.scaled(k);
-    // Keep lifted lens crystal clear with a subtle 5% frost for effortless readability.
-    lens.blur = 0.5;
-    lens.light_range = (0.05, 1.0);
-    lens.dark_range = (0.04, 0.96);
-    lens.dispersion = 0.0;
+    // Pure crystal-clear iOS 26 water droplet by default, honoring live `ctx.theme.lens` frost/rim tuning.
+    lens.light_range = (0.0, 1.0);
+    lens.dark_range = (0.0, 1.0);
+    lens.rim_width = 0.60 * k.max(1.0).sqrt();
     lens.shadow_tint = 0.0;
     let mut rest = lens;
     rest.refraction = 0.0;

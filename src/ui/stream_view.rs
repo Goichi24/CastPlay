@@ -86,9 +86,9 @@ fn trigger_screenshot(coord: &Arc<AppCoordinator>, is_en: bool) {
                     .and_then(|n| n.to_str())
                     .unwrap_or("CastPlay.png");
                 let msg = if is_en {
-                    format!("Screenshot saved ({w}×{h}): {name}")
+                    format!("Screenshot saved ({w}×{h}): {name} — click Folder icon to open")
                 } else {
-                    format!("บันทึกภาพหน้าจอแล้ว ({w}×{h}): {name}")
+                    format!("บันทึกภาพหน้าจอแล้ว ({w}×{h}): {name} — กดปุ่มโฟลเดอร์เพื่อเปิดดู")
                 };
                 c.emit_toast(msg, "success", None);
             }
@@ -147,14 +147,27 @@ pub fn draw_stream_topbar(
             let compact_vol_pct = bar_w < 640.0;
             let hide_vol_slider = bar_w < 510.0;
 
+            // Flush debounced scroll-wheel volume persistence once scrolling pauses
+            if let Some(deadline) = ui_state.volume_scroll_persist_at {
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    ui_state.volume_scroll_persist_at = None;
+                    coord.set_stream_volume(disp.stream_volume, true);
+                } else {
+                    ui.ctx.request_repaint_after(deadline - now);
+                }
+            }
+
             // ── Right Controls Cluster (flush to right edge with responsive compact breakpoints) ──
-            let mut right_used_w = if compact_labels { 320.0f32 } else { 520.0f32 };
+            let mut right_used_w = if compact_labels { 350.0f32 } else { 555.0f32 };
+            let mut folder_tooltip_anchor: Option<Rect> = None;
             ui.in_rect("stream_bar_right", inner, |ui| {
                 ui.horizontal_right(|ui| {
                     let start_x = ui.cursor.x;
                     ui.spacing = if compact_labels { 4.0 } else { 6.0 };
 
-                    // 1) WASAPI2 Mute (M) + Volume Slider + fixed-width % readout
+                    // 1) WASAPI2 Mute (M) + Volume Slider + fixed-width % readout + Scroll Wheel ±5%
+                    let vol_cluster_x0 = ui.cursor.x;
                     let mute_icon = if disp.stream_muted || disp.stream_volume == 0 {
                         Icon::VolumeMute
                     } else {
@@ -182,6 +195,7 @@ pub fn draw_stream_topbar(
                         let slider_w = if compact_vol_pct { 56.0 } else { 74.0 };
                         let vr = ui.add(Slider::new(&mut vol, 0.0..=100.0).width(slider_w).scale(0.80));
                         if vr.changed() || vr.released {
+                            ui_state.volume_scroll_persist_at = None;
                             coord.set_stream_volume(vol.round().clamp(0.0, 100.0) as u8, vr.released);
                         }
                     }
@@ -196,6 +210,33 @@ pub fn draw_stream_topbar(
                         let vol_rect = ui.allocate(vec2(34.0, 20.0));
                         ui.painter()
                             .text_centered(vol_rect, &vol_layout, text_muted, 1.0);
+                    }
+                    let vol_cluster_rect = rect(
+                        vol_cluster_x0,
+                        inner.min.y,
+                        (ui.cursor.x - vol_cluster_x0).max(28.8),
+                        inner.height(),
+                    );
+                    if ui.ctx.input.scroll.y.abs() > 0.01
+                        && ui
+                            .ctx
+                            .input
+                            .pointer
+                            .is_some_and(|p| vol_cluster_rect.contains(p))
+                    {
+                        let step: i32 = if ui.ctx.input.scroll.y > 0.0 { 5 } else { -5 };
+                        let base = if disp.stream_muted {
+                            0i32
+                        } else {
+                            disp.stream_volume as i32
+                        };
+                        let next = (base + step).clamp(0, 100) as u8;
+                        coord.set_stream_volume(next, false);
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_millis(400);
+                        ui_state.volume_scroll_persist_at = Some(deadline);
+                        ui.ctx
+                            .request_repaint_after(std::time::Duration::from_millis(410));
                     }
 
                     // Subtle vertical divider between Audio & Stream Controls
@@ -249,6 +290,16 @@ pub fn draw_stream_topbar(
                         trigger_screenshot(coord, is_en);
                     }
 
+                    // 3b) One-click Open Output Folder (Screenshots / Recordings)
+                    let folder_resp =
+                        ui.add(Button::new("").icon(Icon::Folder).small().width(28.8));
+                    if folder_resp.hovered {
+                        folder_tooltip_anchor = Some(folder_resp.rect);
+                    }
+                    if folder_resp.clicked() {
+                        coord.open_output_folder(disp.is_recording);
+                    }
+
                     // 4) Always on Top Pin
                     let pin_btn = if disp.always_on_top {
                         Button::new("").icon(Icon::Pin).prominent().small().width(28.8)
@@ -288,10 +339,9 @@ pub fn draw_stream_topbar(
                         });
                     }
 
-                    // 6) Gear Settings overlay
+                    // 6) Gear Settings overlay (restores last active Settings tab)
                     if ui.add(Button::new("").icon(Icon::Gear).small().width(28.8)).clicked() {
                         ui_state.gear_open = true;
-                        ui_state.active_tab = GearTabId::Settings;
                         coord.set_display_overlay_open(true);
                     }
 
@@ -409,9 +459,32 @@ pub fn draw_stream_topbar(
             }
 
             ui.clip = old_clip;
+
+            // Localized hover tooltip for Open Output Folder button
+            if let Some(anchor) = folder_tooltip_anchor {
+                let tip_txt = tr(
+                    is_en,
+                    "เปิดโฟลเดอร์บันทึก",
+                    "Open Output Folder",
+                );
+                let tip_style = TextStyle::new(11.0).weight(Weight::Medium);
+                let tip_layout = ui.layout_text(tip_txt, &tip_style);
+                let tip_w = tip_layout.size.x + 14.0;
+                let tip_h = 20.0;
+                let tip_x = (anchor.center().x - tip_w * 0.5)
+                    .clamp(8.0, (bar_rect.width() - tip_w - 8.0).max(8.0));
+                let tip_rect = rect(tip_x, bar_rect.max.y - tip_h - 1.0, tip_w, tip_h);
+                let tip_bg = if is_dark {
+                    Color::rgb(0.11, 0.13, 0.18).alpha(0.92)
+                } else {
+                    Color::rgb(0.97, 0.98, 1.0).alpha(0.94)
+                };
+                ui.painter().fill(tip_rect, 6.0, tip_bg);
+                ui.painter().text_centered(tip_rect, &tip_layout, text_primary, 1.0);
+            }
         });
 
-    // Trigger native OS window drag when pressing anywhere on the 44px stream bar not owned by a control
+    // Trigger smooth non-modal window drag when pressing anywhere on the 44px stream bar not owned by a control
     // and outside the outer edge resize hit-zone.
     if ctx.input.pressed
         && !ctx.any_active()
@@ -420,7 +493,6 @@ pub fn draw_stream_topbar(
             bar_rect.contains(p) && detect_resize_edge(p, ctx.screen).is_none()
         })
     {
-        ctx.drag_window();
         on_drag_started();
     }
 }
@@ -759,11 +831,17 @@ pub fn draw_settings_overlay(
         let pill_w = (pitch * 1.10).clamp(84.0, 102.0);
         let dock_rise = (1.0 - dock_t) * 78.0;
         let dock_center = vec2(ctx.screen.center().x, ctx.screen.max.y - 46.0 + dock_rise);
+        let size_t = (snap.settings.droplet_size as f32 / 100.0).clamp(0.0, 1.0);
+        let blob_extra_w = 10.0 + size_t * 18.0;
+        let blob_h = 63.0 + size_t * 16.0;
         if TabBar::new(&mut tab_idx, &tabs)
             .spacing(pitch, pill_w)
+            .droplet_size(blob_extra_w, blob_h)
             .show_at(ctx, Id::new("castplay_ios_tabbar"), dock_center)
         {
-            ui_state.active_tab = GearTabId::from_index(tab_idx);
+            let next_tab = GearTabId::from_index(tab_idx);
+            ui_state.active_tab = next_tab;
+            coord.set_last_settings_tab(next_tab.as_name());
         }
     }
 }

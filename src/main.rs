@@ -169,6 +169,7 @@ struct CastPlayNativeApp {
     morph_anchor_center: Option<(i32, i32)>,
     pending_bg_drag_origin: Option<Vec2>,
     manual_resize: Option<ManualResizeDrag>,
+    manual_drag: Option<ManualWindowDrag>,
 }
 
 #[derive(Clone)]
@@ -177,6 +178,15 @@ struct ManualResizeDrag {
     start_cursor: (i32, i32),
     start_bounds: WindowBounds,
     last_applied: WindowBounds,
+}
+
+#[derive(Clone)]
+struct ManualWindowDrag {
+    /// Fractional grab position inside the window (`0..1`) so if Windows scales the window
+    /// when crossing onto a different-DPI monitor, the window stays anchored under the cursor.
+    grab_frac_x: f32,
+    grab_frac_y: f32,
+    last_pos: (i32, i32),
 }
 
 impl CastPlayNativeApp {
@@ -217,6 +227,7 @@ impl CastPlayNativeApp {
             morph_anchor_center: None,
             pending_bg_drag_origin: None,
             manual_resize: None,
+            manual_drag: None,
         }
     }
 
@@ -276,54 +287,82 @@ impl CastPlayNativeApp {
         ctx.theme.thick.blur = (base_blur * 1.35 + 2.0).clamp(2.0, 28.0);
         ctx.theme.clear.blur = (base_blur * 0.55).clamp(0.8, 12.0);
 
+        // User-tunable 12-parameter Liquid Glass Droplet Lab (defaults match authentic iOS 26 optics)
+        let disp_t = (s.droplet_dispersion as f32 / 100.0).clamp(0.0, 1.0);
+        let cdisp_t = (s.droplet_corner_dispersion as f32 / 100.0).clamp(0.0, 1.0);
+        let refr_t = (s.droplet_refraction as f32 / 100.0).clamp(0.0, 1.0);
+        let depth_t = (s.droplet_bezel_depth as f32 / 100.0).clamp(0.0, 1.0);
+        let pinch_t = (s.droplet_pinch as f32 / 100.0).clamp(0.0, 1.0);
+        let warp_t = (s.droplet_icon_warp as f32 / 100.0).clamp(0.0, 1.0);
+        let mag_t = (s.droplet_magnify as f32 / 100.0).clamp(0.0, 1.0);
+        let rim_t = (s.droplet_rim_glow as f32 / 100.0).clamp(0.0, 1.0);
+        let dark_e_t = (s.droplet_dark_edge as f32 / 100.0).clamp(0.0, 1.0);
+        let frost_t = (s.droplet_frost_blur as f32 / 100.0).clamp(0.0, 1.0);
+        let liq_t = (s.droplet_liquidity as f32 / 100.0).clamp(0.0, 1.0);
+
         ctx.theme.regular.refraction = style_refract;
         ctx.theme.thick.refraction = style_refract * 1.1;
-        ctx.theme.lens.refraction = 22.0;
+        ctx.theme.lens.refraction = 6.0 + refr_t * 26.0;
 
-        // Clean crystal panels (no rainbow on static cards), while lifted iPhone BLOB & BLOB_LABELS
-        // keep true optical corner chromatic dispersion + pinch + rim-wrap matching real iOS 26!
+        // Clean crystal panels (no rainbow on static cards), while lifted droplets
+        // follow every fine-grained slider in the Liquid Glass Droplet Lab.
         ctx.theme.regular.dispersion = 0.0;
         ctx.theme.clear.dispersion = 0.0;
         ctx.theme.thick.dispersion = 0.0;
-        ctx.theme.lens.dispersion = 0.22;
-        ctx.theme.lens.corner_dispersion = 0.45;
+        ctx.theme.lens.dispersion = disp_t * 0.42;
+        ctx.theme.lens.corner_dispersion = cdisp_t * 0.85;
 
         ctx.theme.blob = Material::BLOB;
-        ctx.theme.blob.refraction = 29.0;
-        ctx.theme.blob.depth = 10.0;
-        ctx.theme.blob.outer_refraction = 3.5;
-        ctx.theme.blob.outer_depth = 2.5;
-        ctx.theme.blob.pinch = 8.5;
-        ctx.theme.blob.pinch_width = 28.0;
-        ctx.theme.blob.dispersion = 1.45;
-        ctx.theme.blob.corner_dispersion = 0.25;
-        ctx.theme.blob.saturation = 1.15;
+        ctx.theme.blob.refraction = 4.0 + refr_t * 34.0;
+        ctx.theme.blob.depth = 3.5 + depth_t * 11.5;
+        ctx.theme.blob.outer_refraction = 0.0;
+        ctx.theme.blob.outer_depth = 1.5;
+        ctx.theme.blob.pinch = pinch_t * 8.5;
+        ctx.theme.blob.pinch_width = 5.0 + pinch_t * 17.0;
+        ctx.theme.blob.magnify = 1.0 + mag_t * 0.15;
+        ctx.theme.blob.dispersion = disp_t * 1.80;
+        ctx.theme.blob.corner_dispersion = cdisp_t * 0.90;
+        ctx.theme.blob.saturation = 1.04 + disp_t * 0.20;
+        ctx.theme.blob.blur = frost_t * 4.0;
         ctx.theme.blob.light_range = (0.0, 1.0);
         ctx.theme.blob.dark_range = (0.0, 1.0);
-        ctx.theme.blob.liquidity = 0.56;
+        ctx.theme.blob.rim = rim_t * 1.30;
+        ctx.theme.blob.rim_width = 0.45 + rim_t * 0.40;
+        ctx.theme.blob.rim_base = 0.06 + rim_t * 0.24;
+        ctx.theme.blob.dark_edge = dark_e_t * 0.95;
+        ctx.theme.blob.inner_glow = rim_t * 0.12;
+        ctx.theme.blob.inner_shadow = dark_e_t * 0.06;
+        ctx.theme.blob.shadow = 0.14 + dark_e_t * 0.18;
+        ctx.theme.blob.shadow_radius = 14.0;
+        ctx.theme.blob.shadow_y = 6.0;
+        ctx.theme.blob.liquidity = liq_t;
 
         ctx.theme.blob_labels = Material::BLOB_LABELS;
-        ctx.theme.blob_labels.refraction = 32.0;
-        ctx.theme.blob_labels.depth = 20.0;
-        ctx.theme.blob_labels.sideways = 0.35;
-        ctx.theme.blob_labels.dispersion = 0.38;
-        ctx.theme.blob_labels.saturation = 1.22;
-        ctx.theme.blob_labels.rim = 0.72;
-        ctx.theme.blob_labels.rim_width = 0.75;
-        ctx.theme.blob_labels.rim_base = 0.22;
-        ctx.theme.blob_labels.dark_edge = 0.18;
-        ctx.theme.blob_labels.inner_glow = 0.12;
+        ctx.theme.blob_labels.refraction = warp_t * 46.0;
+        ctx.theme.blob_labels.depth = 6.0 + warp_t * 16.0;
+        ctx.theme.blob_labels.sideways = 0.42;
+        ctx.theme.blob_labels.dispersion = disp_t * warp_t * 1.05;
+        ctx.theme.blob_labels.corner_dispersion = cdisp_t * 0.60;
+        ctx.theme.blob_labels.saturation = 1.04 + warp_t * 0.12;
+        ctx.theme.blob_labels.rim = 0.0;
+        ctx.theme.blob_labels.rim_width = 0.0;
+        ctx.theme.blob_labels.rim_base = 0.0;
+        ctx.theme.blob_labels.dark_edge = 0.0;
+        ctx.theme.blob_labels.inner_glow = 0.0;
+        ctx.theme.blob_labels.inner_shadow = 0.0;
 
-        // Subtle ~5% crystal frost on slider/toggle droplets for sharp legibility
-        ctx.theme.lens.blur = 0.4;
-        ctx.theme.lens.light_range = (0.05, 1.0);
-        ctx.theme.lens.dark_range = (0.04, 0.96);
-        ctx.theme.lens.inner_glow = 0.14;
-        ctx.theme.lens.inner_shadow = 0.04;
+        // Dragged slider/toggle droplets also honor crystal clarity & user frost/rim tuning
+        ctx.theme.lens.blur = frost_t * 2.4;
+        ctx.theme.lens.light_range = (0.0, 1.0);
+        ctx.theme.lens.dark_range = (0.0, 1.0);
+        ctx.theme.lens.rim = 0.35 + rim_t * 0.85;
+        ctx.theme.lens.dark_edge = dark_e_t * 0.90;
+        ctx.theme.lens.inner_glow = rim_t * 0.10;
+        ctx.theme.lens.inner_shadow = 0.02;
         ctx.theme.lens.shadow_tint = 0.0;
 
         ctx.theme.regular.liquidity = 0.48;
-        ctx.theme.lens.liquidity = 0.50;
+        ctx.theme.lens.liquidity = liq_t;
     }
 
     /// Draws an instant, zero-CPU theme-matched translucent backdrop while DXGI desktop capture
@@ -448,32 +487,52 @@ impl CastPlayNativeApp {
                     let target = ctx.screen.expand(pad_logical);
                     // Compute exact screen-space UV from the window's live physical client rect
                     // into the cached GPU monitor texture -> 0-copy, 0-lag, locked 1:1 drag!
-                    let uv = if let Some(cr) = desktop_capture::query_client_rect_screen(self.hwnd_raw) {
-                        compute_desktop_backdrop_uv(
-                            self.live_origin_x,
-                            self.live_origin_y,
-                            self.live_span_w,
-                            self.live_span_h,
-                            cr.left,
-                            cr.top,
-                            cr.width,
-                            cr.height,
-                            CAPTURE_PAD_PX,
-                        )
+                    // If the window momentarily jumped completely outside the cached monitor texture
+                    // (e.g. fast flick onto another monitor before the new frame arrives), fall back
+                    // cleanly to the smooth ambient backdrop instead of rendering clamped UV streaks.
+                    let uv_opt = if let Some(cr) = desktop_capture::query_client_rect_screen(self.hwnd_raw) {
+                        let tex_r = self.live_origin_x.saturating_add(self.live_span_w as i32);
+                        let tex_b = self.live_origin_y.saturating_add(self.live_span_h as i32);
+                        let win_r = cr.left.saturating_add(cr.width);
+                        let win_b = cr.top.saturating_add(cr.height);
+                        let overlaps = cr.left < tex_r
+                            && win_r > self.live_origin_x
+                            && cr.top < tex_b
+                            && win_b > self.live_origin_y;
+                        if overlaps {
+                            Some(compute_desktop_backdrop_uv(
+                                self.live_origin_x,
+                                self.live_origin_y,
+                                self.live_span_w,
+                                self.live_span_h,
+                                cr.left,
+                                cr.top,
+                                cr.width,
+                                cr.height,
+                                CAPTURE_PAD_PX,
+                            ))
+                        } else {
+                            None
+                        }
                     } else {
-                        rect(0.0, 0.0, 1.0, 1.0)
+                        Some(rect(0.0, 0.0, 1.0, 1.0))
                     };
-                    // Base ~5% subtle frost scrim scaling smoothly with user's 0–100% transparency slider
-                    let scrim_alpha = 0.05 + op * 0.62;
-                    let scrim = if ctx.theme.dark {
-                        Color::rgb(0.06, 0.08, 0.12).alpha(scrim_alpha)
+                    if let Some(uv) = uv_opt {
+                        // Base ~5% subtle frost scrim scaling smoothly with user's 0–100% transparency slider
+                        let scrim_alpha = 0.05 + op * 0.62;
+                        let scrim = if ctx.theme.dark {
+                            Color::rgb(0.06, 0.08, 0.12).alpha(scrim_alpha)
+                        } else {
+                            Color::rgb(0.95, 0.96, 0.99).alpha(scrim_alpha)
+                        };
+                        let mut bg = ctx.background();
+                        bg.image(target, 0.0, img, uv, Color::WHITE);
+                        bg.fill(target, 0.0, scrim);
+                        return;
                     } else {
-                        Color::rgb(0.95, 0.96, 0.99).alpha(scrim_alpha)
-                    };
-                    let mut bg = ctx.background();
-                    bg.image(target, 0.0, img, uv, Color::WHITE);
-                    bg.fill(target, 0.0, scrim);
-                    return;
+                        self.draw_fast_fallback_backdrop(ctx, snap);
+                        return;
+                    }
                 }
             } else {
                 // Waiting for first DXGI frame on cold boot: paint instant lightweight GPU backdrop
@@ -632,7 +691,9 @@ impl CastPlayNativeApp {
                     ctx.toast(icon, ev.message);
                     if let Some(tab_name) = ev.action_tab {
                         if tab_name == "system" {
-                            self.ui_state.active_tab = GearTabId::from_name(&tab_name);
+                            let next_tab = GearTabId::from_name(&tab_name);
+                            self.ui_state.active_tab = next_tab;
+                            self.coord.set_last_settings_tab(next_tab.as_name());
                         }
                     }
                 }
@@ -696,7 +757,6 @@ impl CastPlayNativeApp {
                 TrayAction::OpenSettings => {
                     self.show_main_window(ctx);
                     self.ui_state.gear_open = true;
-                    self.ui_state.active_tab = GearTabId::Settings;
                     self.coord.set_display_overlay_open(true);
                     ctx.request_repaint();
                 }
@@ -751,7 +811,10 @@ impl App for CastPlayNativeApp {
             && size.0 >= 320
             && size.1 >= 240
         {
-            let scale = self.last_ppp.max(0.5);
+            let scale = query_window_dpi_scale(self.hwnd_raw)
+                .unwrap_or(self.last_ppp)
+                .max(0.5);
+            self.last_ppp = scale;
             let lw = (size.0 as f32 / scale).max(420.0);
             let lh = (size.1 as f32 / scale).max(480.0);
             if self.ui_state.gear_open && self.ui_state.is_expanded_size {
@@ -890,6 +953,9 @@ impl App for CastPlayNativeApp {
             let dpi = services::native_window::get_window_dpi_scale(self.hwnd_raw) as f32;
             self.last_ppp = dpi.max(0.5);
         }
+
+        // Restore remembered Settings tab from settings.json (defaults cleanly to Settings)
+        self.ui_state.active_tab = GearTabId::from_name(&snap.settings.last_settings_tab);
 
         // Initialize Native Windows System Tray INSIDE winit's active Win32 EventLoop (resumed/setup)
         // so Shell_NotifyIconW registers reliably on Windows 10/11 — localized immediately!
@@ -1038,6 +1104,7 @@ impl App for CastPlayNativeApp {
 
         // Render active view matching CastPlay Native Rust layout (with silky crossfade morph!)
         let morph_val = self.ui_state.gear_morph.value.clamp(0.0, 1.0);
+        let mut start_manual_drag = false;
         if in_stream_mode {
             if self.ui_state.gear_open {
                 stream_view::draw_settings_overlay(
@@ -1047,7 +1114,6 @@ impl App for CastPlayNativeApp {
                     &snap,
                     true,
                 );
-                let cap = &self.capture;
                 home::draw_standard_titlebar(
                     ctx,
                     &self.coord,
@@ -1056,9 +1122,7 @@ impl App for CastPlayNativeApp {
                     true,
                     is_en,
                     || {
-                        if let Some(c) = cap {
-                            c.notify_moved();
-                        }
+                        start_manual_drag = true;
                     },
                 );
             } else {
@@ -1070,7 +1134,6 @@ impl App for CastPlayNativeApp {
                     || self.ui_state.disconnect_modal_animating;
                 self.coord.set_display_overlay_open(still_overlay);
                 if !is_fullscreen {
-                    let cap = &self.capture;
                     stream_view::draw_stream_topbar(
                         ctx,
                         &self.coord,
@@ -1078,9 +1141,7 @@ impl App for CastPlayNativeApp {
                         &snap,
                         &disp,
                         || {
-                            if let Some(c) = cap {
-                                c.notify_moved();
-                            }
+                            start_manual_drag = true;
                         },
                     );
                 }
@@ -1099,7 +1160,6 @@ impl App for CastPlayNativeApp {
                     false,
                 );
             }
-            let cap = &self.capture;
             home::draw_standard_titlebar(
                 ctx,
                 &self.coord,
@@ -1108,16 +1168,60 @@ impl App for CastPlayNativeApp {
                 false,
                 is_en,
                 || {
-                    if let Some(c) = cap {
-                        c.notify_moved();
-                    }
+                    start_manual_drag = true;
                 },
             );
         }
 
-        // Smooth non-modal 8-way interactive resize (works cleanly on pure WS_POPUP windows without
-        // requiring WS_THICKFRAME, and keeps 120/144/240Hz GPU rendering alive during resize!).
-        if let Some(mut drag) = self.manual_resize.take() {
+        // Smooth non-modal window dragging (works across ALL monitors, negative coords, and mixed DPI
+        // without entering Win32's modal WM_SYSCOMMAND loop!).
+        if start_manual_drag && !is_fullscreen && self.manual_resize.is_none() {
+            if let (Some((cx, cy)), Some(bounds)) = (
+                query_cursor_screen_pos(),
+                query_outer_bounds_win32(self.hwnd_raw),
+            ) {
+                let fx = ((cx - bounds.x) as f32 / bounds.width.max(1) as f32).clamp(0.0, 1.0);
+                let fy = ((cy - bounds.y) as f32 / bounds.height.max(1) as f32).clamp(0.0, 1.0);
+                self.manual_drag = Some(ManualWindowDrag {
+                    grab_frac_x: fx,
+                    grab_frac_y: fy,
+                    last_pos: (bounds.x, bounds.y),
+                });
+                self.pending_bg_drag_origin = None;
+                if let Some(c) = &self.capture {
+                    c.notify_moved();
+                }
+                ctx.request_repaint();
+            } else {
+                ctx.drag_window();
+            }
+        }
+
+        if let Some(mut drag) = self.manual_drag.take() {
+            if is_fullscreen || !is_left_mouse_button_down() {
+                if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
+                    self.coord.schedule_persist_window_bounds(bounds);
+                }
+            } else {
+                if let (Some((cx, cy)), Some(cur)) = (
+                    query_cursor_screen_pos(),
+                    query_outer_bounds_win32(self.hwnd_raw),
+                ) {
+                    let nx = cx - (cur.width as f32 * drag.grab_frac_x).round() as i32;
+                    let ny = cy - (cur.height as f32 * drag.grab_frac_y).round() as i32;
+                    if (nx, ny) != drag.last_pos {
+                        drag.last_pos = (nx, ny);
+                        apply_physical_pos_win32(self.hwnd_raw, nx, ny);
+                        if let Some(c) = &self.capture {
+                            c.notify_moved();
+                        }
+                    }
+                }
+                self.manual_drag = Some(drag);
+                ctx.request_repaint();
+            }
+            self.pending_bg_drag_origin = None;
+        } else if let Some(mut drag) = self.manual_resize.take() {
             if is_fullscreen || !is_left_mouse_button_down() {
                 if let Some(bounds) = query_outer_bounds_win32(self.hwnd_raw) {
                     let scale = self.last_ppp.max(0.5);
@@ -1190,7 +1294,23 @@ impl App for CastPlayNativeApp {
                         if let Some(origin) = self.pending_bg_drag_origin {
                             if (pointer - origin).length() >= 5.0 {
                                 self.pending_bg_drag_origin = None;
-                                ctx.drag_window();
+                                if let (Some((cx, cy)), Some(bounds)) = (
+                                    query_cursor_screen_pos(),
+                                    query_outer_bounds_win32(self.hwnd_raw),
+                                ) {
+                                    let fx = ((cx - bounds.x) as f32 / bounds.width.max(1) as f32)
+                                        .clamp(0.0, 1.0);
+                                    let fy = ((cy - bounds.y) as f32 / bounds.height.max(1) as f32)
+                                        .clamp(0.0, 1.0);
+                                    self.manual_drag = Some(ManualWindowDrag {
+                                        grab_frac_x: fx,
+                                        grab_frac_y: fy,
+                                        last_pos: (bounds.x, bounds.y),
+                                    });
+                                    ctx.request_repaint();
+                                } else {
+                                    ctx.drag_window();
+                                }
                                 if let Some(c) = &self.capture {
                                     c.notify_moved();
                                 }
@@ -1357,6 +1477,26 @@ fn is_left_mouse_button_down() -> bool {
 }
 
 #[cfg(windows)]
+fn query_window_dpi_scale(hwnd_raw: isize) -> Option<f32> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    if hwnd_raw == 0 {
+        return None;
+    }
+    let dpi = unsafe { GetDpiForWindow(HWND(hwnd_raw as *mut _)) };
+    if dpi > 0 {
+        Some(dpi as f32 / 96.0)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn query_window_dpi_scale(_hwnd_raw: isize) -> Option<f32> {
+    None
+}
+
+#[cfg(windows)]
 fn clamp_bounds_to_monitor(hwnd_raw: isize, mut b: WindowBounds) -> WindowBounds {
     let mon = services::native_window::get_monitor_bounds_for_window(hwnd_raw);
     let mw = mon.width();
@@ -1374,6 +1514,31 @@ fn clamp_bounds_to_monitor(hwnd_raw: isize, mut b: WindowBounds) -> WindowBounds
 fn clamp_bounds_to_monitor(_hwnd_raw: isize, b: WindowBounds) -> WindowBounds {
     b
 }
+
+#[cfg(windows)]
+fn apply_physical_pos_win32(hwnd_raw: isize, x: i32, y: i32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+    if hwnd_raw == 0 {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(
+            HWND(hwnd_raw as *mut _),
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_physical_pos_win32(_hwnd_raw: isize, _x: i32, _y: i32) {}
 
 #[cfg(windows)]
 fn apply_physical_bounds_win32(hwnd_raw: isize, b: &WindowBounds) {

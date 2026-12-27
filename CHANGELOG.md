@@ -7,6 +7,25 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.6.7] — 2026-12-28
+### Liquid Glass Droplet Lab, Seamless Multi-Monitor Drag, Custom Save Folder, Scroll Volume & Tab Memory
+- **Liquid Glass Droplet Lab & Hardware-Matched iOS 26 Optics (`src/models.rs`, `src/main.rs`, `src/ui/settings_tab.rs`, `crates/rust-glass`):**
+  - Calibrated lifted TabBar / Slider / Toggle / Segmented droplets to real iOS 26 hardware optics (100% crystal-clear center, delicate corner-focused prism dispersion, tight top/bottom meniscus pinch, and fluid 100% liquidity bounce).
+  - Added a collapsible **Liquid Glass Droplet Lab** in Settings with **12 fine-grained optical sliders** (Rainbow Prism, Corner Prism Focus, Edge Refraction, Bezel Width, Meniscus Pinch, Icon Rim Warp, Convex Magnify, Droplet Size, Specular Rim Glow, Dark Contact Edge, Inner Frost, Jelly Liquidity), **4 Quick Presets** (`iOS 26`, `Crystal`, `Prism`, `Jelly`), and one-click Reset.
+- **Seamless Multi-Monitor & Mixed-DPI Window Dragging (`src/main.rs`, `src/desktop_capture.rs`, `crates/rust-glass/src/app.rs`):**
+  - Migrated frameless window dragging (Titlebar, Stream Topbar, and Home background drag) to smooth non-modal `ManualWindowDrag` with fractional cursor anchoring so dragging works reliably across all monitors, negative coordinates, and mixed-DPI displays without Win32 modal `WM_SYSCOMMAND` lockups.
+  - Added virtual-desktop seam bridging (`capture_gdi_window_region`), UV overlap guards, and clean `ScaleFactorChanged` swapchain/DirectComposition invalidation to eliminate edge-clamping streaks and glitches when dragging across monitors.
+- **Custom Save Folder for Screenshots & Recordings + Security Validation (`src/models.rs`, `src/services/screenshot.rs`, `src/services/uxplay.rs`, `src/coordinator.rs`, `src/ui/mod.rs`, `src/ui/settings_tab.rs`):**
+  - Added `custom_save_dir` in `AirPlaySettings` (backward-compatible default `""` preserving `Downloads` for Screenshots and `Videos\CastPlay` for Recordings) with native Windows `IFileOpenDialog` folder picker, path validation (rejects relative paths, null bytes, control chars, and device prefixes), write-probe checks, and safe localized fallback to defaults.
+- **One-Click Open Output Folder (`src/services/screenshot.rs`, `src/ui/settings_tab.rs`, `src/ui/stream_view.rs`):**
+  - Added safe `open_folder_in_explorer()` (`explorer.exe` with separate path argument, never `cmd /c`) accessible from Settings, a compact Folder icon button with bilingual hover tooltip on the Stream Mode Topbar, and helpful hints after taking a screenshot (`S`) or finishing a recording.
+- **Scroll Wheel Volume Control on Stream Topbar (`src/ui/stream_view.rs`):**
+  - Scrolling over the Mute / Volume slider cluster adjusts `stream_volume` in ±5% steps (`0..=100%`) with immediate UI readout, WASAPI2 audio application, System Tray sync, and 400ms debounced persistence.
+- **Remember Last Settings Tab (`src/models.rs`, `src/ui/mod.rs`, `src/ui/home.rs`, `src/ui/stream_view.rs`, `src/main.rs`):**
+  - Persists and restores the last active `GearTabId` (`last_settings_tab`) across closing/reopening Settings and app restarts, defaulting cleanly to `Settings` if missing or unknown.
+
+---
+
 ## [v1.6.55] — 2026-12-27
 ### DirectComposition 28px Rounded Glass, 144Hz–240Hz UV Drag, Spring Morph & Safe Patch Fixes
 - **DirectComposition GPU Anti-Aliased 28px Rounded Corners (`19facd1`, `f29876a`, `41bf2da`):**

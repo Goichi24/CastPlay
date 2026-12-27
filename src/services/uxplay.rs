@@ -902,7 +902,13 @@ pub fn build_arguments(
     if settings.enable_mp4_recording {
         let rec_dir = recordings_dir_override
             .map(Path::to_path_buf)
-            .unwrap_or_else(get_recordings_folder_path);
+            .unwrap_or_else(|| {
+                crate::services::screenshot::resolve_output_dir(
+                    &settings.custom_save_dir,
+                    get_recordings_folder_path(),
+                )
+                .path
+            });
         let stamp = Local::now().format("%Y%m%d_%H%M%S");
         let rec_prefix = rec_dir.join(format!("CastPlay_{stamp}"));
         args.push("-mp4".to_string());
