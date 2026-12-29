@@ -99,7 +99,7 @@ fn trigger_screenshot(coord: &Arc<AppCoordinator>, is_en: bool) {
     });
 }
 
-/// Draws CastPlay v1.6.0's exact `44px` Stream Mode Top Toolbar (single-line, pixel-aligned).
+/// Draws CastPlay v1.7.5's sleek, compact Stream Mode Top Toolbar concentric with the 28px rounded window corners.
 pub fn draw_stream_topbar(
     ctx: &mut Context,
     coord: &Arc<AppCoordinator>,
@@ -109,10 +109,17 @@ pub fn draw_stream_topbar(
     on_drag_started: impl FnOnce(),
 ) {
     let is_en = disp.effective_language == "en";
-    let bar_rect = rect(0.0, 0.0, ctx.screen.width(), 44.0);
+    // Concentric floating glass pill (`y = 5..37`, radius 16px, 12px horizontal inset) fits
+    // mathematically inside the 28px outer window curve with zero corner overflow!
+    let bar_rect = rect(12.0, 5.0, (ctx.screen.width() - 24.0).max(240.0), 32.0);
+    let mut bar_mat = ctx.theme.regular;
+    bar_mat.shadow_radius = 6.0;
+    bar_mat.shadow_y = 2.0;
+    bar_mat.shadow = 0.14;
 
     Panel::new("stream_topbar", bar_rect)
-        .corner(0.0)
+        .corner(Corner::Capsule)
+        .material(bar_mat)
         .padding(0.0)
         .show(ctx, |ui| {
             let cy = bar_rect.center().y;
@@ -129,23 +136,18 @@ pub fn draw_stream_topbar(
                 Color::black(0.12)
             };
 
-            // Crisp 1px bottom border separating the 44px glass bar from the Direct3D11 video canvas
-            ui.painter().fill(
-                rect(0.0, bar_rect.max.y - 1.0, bar_rect.width(), 1.0),
-                0.0,
-                if is_dark {
-                    Color::white(0.09)
-                } else {
-                    Color::black(0.08)
-                },
+            // Symmetric compact inner band centered strictly inside the 32px capsule pill
+            // (y = 9..33 -> 4px top & bottom breathing room, 10px left, 6px right concentric with 16px cap)
+            let inner = rect(
+                bar_rect.min.x + 10.0,
+                bar_rect.min.y + 4.0,
+                (bar_rect.width() - 16.0).max(200.0),
+                24.0,
             );
-
-            // Symmetric inner band (`18px` left/right to stay comfortably inside the 28px top corners)
-            let inner = rect(18.0, 7.6, (bar_rect.width() - 36.0).max(200.0), 28.8);
             let bar_w = bar_rect.width();
-            let compact_labels = bar_w < 780.0;
-            let compact_vol_pct = bar_w < 640.0;
-            let hide_vol_slider = bar_w < 510.0;
+            let compact_labels = bar_w < 740.0;
+            let compact_vol_pct = bar_w < 610.0;
+            let hide_vol_slider = bar_w < 490.0;
 
             // Flush debounced scroll-wheel volume persistence once scrolling pauses
             if let Some(deadline) = ui_state.volume_scroll_persist_at {
@@ -158,15 +160,15 @@ pub fn draw_stream_topbar(
                 }
             }
 
-            // ── Right Controls Cluster (flush to right edge with responsive compact breakpoints) ──
-            let mut right_used_w = if compact_labels { 350.0f32 } else { 555.0f32 };
+            // ── Right Controls Cluster (compact 24pt buttons flush inside capsule) ──
+            let mut right_used_w = if compact_labels { 290.0f32 } else { 470.0f32 };
             let mut folder_tooltip_anchor: Option<Rect> = None;
             ui.in_rect("stream_bar_right", inner, |ui| {
                 ui.horizontal_right(|ui| {
                     let start_x = ui.cursor.x;
-                    ui.spacing = if compact_labels { 4.0 } else { 6.0 };
+                    ui.spacing = if compact_labels { 3.0 } else { 4.5 };
 
-                    // 1) WASAPI2 Mute (M) + Volume Slider + fixed-width % readout + Scroll Wheel ±5%
+                    // 1) WASAPI2 Mute (M) + compact Volume Slider + % readout + Scroll Wheel ±5%
                     let vol_cluster_x0 = ui.cursor.x;
                     let mute_icon = if disp.stream_muted || disp.stream_volume == 0 {
                         Icon::VolumeMute
@@ -177,10 +179,10 @@ pub fn draw_stream_topbar(
                         Button::new("")
                             .icon(mute_icon)
                             .tinted(Color::ORANGE)
-                            .small()
-                            .width(28.8)
+                            .compact()
+                            .width(24.0)
                     } else {
-                        Button::new("").icon(mute_icon).small().width(28.8)
+                        Button::new("").icon(mute_icon).compact().width(24.0)
                     };
                     if ui.add(mute_btn).clicked() {
                         coord.toggle_stream_mute();
@@ -192,8 +194,8 @@ pub fn draw_stream_topbar(
                         } else {
                             disp.stream_volume as f32
                         };
-                        let slider_w = if compact_vol_pct { 56.0 } else { 74.0 };
-                        let vr = ui.add(Slider::new(&mut vol, 0.0..=100.0).width(slider_w).scale(0.80));
+                        let slider_w = if compact_vol_pct { 48.0 } else { 62.0 };
+                        let vr = ui.add(Slider::new(&mut vol, 0.0..=100.0).width(slider_w).scale(0.68));
                         if vr.changed() || vr.released {
                             ui_state.volume_scroll_persist_at = None;
                             coord.set_stream_volume(vol.round().clamp(0.0, 100.0) as u8, vr.released);
@@ -205,16 +207,16 @@ pub fn draw_stream_topbar(
                             "{}%",
                             if disp.stream_muted { 0 } else { disp.stream_volume }
                         );
-                        let vol_style = TextStyle::new(12.0).weight(Weight::Medium);
+                        let vol_style = TextStyle::new(11.0).weight(Weight::Medium);
                         let vol_layout = ui.layout_text(&vol_txt, &vol_style);
-                        let vol_rect = ui.allocate(vec2(34.0, 20.0));
+                        let vol_rect = ui.allocate(vec2(30.0, 18.0));
                         ui.painter()
                             .text_centered(vol_rect, &vol_layout, text_muted, 1.0);
                     }
                     let vol_cluster_rect = rect(
                         vol_cluster_x0,
                         inner.min.y,
-                        (ui.cursor.x - vol_cluster_x0).max(28.8),
+                        (ui.cursor.x - vol_cluster_x0).max(24.0),
                         inner.height(),
                     );
                     if ui.ctx.input.scroll.y.abs() > 0.01
@@ -240,35 +242,35 @@ pub fn draw_stream_topbar(
                     }
 
                     // Subtle vertical divider between Audio & Stream Controls
-                    let div1 = ui.allocate(vec2(5.0, 16.0));
+                    let div1 = ui.allocate(vec2(4.0, 14.0));
                     ui.painter().fill(
                         rect(div1.center().x - 0.5, div1.min.y, 1.0, div1.height()),
                         0.5,
                         divider_col,
                     );
 
-                    // 2) Pause / Resume (auto-collapses to icon-only on narrow windows)
+                    // 2) Pause / Resume
                     let pause_btn = if disp.is_paused {
                         if compact_labels {
                             Button::new("")
                                 .icon(Icon::Play)
                                 .tinted(Color::ORANGE)
-                                .small()
-                                .width(28.8)
+                                .compact()
+                                .width(24.0)
                         } else {
                             Button::new(tr(is_en, "เล่นต่อ", "Resume"))
                                 .icon(Icon::Play)
                                 .tinted(Color::ORANGE)
-                                .small()
-                                .width(76.0)
+                                .compact()
+                                .width(66.0)
                         }
                     } else if compact_labels {
-                        Button::new("").icon(Icon::Pause).small().width(28.8)
+                        Button::new("").icon(Icon::Pause).compact().width(24.0)
                     } else {
                         Button::new(tr(is_en, "พัก", "Pause"))
                             .icon(Icon::Pause)
-                            .small()
-                            .width(66.0)
+                            .compact()
+                            .width(56.0)
                     };
                     if ui.add(pause_btn).clicked() {
                         let c = coord.clone();
@@ -279,12 +281,12 @@ pub fn draw_stream_topbar(
 
                     // 3) Auto-Crop Screenshot
                     let snap_btn = if compact_labels {
-                        Button::new("").icon(Icon::Camera).small().width(28.8)
+                        Button::new("").icon(Icon::Camera).compact().width(24.0)
                     } else {
                         Button::new(tr(is_en, "แคป", "Snap"))
                             .icon(Icon::Camera)
-                            .small()
-                            .width(64.0)
+                            .compact()
+                            .width(56.0)
                     };
                     if ui.add(snap_btn).clicked() {
                         trigger_screenshot(coord, is_en);
@@ -292,7 +294,7 @@ pub fn draw_stream_topbar(
 
                     // 3b) One-click Open Output Folder (Screenshots / Recordings)
                     let folder_resp =
-                        ui.add(Button::new("").icon(Icon::Folder).small().width(28.8));
+                        ui.add(Button::new("").icon(Icon::Folder).compact().width(24.0));
                     if folder_resp.hovered {
                         folder_tooltip_anchor = Some(folder_resp.rect);
                     }
@@ -302,9 +304,9 @@ pub fn draw_stream_topbar(
 
                     // 4) Always on Top Pin
                     let pin_btn = if disp.always_on_top {
-                        Button::new("").icon(Icon::Pin).prominent().small().width(28.8)
+                        Button::new("").icon(Icon::Pin).prominent().compact().width(24.0)
                     } else {
-                        Button::new("").icon(Icon::Pin).small().width(28.8)
+                        Button::new("").icon(Icon::Pin).compact().width(24.0)
                     };
                     if ui.add(pin_btn).clicked() {
                         let c = coord.clone();
@@ -318,14 +320,14 @@ pub fn draw_stream_topbar(
                         Button::new("")
                             .icon(Icon::Maximize)
                             .prominent()
-                            .small()
-                            .width(28.8)
+                            .compact()
+                            .width(24.0)
                     } else {
                         Button::new("F11")
                             .icon(Icon::Maximize)
                             .prominent()
-                            .small()
-                            .width(58.0)
+                            .compact()
+                            .width(50.0)
                     };
                     if ui.add(fs_btn).clicked() {
                         let next_mode = if disp.display_mode == DisplayMode::FullScreen {
@@ -339,8 +341,8 @@ pub fn draw_stream_topbar(
                         });
                     }
 
-                    // 6) Gear Settings overlay (restores last active Settings tab)
-                    if ui.add(Button::new("").icon(Icon::Gear).small().width(28.8)).clicked() {
+                    // 6) Gear Settings overlay
+                    if ui.add(Button::new("").icon(Icon::Gear).compact().width(24.0)).clicked() {
                         ui_state.gear_open = true;
                         coord.set_display_overlay_open(true);
                     }
@@ -351,8 +353,8 @@ pub fn draw_stream_topbar(
                             Button::new("")
                                 .icon(Icon::LogOut)
                                 .tinted(Color::RED)
-                                .small()
-                                .width(28.8),
+                                .compact()
+                                .width(24.0),
                         )
                         .clicked()
                     {
@@ -362,77 +364,87 @@ pub fn draw_stream_topbar(
                     }
 
                     // Subtle vertical divider between Stream Controls & Window Controls
-                    let div2 = ui.allocate(vec2(5.0, 16.0));
+                    let div2 = ui.allocate(vec2(4.0, 14.0));
                     ui.painter().fill(
                         rect(div2.center().x - 0.5, div2.min.y, 1.0, div2.height()),
                         0.5,
                         divider_col,
                     );
 
-                    // 8) Minimize & Hide-to-Tray (flush to right margin)
-                    if ui.add(Button::new("").icon(Icon::Minus).small().width(28.8)).clicked() {
+                    // 8) Minimize & Close/Disconnect-to-Tray (flush inside capsule)
+                    if ui.add(Button::new("").icon(Icon::Minus).compact().width(24.0)).clicked() {
                         ui.ctx.minimize_window();
                     }
-                    if ui.add(Button::new("").icon(Icon::Close).small().width(28.8)).clicked() {
-                        coord.hide_to_tray();
+                    if ui
+                        .add(
+                            Button::new("")
+                                .icon(Icon::Close)
+                                .tinted(Color::RED)
+                                .compact()
+                                .width(24.0),
+                        )
+                        .clicked()
+                    {
+                        let c = coord.clone();
+                        coord.spawn_bg(async move {
+                            c.disconnect_and_hide_from_stream().await;
+                        });
                     }
 
-                    right_used_w = (ui.cursor.x - start_x).max(200.0);
+                    right_used_w = (ui.cursor.x - start_x).max(180.0);
                 });
             });
 
             // ── Left Brand + Connected Device + Live Clock + Pulsing REC Dot ──
-            // Optically centered on the exact `cy = 22.0` centerline and cleanly clipped
-            // before the right controls so long device names NEVER collide!
-            let left_max_x = (inner.max.x - right_used_w - 14.0).max(inner.min.x + 90.0);
+            let left_max_x = (inner.max.x - right_used_w - 10.0).max(inner.min.x + 76.0);
             let old_clip = ui.clip;
-            ui.clip = ui.clip.intersect(rect(0.0, 0.0, left_max_x, bar_rect.height()));
+            ui.clip = ui.clip.intersect(rect(bar_rect.min.x, bar_rect.min.y, left_max_x - bar_rect.min.x, bar_rect.height()));
 
             let mut x = inner.min.x;
 
-            // CastPlay Logo (`20×20`, crisp rounded square centered at `cy`)
+            // CastPlay Logo (`16×16`)
             if let Some(logo) = ui_state.logo_image {
-                let lr = rect(x, cy - 10.0, 20.0, 20.0);
+                let lr = rect(x, cy - 8.0, 16.0, 16.0);
                 ui.painter()
-                    .image(lr, 5.0, logo, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
-                x += 28.0;
+                    .image(lr, 4.0, logo, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
+                x += 22.0;
             }
 
             // Brand Name ("CastPlay")
-            let brand_style = TextStyle::new(14.0).weight(Weight::Bold);
+            let brand_style = TextStyle::new(12.5).weight(Weight::Bold);
             let brand_layout = ui.layout_text("CastPlay", &brand_style);
-            let brand_rect = rect(x, cy - 11.0, brand_layout.size.x + 2.0, 22.0);
+            let brand_rect = rect(x, cy - 9.5, brand_layout.size.x + 2.0, 19.0);
             ui.painter()
                 .text_centered(brand_rect, &brand_layout, text_primary, 1.0);
-            x += brand_layout.size.x + 11.0;
+            x += brand_layout.size.x + 8.0;
 
-            // Live Connection Status Dot (`8×8`)
+            // Live Connection Status Dot (`7×7`)
             let dot_col = if disp.is_paused {
                 Color::ORANGE
             } else {
                 Color::GREEN
             };
             ui.painter()
-                .fill(rect(x, cy - 4.0, 8.0, 8.0), Corner::Capsule, dot_col);
-            x += 15.0;
+                .fill(rect(x, cy - 3.5, 7.0, 7.0), Corner::Capsule, dot_col);
+            x += 12.0;
 
-            // Real Device Model Name (e.g. "Polamet-iPad (iPad Air 5)")
+            // Real Device Model Name
             if !disp.device_name.is_empty() {
-                let dev_style = TextStyle::new(13.5).weight(Weight::Medium);
+                let dev_style = TextStyle::new(12.0).weight(Weight::Medium);
                 let dev_layout = ui.layout_text(&disp.device_name, &dev_style);
-                let dev_rect = rect(x, cy - 11.0, dev_layout.size.x + 2.0, 22.0);
+                let dev_rect = rect(x, cy - 9.5, dev_layout.size.x + 2.0, 19.0);
                 ui.painter()
                     .text_centered(dev_rect, &dev_layout, text_primary.alpha(0.92), 1.0);
-                x += dev_layout.size.x + 10.0;
+                x += dev_layout.size.x + 8.0;
             }
 
-            // Live Elapsed Timer Pill (`00:32`) centered optically on `cy`
+            // Live Elapsed Timer Pill (`00:32`)
             if let Some(started) = disp.connected_started_at_ms.or(snap.connected_started_at_ms) {
                 let clock_txt = format_elapsed_clock(started);
-                let clk_style = TextStyle::new(12.0).weight(Weight::Medium);
+                let clk_style = TextStyle::new(11.0).weight(Weight::Medium);
                 let clk_layout = ui.layout_text(&clock_txt, &clk_style);
-                let pill_w = clk_layout.size.x + 14.0;
-                let pill_rect = rect(x, cy - 10.5, pill_w, 21.0);
+                let pill_w = clk_layout.size.x + 12.0;
+                let pill_rect = rect(x, cy - 9.0, pill_w, 18.0);
                 let pill_bg = if is_dark {
                     Color::white(0.08)
                 } else {
@@ -441,16 +453,16 @@ pub fn draw_stream_topbar(
                 ui.painter().fill(pill_rect, Corner::Capsule, pill_bg);
                 ui.painter()
                     .text_centered(pill_rect, &clk_layout, text_muted, 1.0);
-                x += pill_w + 8.0;
+                x += pill_w + 6.0;
                 ui.ctx
                     .request_repaint_after(std::time::Duration::from_secs(1));
             }
 
-            // Pulsing Red REC Dot (~30 FPS to avoid unnecessary 144Hz–240Hz GPU wakeups)
+            // Pulsing Red REC Dot
             if disp.is_recording {
                 let pulse = 0.55 + 0.45 * (ui.ctx.time as f32 * 4.0).sin().abs();
                 ui.painter().fill(
-                    rect(x, cy - 4.5, 9.0, 9.0),
+                    rect(x, cy - 4.0, 8.0, 8.0),
                     Corner::Capsule,
                     Color::RED.alpha(pulse),
                 );
@@ -467,12 +479,12 @@ pub fn draw_stream_topbar(
                     "เปิดโฟลเดอร์บันทึก",
                     "Open Output Folder",
                 );
-                let tip_style = TextStyle::new(11.0).weight(Weight::Medium);
+                let tip_style = TextStyle::new(10.5).weight(Weight::Medium);
                 let tip_layout = ui.layout_text(tip_txt, &tip_style);
-                let tip_w = tip_layout.size.x + 14.0;
-                let tip_h = 20.0;
+                let tip_w = tip_layout.size.x + 12.0;
+                let tip_h = 18.0;
                 let tip_x = (anchor.center().x - tip_w * 0.5)
-                    .clamp(8.0, (bar_rect.width() - tip_w - 8.0).max(8.0));
+                    .clamp(bar_rect.min.x + 8.0, (bar_rect.max.x - tip_w - 8.0).max(bar_rect.min.x + 8.0));
                 let tip_rect = rect(tip_x, bar_rect.max.y - tip_h - 1.0, tip_w, tip_h);
                 let tip_bg = if is_dark {
                     Color::rgb(0.11, 0.13, 0.18).alpha(0.92)
@@ -484,13 +496,13 @@ pub fn draw_stream_topbar(
             }
         });
 
-    // Trigger smooth non-modal window drag when pressing anywhere on the 44px stream bar not owned by a control
-    // and outside the outer edge resize hit-zone.
+    // Trigger smooth non-modal window drag when pressing anywhere in the top 42px stream strip not owned by a control
+    let drag_band = rect(0.0, 0.0, ctx.screen.width(), crate::services::native_window::STREAM_TOPBAR_LOGICAL_PX as f32);
     if ctx.input.pressed
         && !ctx.any_active()
         && !ctx.any_popup_open()
         && ctx.input.pointer.is_some_and(|p| {
-            bar_rect.contains(p) && detect_resize_edge(p, ctx.screen).is_none()
+            drag_band.contains(p) && detect_resize_edge(p, ctx.screen).is_none()
         })
     {
         on_drag_started();
@@ -509,7 +521,7 @@ pub fn draw_stream_canvas(
     let top_offset = if disp.display_mode == DisplayMode::FullScreen {
         0.0
     } else {
-        44.0
+        crate::services::native_window::STREAM_TOPBAR_LOGICAL_PX as f32
     };
     let canvas_rect = Rect {
         min: vec2(0.0, top_offset),
@@ -773,7 +785,10 @@ pub fn draw_settings_overlay(
         ui.opacity = content_alpha;
         ui.enabled = morph_t > 0.75;
         let scroll_id = match ui_state.active_tab {
-            GearTabId::Settings => "gear_scroll_settings",
+            GearTabId::Settings => match ui_state.settings_section {
+                crate::ui::SettingsSection::Performance => "gear_scroll_settings_perf",
+                crate::ui::SettingsSection::Appearance => "gear_scroll_settings_appear",
+            },
             GearTabId::Guide => "gear_scroll_guide",
             GearTabId::System => "gear_scroll_system",
             GearTabId::About => "gear_scroll_about",

@@ -1,6 +1,13 @@
-//! Exact CastPlay v1.6.0 8-Card Settings Tab in Native Rust (`rust-glass`).
-//! Preserves 100% of CastPlay v1.6.0's exact card order, controls, Accent swatches + circular
-//! ColorPicker, Deferred Apply banner, and Recent Devices regional พ.ศ./AM-PM formatting.
+//! CastPlay v1.7.5 Reorganized Settings Tab in Native Rust (`rust-glass`).
+//! Clearly separates Settings into two dedicated categories:
+//! - **Quality & Performance (`คุณภาพและประสิทธิภาพ`)**: Device/Network, Display/Monitor/Resolution/FPS,
+//!   Smooth Buffer (Default) + Fast Realtime Mode toggle, HEVC, Security/PIN, Recording & Save Folder,
+//!   Window/Startup, Notifications/Sound, and Recent Devices History.
+//! - **Appearance & Customization (`การตกแต่งโปรแกรม`)**: Master Liquid Glass Effect Toggle,
+//!   Window & App Animations Toggle, Live Windows Desktop / Wallpaper, 0–100% Glass Transparency
+//!   (refined 100% Clear Slider-Pill finish), Material Style, Glass Tint, Independent Mini Glass
+//!   Slider & Liquid Droplet Customization, Theme, Accent Color + Apply Accent to All Settings Icons,
+//!   and Language.
 
 use std::sync::Arc;
 
@@ -10,11 +17,11 @@ use rust_glass::prelude::*;
 use crate::coordinator::AppCoordinator;
 use crate::models::{
     AirPlaySettings, AppLanguage, AppStateSnapshot, AppThemeMode, DisplayMode, DropletOptics,
-    GlassMaterialStyle,
+    GlassMaterialStyle, MiniSliderOptics,
 };
 use crate::ui::{
     color_to_hex, format_date_full, format_duration, format_last_connected, format_time_full,
-    parse_hex_color, tr, UiState, ACCENT_PRESETS,
+    parse_hex_color, tr, SettingsSection, UiState, ACCENT_PRESETS,
 };
 use crate::wallpaper::WALLPAPERS;
 
@@ -60,6 +67,63 @@ pub fn draw_settings_tab(
         ui_state.custom_picker_color = parse_hex_color(&snap.effective_accent_color);
         ui_state.last_synced_accent = snap.effective_accent_color.clone();
     }
+
+    // ==================== TOP CATEGORY SWITCHER ====================
+    ui.card(|ui| {
+        ui.spacing = 6.0;
+        let mut sec_idx = ui_state.settings_section as usize;
+        let sec_labels = if is_en {
+            ["Quality & Performance", "Appearance & Customization"]
+        } else {
+            ["คุณภาพและประสิทธิภาพ", "การตกแต่งโปรแกรม"]
+        };
+        if ui
+            .add(Segmented::new(&mut sec_idx, &sec_labels).width(ui.available_width()))
+            .changed()
+        {
+            let next_sec = SettingsSection::from_index(sec_idx);
+            ui_state.settings_section = next_sec;
+            coord.set_last_settings_section(next_sec.as_name());
+        }
+        let desc = match ui_state.settings_section {
+            SettingsSection::Performance => tr(
+                is_en,
+                "ตั้งค่าการเชื่อมต่อ, ความละเอียด, Fast Realtime Mode, บันทึกวิดีโอ และระบบการทำงาน",
+                "Configure device, network, display resolution, Fast Realtime Mode, recording & system",
+            ),
+            SettingsSection::Appearance => tr(
+                is_en,
+                "ตกแต่งเอฟเฟกต์กระจก, อนิเมชั่น, แผ่นลากกระจกเล็ก, หยดน้ำ, สีเน้น, ธีม และภาษา",
+                "Customize Liquid Glass effects, animations, mini glass slider, droplet, accent color, theme & language",
+            ),
+        };
+        ui.caption(desc);
+    });
+
+    ui.space(10.0);
+
+    match ui_state.settings_section {
+        SettingsSection::Performance => {
+            draw_performance_section(ui, coord, ui_state, snap);
+        }
+        SettingsSection::Appearance => {
+            draw_appearance_section(ui, coord, ui_state, snap);
+        }
+    }
+}
+
+// ============================================================================
+// CATEGORY 1: QUALITY & PERFORMANCE (คุณภาพและประสิทธิภาพ)
+// ============================================================================
+
+fn draw_performance_section(
+    ui: &mut Ui,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    snap: &AppStateSnapshot,
+) {
+    let is_en = snap.effective_language == "en";
+    let settings = &snap.settings;
 
     // ==================== CARD 1: Set Device Name & Network Adapter ====================
     ui.card(|ui| {
@@ -160,666 +224,7 @@ pub fn draw_settings_tab(
 
     ui.space(10.0);
 
-    // ==================== CARD 2: Live Desktop Glass, Opacity, Style, Tint, Theme, Accent & Language ====================
-    ui.card(|ui| {
-        ui.spacing = 10.0;
-        let card_w = ui.available_width();
-        let seg4_w = (card_w * 0.56).clamp(210.0, 348.0);
-        let seg3_w = (card_w * 0.46).clamp(180.0, 258.0);
-        let tint_slider_w = (card_w * 0.25).clamp(88.0, 160.0);
-        let wp_ctrl_w = (card_w * 0.28).clamp(162.0, 174.0);
-
-        // Native Rust Live Behind-Window Windows Desktop toggle (Capture-Safe switch)
-        let mut live_desktop = settings.live_desktop_refraction;
-        SettingsRow::new(tr(
-            is_en,
-            "พื้นหลังกระจกจริง (Live Windows Desktop)",
-            "Real Live Windows Desktop Refraction",
-        ))
-        .subtitle(if live_desktop {
-            tr(
-                is_en,
-                "เห็นและหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ (ปิดหากต้องการอัดหรือแชร์หน้าจอ)",
-                "Refracts real live Windows desktop behind CastPlay (turn OFF for screen recording/sharing)",
-            )
-        } else {
-            tr(
-                is_en,
-                "โหมดวอลเปเปอร์ในตัว (Capture-Safe) — โปรแกรมอัดและแชร์หน้าจอจับภาพหน้าต่างได้ปกติ",
-                "Wallpaper Mode (Capture-Safe) — screen recording & sharing apps capture CastPlay normally",
-            )
-        })
-        .icon(Icon::Window, Color::BLUE)
-        .show(ui, |ui| {
-            if ui.add(Toggle::new(&mut live_desktop)).changed() {
-                coord.set_live_desktop_refraction(live_desktop);
-            }
-        });
-
-        if !live_desktop {
-            let wp_names: Vec<&str> = WALLPAPERS.iter().map(|w| w.name).collect();
-            let has_custom = !settings.custom_wallpaper_path.is_empty();
-            let mut preset_idx = settings
-                .wallpaper_preset_index
-                .min(WALLPAPERS.len().saturating_sub(1));
-            let custom_sub = if has_custom {
-                let fname = std::path::Path::new(&settings.custom_wallpaper_path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("Custom Image");
-                if is_en {
-                    format!("Custom image: {fname} (or drag & drop any PNG/JPEG onto CastPlay)")
-                } else {
-                    format!("รูปภาพที่เลือก: {fname} (หรือลากไฟล์ PNG/JPEG มาวางในหน้าต่างได้ทันที)")
-                }
-            } else {
-                tr(
-                    is_en,
-                    "เลือกวอลเปเปอร์ในตัว หรืออัปโหลดรูป PNG / JPEG ได้อิสระ (ลากไฟล์มาวางในหน้าต่างได้ทันที)",
-                    "Choose a built-in wallpaper or upload any PNG / JPEG image freely (drag & drop supported)",
-                )
-                .to_string()
-            };
-
-            SettingsRow::new(tr(
-                is_en,
-                "เปลี่ยนภาพพื้นหลัง (Change background wallpaper)",
-                "Change background wallpaper",
-            ))
-            .subtitle(&custom_sub)
-            .icon(Icon::Photo, Color::PURPLE)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing = 6.0;
-                    if ComboBox::new(&mut preset_idx, &wp_names)
-                        .width(wp_ctrl_w)
-                        .show(ui)
-                    {
-                        ui_state.wallpaper_idx = preset_idx;
-                        coord.set_wallpaper_preset(preset_idx);
-                    }
-
-                    if ui
-                        .add(
-                            Button::new(tr(is_en, "เลือกรูป PNG/JPG", "Upload PNG/JPG"))
-                                .icon(Icon::Photo)
-                                .prominent()
-                                .width(wp_ctrl_w),
-                        )
-                        .clicked()
-                    {
-                        let c = coord.clone();
-                        std::thread::spawn(move || {
-                            if let Some(path) = crate::ui::pick_wallpaper_image_dialog(is_en) {
-                                match crate::ui::load_custom_wallpaper_rgba(&path, is_en) {
-                                    Ok(_) => c.set_custom_wallpaper_path(path),
-                                    Err(err) => c.emit_toast(err, "error", None),
-                                }
-                            }
-                        });
-                    }
-
-                    if has_custom
-                        && ui
-                            .add(Button::icon_only(Icon::RotateCcw))
-                            .clicked()
-                    {
-                        coord.set_custom_wallpaper_path(String::new());
-                    }
-                });
-            });
-        }
-
-        ui.separator();
-
-        // Glass Transparency 0–100% + 4 Presets
-        let mut opacity_f = settings.glass_opacity as f32;
-        SettingsRow::new(tr(is_en, "ความโปร่งใสกระจก (0–100%)", "Glass Transparency (0–100%)"))
-            .subtitle(tr(
-                is_en,
-                "ปรับระดับความใสของหน้าต่างและการ์ดกระจกได้ต่อเนื่องทุก 1%",
-                "Continuous 0–100% glass translucency across cards and window",
-            ))
-            .icon(Icon::Drop, Color::TEAL)
-            .show(ui, |ui| {
-                ui.strong(&format!("{}%", settings.glass_opacity));
-            });
-
-        let sl_resp = ui.add(
-            Slider::new(&mut opacity_f, 0.0..=100.0)
-                .width(ui.available_width()),
-        );
-        if sl_resp.changed() || sl_resp.released {
-            let val = opacity_f.round().clamp(0.0, 100.0) as u8;
-            coord.set_glass_style_live(
-                val,
-                settings.glass_material_style,
-                settings.glass_tint,
-                sl_resp.released,
-            );
-        }
-
-        let mut preset_idx = if settings.glass_opacity <= 10 {
-            0
-        } else if settings.glass_opacity <= 50 {
-            1
-        } else if settings.glass_opacity <= 88 {
-            2
-        } else {
-            3
-        };
-        let preset_labels = if is_en {
-            ["Clear", "Normal", "Frosted", "Solid"]
-        } else {
-            ["ใสสุด", "ปกติ", "ขุ่น", "ทึบ"]
-        };
-        if ui
-            .add(Segmented::new(&mut preset_idx, &preset_labels).width(ui.available_width()))
-            .changed()
-        {
-            let target = [0u8, 33, 66, 100][preset_idx];
-            coord.set_glass_style_live(target, settings.glass_material_style, settings.glass_tint, true);
-        }
-
-        ui.separator();
-
-        // Liquid Glass Material Style (Clear / Regular / Frosted / Tinted)
-        let mut style_idx = MATERIAL_STYLES
-            .iter()
-            .position(|&s| s == settings.glass_material_style)
-            .unwrap_or(1);
-        SettingsRow::new(tr(is_en, "รูปแบบวัสดุ Liquid Glass", "Liquid Glass Material"))
-            .subtitle(tr(
-                is_en,
-                "เลือกคาแร็กเตอร์การหักเหและเนื้อกระจก",
-                "Choose optical refraction and glass surface finish",
-            ))
-            .icon(Icon::Layers, Color::PURPLE)
-            .show(ui, |ui| {
-                if ui
-                    .add(
-                        Segmented::new(&mut style_idx, &["Clear", "Regular", "Frosted", "Tinted"])
-                            .width(seg4_w),
-                    )
-                    .changed()
-                {
-                    coord.set_glass_style_live(
-                        settings.glass_opacity,
-                        MATERIAL_STYLES[style_idx],
-                        settings.glass_tint,
-                        true,
-                    );
-                }
-            });
-
-        ui.separator();
-
-        // Glass Tint 0–100%
-        let mut tint_f = settings.glass_tint as f32;
-        SettingsRow::new(tr(is_en, "ความเข้มฟิล์มกระจก (Glass Tint)", "Glass Tint"))
-            .subtitle(tr(
-                is_en,
-                "เพิ่มความขุ่นบางๆ ช่วยให้อ่านตัวอักษรคมชัดเหนือพื้นหลังสว่าง",
-                "Subtle glass film balance for sharp text legibility over bright backgrounds",
-            ))
-            .icon(Icon::Sun, Color::ORANGE)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let tr_resp = ui.add(Slider::new(&mut tint_f, 0.0..=100.0).width(tint_slider_w));
-                    ui.caption(&format!("{:>3}%", settings.glass_tint));
-                    if tr_resp.changed() || tr_resp.released {
-                        coord.set_glass_style_live(
-                            settings.glass_opacity,
-                            settings.glass_material_style,
-                            tint_f.round().clamp(0.0, 100.0) as u8,
-                            tr_resp.released,
-                        );
-                    }
-                });
-            });
-
-        ui.separator();
-
-        // Collapsible Liquid Glass Droplet Lab (12 fine-grained optical controls + 4 Quick Presets!)
-        Collapsing::new(tr(
-            is_en,
-            "ปรับแต่งกระจกหยดน้ำแบบละเอียด (Liquid Glass Droplet Lab)",
-            "Liquid Glass Droplet Lab (12 Fine-Grained Controls)",
-        ))
-        .show(ui, |ui| {
-            ui.spacing = 6.0;
-            ui.caption(tr(
-                is_en,
-                "ปรับละเอียดได้ครบทุกมิติของหยดน้ำกระจก — ลองลากแถบแท็บด้านล่างดูผลแบบเรียลไทม์!",
-                "Fine-tune every optical parameter of the glass droplet — drag the TabBar below for live preview!",
-            ));
-
-            let current_optics = settings.droplet_optics();
-            let presets = [
-                DropletOptics::ios26(),
-                DropletOptics::crystal(),
-                DropletOptics::prism(),
-                DropletOptics::jelly(),
-            ];
-            let mut lab_preset_idx = presets
-                .iter()
-                .position(|p| *p == current_optics)
-                .unwrap_or(0);
-            let lab_preset_labels = if is_en {
-                ["iOS 26", "Crystal", "Prism", "Jelly"]
-            } else {
-                ["iOS 26", "ใสบริสุทธิ์", "รุ้งปริซึม", "เยลลี่เด้ง"]
-            };
-            if ui
-                .add(
-                    Segmented::new(&mut lab_preset_idx, &lab_preset_labels)
-                        .width(ui.available_width()),
-                )
-                .changed()
-            {
-                coord.set_droplet_optics_live(presets[lab_preset_idx], true);
-            }
-
-            let mut next = current_optics;
-            let mut changed_any = false;
-            let mut released_any = false;
-            let full_w = ui.available_width();
-
-            let mut fine_slider = |ui: &mut Ui,
-                                   title: &str,
-                                   subtitle: &str,
-                                   icon: Icon,
-                                   color: Color,
-                                   val: &mut u8,
-                                   readout: String| {
-                let mut f = *val as f32;
-                SettingsRow::new(title)
-                    .subtitle(subtitle)
-                    .icon(icon, color)
-                    .show(ui, |ui| {
-                        ui.strong(&readout);
-                    });
-                let r = ui.add(Slider::new(&mut f, 0.0..=100.0).width(full_w));
-                if r.changed() || r.released {
-                    *val = f.round().clamp(0.0, 100.0) as u8;
-                    changed_any |= r.changed();
-                    released_any |= r.released;
-                }
-            };
-
-            ui.space(4.0);
-            ui.caption(tr(is_en, "— แสงสีและการหักเห (Optics & Prism) —", "— Optics & Prism —"));
-
-            fine_slider(
-                ui,
-                tr(is_en, "ความชัดของรุ้ง (Rainbow Prism)", "Rainbow Prism (Dispersion)"),
-                tr(
-                    is_en,
-                    "0% = ใสไร้รุ้ง • 50% = iOS 26 จริง • 100% = รุ้งจัดเต็ม",
-                    "0% = Pure crystal • 50% = Real iOS 26 • 100% = Vivid prism",
-                ),
-                Icon::Star,
-                Color::PURPLE,
-                &mut next.dispersion,
-                format!("{}%", current_optics.dispersion),
-            );
-
-            fine_slider(
-                ui,
-                tr(is_en, "โฟกัสรุ้งตามมุมโค้ง (Corner Prism)", "Corner Prism Focus"),
-                tr(
-                    is_en,
-                    "0% = รุ้งสม่ำเสมอรอบขอบ • 100% = เน้นรุ้งเฉพาะ 4 มุมโค้ง",
-                    "0% = Even around rim • 100% = Concentrated on curved corners",
-                ),
-                Icon::Sun,
-                Color::ORANGE,
-                &mut next.corner_dispersion,
-                format!("{}%", current_optics.corner_dispersion),
-            );
-
-            fine_slider(
-                ui,
-                tr(is_en, "แรงหักเหขอบกระจก (Edge Refraction)", "Edge Refraction"),
-                tr(
-                    is_en,
-                    "ความแรงในการดึงและโค้งภาพพื้นหลังบริเวณขอบเลนส์",
-                    "Strength of optical backdrop bending near the glass rim",
-                ),
-                Icon::Drop,
-                Color::BLUE,
-                &mut next.refraction,
-                format!("{}%", current_optics.refraction),
-            );
-
-            let bezel_pt = 3.5 + (next.bezel_depth as f32 / 100.0) * 11.5;
-            fine_slider(
-                ui,
-                tr(is_en, "ความหนาขอบหักเห (Bezel Width)", "Refracting Bezel Width"),
-                tr(
-                    is_en,
-                    "ความกว้างของแนวขอบโค้งที่เกิดการหักเห (แคบ = กลางใสกว้างขึ้น)",
-                    "Width of the curved refracting lip (narrower = wider clear center)",
-                ),
-                Icon::Layers,
-                Color::TEAL,
-                &mut next.bezel_depth,
-                format!("{bezel_pt:.1}pt"),
-            );
-
-            ui.separator();
-            ui.caption(tr(is_en, "— รูปทรงและเลนส์ (Meniscus & Lens) —", "— Meniscus & Lens —"));
-
-            fine_slider(
-                ui,
-                tr(is_en, "แรงดึงขอบบาร์บน–ล่าง (Meniscus Pinch)", "Top/Bottom Meniscus Pinch"),
-                tr(
-                    is_en,
-                    "ปรับระยะดึงขอบบาร์ด้านบนและล่างเข้ามาในหยดน้ำ TabBar",
-                    "Controls how tightly the bar edges curve into the droplet rim",
-                ),
-                Icon::Sliders,
-                Color::TEAL,
-                &mut next.pinch,
-                format!("{}%", current_optics.pinch),
-            );
-
-            fine_slider(
-                ui,
-                tr(is_en, "แรงบิดไอคอนและข้อความ (Icon Rim Warp)", "Icon & Label Rim Warp"),
-                tr(
-                    is_en,
-                    "ปรับความโค้งบิดของไอคอนและตัวหนังสือตอนลากผ่านขอบหยดน้ำ",
-                    "How strongly icons and labels bend along the curved glass wall",
-                ),
-                Icon::Eye,
-                Color::BLUE,
-                &mut next.icon_warp,
-                format!("{}%", current_optics.icon_warp),
-            );
-
-            let mag_x = 1.0 + (next.magnify as f32 / 100.0) * 0.15;
-            fine_slider(
-                ui,
-                tr(is_en, "กำลังขยายเลนส์นูน (Convex Magnify)", "Convex Lens Magnify"),
-                tr(
-                    is_en,
-                    "เอฟเฟกต์แว่นขยายหยดน้ำ (1.00x = iOS 26 • เพิ่มขึ้นเพื่อขยายแบบเลนส์นูน)",
-                    "Water-droplet magnification (1.00x = iOS 26 • raise for convex zoom)",
-                ),
-                Icon::Search,
-                Color::ORANGE,
-                &mut next.magnify,
-                format!("{mag_x:.2}x"),
-            );
-
-            let drop_h = 63.0 + (next.size as f32 / 100.0) * 16.0;
-            fine_slider(
-                ui,
-                tr(is_en, "ขนาดหยดน้ำตอนลาก (Droplet Size)", "Lifted Droplet Size"),
-                tr(
-                    is_en,
-                    "ปรับขนาดความกว้างและความสูงที่ยื่นพ้นขอบ TabBar",
-                    "Controls lifted droplet width and vertical protrusion above the bar",
-                ),
-                Icon::Maximize,
-                Color::PURPLE,
-                &mut next.size,
-                format!("{drop_h:.0}pt"),
-            );
-
-            ui.separator();
-            ui.caption(tr(is_en, "— ผิวกระจกและฟิสิกส์ (Surface & Physics) —", "— Surface & Physics —"));
-
-            fine_slider(
-                ui,
-                tr(is_en, "ความสว่างขอบแก้ว (Specular Rim)", "Specular Rim Glow"),
-                tr(
-                    is_en,
-                    "ความเงาและความคมของเส้นแสงสะท้อนรอบขอบหยดน้ำ",
-                    "Brightness and sharpness of the glossy specular glass outline",
-                ),
-                Icon::Sun,
-                Color::YELLOW,
-                &mut next.rim_glow,
-                format!("{}%", current_optics.rim_glow),
-            );
-
-            fine_slider(
-                ui,
-                tr(is_en, "เส้นขอบดำตัดมิติ (Dark Contact Edge)", "Dark Contact Edge"),
-                tr(
-                    is_en,
-                    "เส้นเงาเข้มบางๆ ด้านในขอบ ช่วยให้หยดน้ำดูลอยมีมิติ 3D",
-                    "Subtle dark refractive rim enhancing 3D floating depth",
-                ),
-                Icon::Moon,
-                Color::BLUE,
-                &mut next.dark_edge,
-                format!("{}%", current_optics.dark_edge),
-            );
-
-            let frost_px = (next.frost_blur as f32 / 100.0) * 4.0;
-            fine_slider(
-                ui,
-                tr(is_en, "ความขุ่นในหยดน้ำ (Inner Frost)", "Inner Droplet Frost"),
-                tr(
-                    is_en,
-                    "0% = ใสกริ๊ง 100% แบบ iOS 26 • เพิ่มขึ้นเพื่อทำเลนส์กระจกฝ้า",
-                    "0% = 100% crystal clear iOS 26 • raise for frosted lens look",
-                ),
-                Icon::Window,
-                Color::TEAL,
-                &mut next.frost_blur,
-                format!("{frost_px:.1}px"),
-            );
-
-            fine_slider(
-                ui,
-                tr(is_en, "ความเด้งหยดน้ำ (Jelly Liquidity)", "Jelly Bounce (Liquidity)"),
-                tr(
-                    is_en,
-                    "ความยืดหยุ่นและแรงเหวี่ยงเด้งดึ๋งของหยดน้ำเวลาลากปล่อย",
-                    "Elastic stretch and settle wobble when dragging and releasing",
-                ),
-                Icon::Flash,
-                Color::GREEN,
-                &mut next.liquidity,
-                format!("{}%", current_optics.liquidity),
-            );
-
-            if changed_any || released_any {
-                coord.set_droplet_optics_live(next, released_any);
-            }
-
-            if next != DropletOptics::ios26() {
-                ui.space(4.0);
-                ui.horizontal(|ui| {
-                    ui.space(2.0);
-                    if ui
-                        .add(
-                            Button::new(tr(
-                                is_en,
-                                "รีเซ็ตค่ามาตรฐาน iOS 26",
-                                "Reset to iOS 26 Default",
-                            ))
-                            .icon(Icon::RotateCcw),
-                        )
-                        .clicked()
-                    {
-                        coord.set_droplet_optics_live(DropletOptics::ios26(), true);
-                    }
-                });
-            }
-        });
-
-        ui.separator();
-
-        // Theme Mode (System / Light / Dark)
-        let mut theme_idx = match settings.theme {
-            AppThemeMode::System => 0,
-            AppThemeMode::Light => 1,
-            AppThemeMode::Dark => 2,
-        };
-        SettingsRow::new(tr(is_en, "โหมดสีหน้าต่าง (Theme)", "Appearance Theme"))
-            .subtitle(tr(
-                is_en,
-                "ปรับอัตโนมัติตาม Windows หรือบังคับสว่าง/มืด",
-                "Follow Windows theme or force Light / Dark appearance",
-            ))
-            .icon(Icon::Moon, Color::BLUE)
-            .show(ui, |ui| {
-                if ui
-                    .add(Segmented::new(&mut theme_idx, &["System", "Light", "Dark"]).width(seg3_w))
-                    .changed()
-                {
-                    let mut next = settings.clone();
-                    next.theme = match theme_idx {
-                        1 => AppThemeMode::Light,
-                        2 => AppThemeMode::Dark,
-                        _ => AppThemeMode::System,
-                    };
-                    commit_settings(coord, next);
-                }
-            });
-
-        ui.separator();
-
-        // Accent Color: System button + 7 circular swatches + circular ColorPicker + Hex input + Copy
-        let is_system_accent = settings.accent_color.is_empty();
-        SettingsRow::new(tr(is_en, "สีเน้น (Accent Color)", "Accent Color"))
-            .subtitle(tr(
-                is_en,
-                "เปลี่ยนสี Power Orb, ปุ่มหลัก, สไลเดอร์ และแท็บไฮไลต์ได้อิสระ",
-                "Customize Power Orb, buttons, sliders, and highlights",
-            ))
-            .icon(Icon::Palette, parse_hex_color(&snap.effective_accent_color))
-            .show(ui, |ui| {
-                let badge = if is_system_accent {
-                    format!("{} • {}", tr(is_en, "ตามระบบ", "System"), snap.effective_accent_color)
-                } else {
-                    snap.effective_accent_color.clone()
-                };
-                ui.caption(&badge);
-            });
-
-        let narrow_accent = card_w < 560.0;
-        let draw_picker_controls = |ui: &mut Ui, ui_state: &mut UiState| {
-            let cp = ui.add(ColorPicker::new(&mut ui_state.custom_picker_color).size(32.0));
-            if cp.changed() {
-                let hex = color_to_hex(ui_state.custom_picker_color);
-                ui_state.hex_draft = hex.clone();
-                ui_state.last_synced_accent = hex.clone();
-                coord.set_accent_color_live(hex, true);
-            }
-
-            let hex_r = ui.add(
-                TextEdit::new(&mut ui_state.hex_draft)
-                    .hint("#38BDF8")
-                    .width(88.0),
-            );
-            if hex_r.changed() {
-                let digits = ui_state.hex_draft.trim().trim_start_matches('#');
-                if digits.len() == 6 {
-                    if let Some(norm) = AirPlaySettings::normalize_hex_color(&ui_state.hex_draft) {
-                        ui_state.last_synced_accent = norm.clone();
-                        ui_state.custom_picker_color = parse_hex_color(&norm);
-                        coord.set_accent_color_live(norm, true);
-                    }
-                }
-            }
-
-            if ui.add(Button::new("").icon(Icon::Copy).small()).clicked() {
-                ui.ctx.copy_text(&snap.effective_accent_color);
-                ui.ctx.toast(
-                    Some(Icon::Check),
-                    if is_en {
-                        format!("Copied {}", snap.effective_accent_color)
-                    } else {
-                        format!("คัดลอกสี {} แล้ว", snap.effective_accent_color)
-                    },
-                );
-            }
-        };
-
-        ui.horizontal(|ui| {
-            ui.spacing = 6.0;
-            let sys_btn = if is_system_accent {
-                Button::new(tr(is_en, "ตามระบบ", "System")).prominent().small()
-            } else {
-                Button::new(tr(is_en, "ตามระบบ", "System")).small()
-            };
-            if ui.add(sys_btn).clicked() {
-                coord.set_accent_color_live(String::new(), true);
-            }
-
-            // 7 exact circular swatches
-            for &(hex, _, _) in ACCENT_PRESETS {
-                let sw_col = parse_hex_color(hex);
-                let selected =
-                    !is_system_accent && snap.effective_accent_color.eq_ignore_ascii_case(hex);
-                let r = ui.allocate_response(vec2(26.0, 26.0), Sense::Click);
-                if r.hovered {
-                    ui.ctx.cursor = Cursor::Pointer;
-                }
-                ui.painter().fill(r.rect, Corner::Capsule, sw_col);
-                if selected {
-                    ui.painter()
-                        .stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE);
-                    ui.painter()
-                        .icon(r.rect.center(), 13.0, Icon::Check, Color::WHITE);
-                }
-                if r.clicked() {
-                    coord.set_accent_color_live(hex.to_string(), true);
-                }
-            }
-
-            if !narrow_accent {
-                ui.space(12.0);
-                draw_picker_controls(ui, ui_state);
-            }
-        });
-
-        if narrow_accent {
-            ui.space(4.0);
-            ui.horizontal(|ui| {
-                ui.spacing = 6.0;
-                draw_picker_controls(ui, ui_state);
-            });
-        }
-
-        ui.separator();
-
-        // Language (Auto / ไทย / English)
-        let mut lang_idx = match settings.language {
-            AppLanguage::Auto => 0,
-            AppLanguage::Th => 1,
-            AppLanguage::En => 2,
-        };
-        SettingsRow::new(tr(is_en, "ภาษา (Language)", "Language"))
-            .subtitle(tr(
-                is_en,
-                "อัตโนมัติจะเลือกไทย/อังกฤษตามภูมิภาค Windows (รวมรูปแบบ พ.ศ./AM-PM)",
-                "Auto detects Windows region (including BE 24h / AD AM-PM formatting)",
-            ))
-            .icon(Icon::Globe, Color::BLUE)
-            .show(ui, |ui| {
-                let labels = [tr(is_en, "อัตโนมัติ", "Auto"), "ไทย", "English"];
-                if ui.add(Segmented::new(&mut lang_idx, &labels).width(seg3_w)).changed() {
-                    let mut next = settings.clone();
-                    next.language = match lang_idx {
-                        1 => AppLanguage::Th,
-                        2 => AppLanguage::En,
-                        _ => AppLanguage::Auto,
-                    };
-                    commit_settings(coord, next);
-                }
-            });
-    });
-
-    ui.space(10.0);
-
-    // ==================== CARD 3: Display Mode, Target Monitor, Resolution & FPS ====================
+    // ==================== CARD 2: Display Mode, Target Monitor, Resolution & FPS ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
         let card_w = ui.available_width();
@@ -856,7 +261,6 @@ pub fn draw_settings_tab(
 
         ui.separator();
 
-        // Multi-Monitor Target Selector (avoid duplicating resolution already in `m.name`, BUG-09)
         let mut mon_labels: Vec<String> = vec![tr(is_en, "อัตโนมัติ (จอหลัก)", "Auto (Primary)").to_string()];
         for m in &snap.diagnostics.available_monitors {
             let ptag = if m.is_primary {
@@ -973,25 +377,37 @@ pub fn draw_settings_tab(
 
     ui.space(10.0);
 
-    // ==================== CARD 4: Video & Audio Quality ====================
+    // ==================== CARD 3: Streaming Engine Mode & Codec ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
 
-        let mut smooth = settings.smooth_buffer_mode;
-        SettingsRow::new(tr(is_en, "โหมดบัฟเฟอร์ภาพลื่นไหล (Smooth Buffer)", "Smooth Buffer Mode"))
-            .subtitle(tr(
+        let mut fast_rt = settings.is_fast_realtime_mode();
+        SettingsRow::new(tr(
+            is_en,
+            "Fast Realtime Mode (โหมดความหน่วงต่ำพิเศษ)",
+            "Fast Realtime Mode (Ultra-Low Latency)",
+        ))
+        .subtitle(if fast_rt {
+            tr(
                 is_en,
-                "ลดอาการภาพกระตุกหรือเสียงดีเลย์บน Wi-Fi ไม่นิ่ง",
-                "Reduces stutter & audio drift on congested Wi-Fi",
-            ))
-            .icon(Icon::Flash, Color::ORANGE)
-            .show(ui, |ui| {
-                if ui.add(Toggle::new(&mut smooth)).changed() {
-                    let mut next = settings.clone();
-                    next.smooth_buffer_mode = smooth;
-                    commit_settings(coord, next);
-                }
-            });
+                "เปิดอยู่ — ปิดการหน่วงซิงก์วิดีโอเพื่อตอบสนองไวสุดสำหรับเล่นเกม (พร้อมบัฟเฟอร์เสียงกันกระตุก)",
+                "Active — zero-hold video latency for gaming with anti-stutter WASAPI2 audio buffer",
+            )
+        } else {
+            tr(
+                is_en,
+                "โหมดหลักปัจจุบันคือ Smooth Buffer (นิ่งและลื่นที่สุด) — เปิดสวิตช์นี้หากต้องการความหน่วงต่ำพิเศษ",
+                "Smooth Buffer is active as the default main mode — turn ON for ultra-low latency gaming",
+            )
+        })
+        .icon(Icon::Flash, Color::ORANGE)
+        .show(ui, |ui| {
+            if ui.add(Toggle::new(&mut fast_rt)).changed() {
+                let mut next = settings.clone();
+                next.set_fast_realtime_mode(fast_rt);
+                commit_settings(coord, next);
+            }
+        });
 
         ui.separator();
 
@@ -1014,7 +430,7 @@ pub fn draw_settings_tab(
 
     ui.space(10.0);
 
-    // ==================== CARD 5: Smart Sleep, PIN Protection & Zero-CPU MP4 Recording ====================
+    // ==================== CARD 4: Smart Sleep, PIN Protection & MP4 Recording ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
 
@@ -1109,10 +525,7 @@ pub fn draw_settings_tab(
                     settings.custom_save_dir
                 )
             } else {
-                format!(
-                    "บันทึกไฟล์วิดีโอตรงจากสตรีมลง {}",
-                    settings.custom_save_dir
-                )
+                format!("บันทึกไฟล์วิดีโอตรงจากสตรีมลง {}", settings.custom_save_dir)
             }
         } else {
             tr(
@@ -1149,7 +562,6 @@ pub fn draw_settings_tab(
 
         ui.separator();
 
-        // Custom Save Folder for Screenshots & Recordings + Open Folder + Reset to Default
         let save_dir_sub = if has_custom_dir {
             if is_en {
                 format!("Custom folder: {}", settings.custom_save_dir)
@@ -1200,11 +612,7 @@ pub fn draw_settings_tab(
                 {
                     coord.open_output_folder(false);
                 }
-                if has_custom_dir
-                    && ui
-                        .add(Button::icon_only(Icon::RotateCcw).small())
-                        .clicked()
-                {
+                if has_custom_dir && ui.add(Button::icon_only(Icon::RotateCcw).small()).clicked() {
                     coord.set_custom_save_dir(String::new());
                 }
             });
@@ -1213,7 +621,7 @@ pub fn draw_settings_tab(
 
     ui.space(10.0);
 
-    // ==================== CARD 6: Window, Ports & Windows Startup ====================
+    // ==================== CARD 5: Window, Ports, Startup & Notifications ====================
     ui.card(|ui| {
         ui.spacing = 10.0;
 
@@ -1287,13 +695,8 @@ pub fn draw_settings_tab(
                     commit_settings(coord, next);
                 }
             });
-    });
 
-    ui.space(10.0);
-
-    // ==================== CARD 7: Connection Notifications & Sound ====================
-    ui.card(|ui| {
-        ui.spacing = 10.0;
+        ui.separator();
 
         let mut notif = settings.enable_connection_notifications;
         SettingsRow::new(tr(is_en, "แจ้งเตือนเมื่อเชื่อมต่อ/ตัดการเชื่อมต่อ", "Connection Notifications"))
@@ -1332,7 +735,7 @@ pub fn draw_settings_tab(
 
     ui.space(10.0);
 
-    // ==================== CARD 8: Recent Devices History ====================
+    // ==================== CARD 6: Recent Devices History ====================
     ui.card(|ui| {
         ui.spacing = 8.0;
 
@@ -1437,5 +840,984 @@ pub fn draw_settings_tab(
                 }
             }
         }
+    });
+}
+
+// ============================================================================
+// CATEGORY 2: APPEARANCE & CUSTOMIZATION (การตกแต่งโปรแกรม)
+// ============================================================================
+
+fn draw_appearance_section(
+    ui: &mut Ui,
+    coord: &Arc<AppCoordinator>,
+    ui_state: &mut UiState,
+    snap: &AppStateSnapshot,
+) {
+    let is_en = snap.effective_language == "en";
+    let settings = &snap.settings;
+
+    // ==================== CARD 1: Glass Master Toggle, Animations & Backdrop ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+        let card_w = ui.available_width();
+        let wp_ctrl_w = (card_w * 0.28).clamp(162.0, 174.0);
+
+        // 1) Master Glass Effect Toggle (default ON)
+        let mut glass_on = settings.enable_glass_effect;
+        SettingsRow::new(tr(
+            is_en,
+            "เอฟเฟกต์กระจก Liquid Glass (Glass Effect)",
+            "Liquid Glass Effects",
+        ))
+        .subtitle(if glass_on {
+            tr(
+                is_en,
+                "เปิดใช้งานเอฟเฟกต์กระจกหักเหและเบลอทั้งหมด (ปิดได้หากต้องการความลื่นไหลสูงสุด 100%)",
+                "GPU Liquid Glass refraction & blur active (turn OFF for maximum 100% framerate)",
+            )
+        } else {
+            tr(
+                is_en,
+                "ปิดเอฟเฟกต์กระจกทั้งหมดแล้ว — โหมดลื่นไหลสูงสุด ใช้ GPU น้อยที่สุด",
+                "All glass effects disabled — maximum smoothness mode with minimal GPU usage",
+            )
+        })
+        .icon(Icon::Drop, Color::TEAL)
+        .show(ui, |ui| {
+            if ui.add(Toggle::new(&mut glass_on)).changed() {
+                coord.set_glass_effect_enabled(glass_on);
+            }
+        });
+
+        ui.separator();
+
+        // 2) Window & Program Animations Toggle (default ON)
+        let mut anim_on = settings.enable_animations;
+        SettingsRow::new(tr(
+            is_en,
+            "อนิเมชั่นของโปรแกรมและหน้าต่าง (Animations)",
+            "Window & App Animations",
+        ))
+        .subtitle(if anim_on {
+            tr(
+                is_en,
+                "เปิดอนิเมชั่นการเปิดโปรแกรม ย่อ/ปิดหน้าต่าง และขยายหน้าต่างเข้าโหมดตั้งค่า/สตรีม",
+                "Smooth open, minimize, close, and window expand/collapse transitions enabled",
+            )
+        } else {
+            tr(
+                is_en,
+                "ปิดอนิเมชั่นหน้าต่างทั้งหมด — เปิด ปิด ย่อ และขยายหน้าต่างทันทีแบบไม่หน่วง",
+                "Window animations disabled — instant open, minimize, close & resize transitions",
+            )
+        })
+        .icon(Icon::Flash, Color::PURPLE)
+        .show(ui, |ui| {
+            if ui.add(Toggle::new(&mut anim_on)).changed() {
+                coord.set_animations_enabled(anim_on);
+            }
+        });
+
+        if settings.enable_glass_effect {
+            ui.separator();
+
+            // 3) Live Behind-Window Windows Desktop Refraction toggle
+            let mut live_desktop = settings.live_desktop_refraction;
+            SettingsRow::new(tr(
+                is_en,
+                "พื้นหลังกระจกจริง (Live Windows Desktop)",
+                "Real Live Windows Desktop Refraction",
+            ))
+            .subtitle(if live_desktop {
+                tr(
+                    is_en,
+                    "เห็นและหักเหพื้นหลัง Windows จริงแบบเรียลไทม์ (ปิดหากต้องการอัดหรือแชร์หน้าจอ)",
+                    "Refracts real live Windows desktop behind CastPlay (turn OFF for screen recording/sharing)",
+                )
+            } else {
+                tr(
+                    is_en,
+                    "โหมดวอลเปเปอร์ในตัว (Capture-Safe) — โปรแกรมอัดและแชร์หน้าจอจับภาพหน้าต่างได้ปกติ",
+                    "Wallpaper Mode (Capture-Safe) — screen recording & sharing apps capture CastPlay normally",
+                )
+            })
+            .icon(Icon::Window, Color::BLUE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut live_desktop)).changed() {
+                    coord.set_live_desktop_refraction(live_desktop);
+                }
+            });
+        }
+
+        if !settings.enable_glass_effect || !settings.live_desktop_refraction {
+            if !settings.enable_glass_effect {
+                ui.separator();
+            }
+            let wp_names: Vec<&str> = WALLPAPERS.iter().map(|w| w.name).collect();
+            let has_custom = !settings.custom_wallpaper_path.is_empty();
+            let mut preset_idx = settings
+                .wallpaper_preset_index
+                .min(WALLPAPERS.len().saturating_sub(1));
+            let custom_sub = if has_custom {
+                let fname = std::path::Path::new(&settings.custom_wallpaper_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Custom Image");
+                if is_en {
+                    format!("Custom image: {fname} (or drag & drop any PNG/JPEG onto CastPlay)")
+                } else {
+                    format!("รูปภาพที่เลือก: {fname} (หรือลากไฟล์ PNG/JPEG มาวางในหน้าต่างได้ทันที)")
+                }
+            } else {
+                tr(
+                    is_en,
+                    "เลือกวอลเปเปอร์ในตัว หรืออัปโหลดรูป PNG / JPEG ได้อิสระ (ลากไฟล์มาวางในหน้าต่างได้ทันที)",
+                    "Choose a built-in wallpaper or upload any PNG / JPEG image freely (drag & drop supported)",
+                )
+                .to_string()
+            };
+
+            SettingsRow::new(tr(
+                is_en,
+                "เปลี่ยนภาพพื้นหลัง (Change background wallpaper)",
+                "Change background wallpaper",
+            ))
+            .subtitle(&custom_sub)
+            .icon(Icon::Photo, Color::PURPLE)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing = 6.0;
+                    if ComboBox::new(&mut preset_idx, &wp_names)
+                        .width(wp_ctrl_w)
+                        .show(ui)
+                    {
+                        ui_state.wallpaper_idx = preset_idx;
+                        coord.set_wallpaper_preset(preset_idx);
+                    }
+
+                    if ui
+                        .add(
+                            Button::new(tr(is_en, "เลือกรูป PNG/JPG", "Upload PNG/JPG"))
+                                .icon(Icon::Photo)
+                                .prominent()
+                                .width(wp_ctrl_w),
+                        )
+                        .clicked()
+                    {
+                        let c = coord.clone();
+                        std::thread::spawn(move || {
+                            if let Some(path) = crate::ui::pick_wallpaper_image_dialog(is_en) {
+                                match crate::ui::load_custom_wallpaper_rgba(&path, is_en) {
+                                    Ok(_) => c.set_custom_wallpaper_path(path),
+                                    Err(err) => c.emit_toast(err, "error", None),
+                                }
+                            }
+                        });
+                    }
+
+                    if has_custom && ui.add(Button::icon_only(Icon::RotateCcw)).clicked() {
+                        coord.set_custom_wallpaper_path(String::new());
+                    }
+                });
+            });
+        }
+    });
+
+    // ==================== CARD 2 & 3: Glass Material, Mini Slider & Droplet (only when Glass ON) ====================
+    if settings.enable_glass_effect {
+        ui.space(10.0);
+
+        ui.card(|ui| {
+            ui.spacing = 10.0;
+            let card_w = ui.available_width();
+            let seg4_w = (card_w * 0.56).clamp(210.0, 348.0);
+            let tint_slider_w = (card_w * 0.25).clamp(88.0, 160.0);
+
+            // Glass Transparency 0–100% + 4 Presets
+            let mut opacity_f = settings.glass_opacity as f32;
+            SettingsRow::new(tr(is_en, "ความโปร่งใสกระจก (0–100%)", "Glass Transparency (0–100%)"))
+                .subtitle(tr(
+                    is_en,
+                    "โหมดใสสุด (0%) ให้เนื้อกระจกใสเหลือบขุ่นและแสงสะท้อนขอบบางสไตล์แผ่นลากกระจก",
+                    "Ultra-Clear (0%) renders crystal-clear glass with delicate frost sheen & luminous rim",
+                ))
+                .icon(Icon::Drop, Color::TEAL)
+                .show(ui, |ui| {
+                    ui.strong(&format!("{}%", settings.glass_opacity));
+                });
+
+            let sl_resp = ui.add(
+                Slider::new(&mut opacity_f, 0.0..=100.0).width(ui.available_width()),
+            );
+            if sl_resp.changed() || sl_resp.released {
+                let val = opacity_f.round().clamp(0.0, 100.0) as u8;
+                coord.set_glass_style_live(
+                    val,
+                    settings.glass_material_style,
+                    settings.glass_tint,
+                    sl_resp.released,
+                );
+            }
+
+            let mut preset_idx = if settings.glass_opacity <= 10 {
+                0
+            } else if settings.glass_opacity <= 50 {
+                1
+            } else if settings.glass_opacity <= 88 {
+                2
+            } else {
+                3
+            };
+            let preset_labels = if is_en {
+                ["Clear", "Normal", "Frosted", "Solid"]
+            } else {
+                ["ใสสุด", "ปกติ", "ขุ่น", "ทึบ"]
+            };
+            if ui
+                .add(Segmented::new(&mut preset_idx, &preset_labels).width(ui.available_width()))
+                .changed()
+            {
+                let target = [0u8, 33, 66, 100][preset_idx];
+                coord.set_glass_style_live(target, settings.glass_material_style, settings.glass_tint, true);
+            }
+
+            ui.separator();
+
+            // Liquid Glass Material Style (Clear / Regular / Frosted / Tinted)
+            let mut style_idx = MATERIAL_STYLES
+                .iter()
+                .position(|&s| s == settings.glass_material_style)
+                .unwrap_or(1);
+            SettingsRow::new(tr(is_en, "รูปแบบวัสดุ Liquid Glass", "Liquid Glass Material"))
+                .subtitle(tr(
+                    is_en,
+                    "เลือกคาแร็กเตอร์การหักเหและเนื้อกระจก",
+                    "Choose optical refraction and glass surface finish",
+                ))
+                .icon(Icon::Layers, Color::PURPLE)
+                .show(ui, |ui| {
+                    if ui
+                        .add(
+                            Segmented::new(&mut style_idx, &["Clear", "Regular", "Frosted", "Tinted"])
+                                .width(seg4_w),
+                        )
+                        .changed()
+                    {
+                        coord.set_glass_style_live(
+                            settings.glass_opacity,
+                            MATERIAL_STYLES[style_idx],
+                            settings.glass_tint,
+                            true,
+                        );
+                    }
+                });
+
+            ui.separator();
+
+            // Glass Tint 0–100%
+            let mut tint_f = settings.glass_tint as f32;
+            SettingsRow::new(tr(is_en, "ความเข้มฟิล์มกระจก (Glass Tint)", "Glass Tint"))
+                .subtitle(tr(
+                    is_en,
+                    "เพิ่มความขุ่นบางๆ ช่วยให้อ่านตัวอักษรคมชัดเหนือพื้นหลังสว่าง",
+                    "Subtle glass film balance for sharp text legibility over bright backgrounds",
+                ))
+                .icon(Icon::Sun, Color::ORANGE)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let tr_resp = ui.add(Slider::new(&mut tint_f, 0.0..=100.0).width(tint_slider_w));
+                        ui.caption(&format!("{:>3}%", settings.glass_tint));
+                        if tr_resp.changed() || tr_resp.released {
+                            coord.set_glass_style_live(
+                                settings.glass_opacity,
+                                settings.glass_material_style,
+                                tint_f.round().clamp(0.0, 100.0) as u8,
+                                tr_resp.released,
+                            );
+                        }
+                    });
+                });
+        });
+
+        ui.space(10.0);
+
+        // ==================== CARD 3: Independent Mini Glass Slider & Liquid Droplet ====================
+        ui.card(|ui| {
+            ui.spacing = 10.0;
+
+            // --- A) Independent Mini Glass Slider (Slider / Toggle / Segmented Pill) ---
+            let mut ms_enabled = settings.mini_slider_enabled;
+            SettingsRow::new(tr(
+                is_en,
+                "แผ่นลากกระจกเล็ก (Mini Glass Slider)",
+                "Mini Glass Slider (Sliders, Toggles & Pills)",
+            ))
+            .subtitle(tr(
+                is_en,
+                "ปรับแต่งเลนส์กระจกเวลาแตะ/ลากสไลเดอร์ สวิตช์ และแถบเลือก แยกอิสระจากหยดน้ำด้านล่าง",
+                "Customize the lifted glass lens on sliders, toggles & pills independently from the TabBar droplet",
+            ))
+            .icon(Icon::Sliders, Color::BLUE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut ms_enabled)).changed() {
+                    coord.set_mini_slider_optics_live(settings.mini_slider_optics(), ms_enabled, true);
+                }
+            });
+
+            if settings.mini_slider_enabled {
+                Collapsing::new(tr(
+                    is_en,
+                    "ปรับแต่งลากกระจกเล็กแบบละเอียด (Mini Glass Slider Lab)",
+                    "Customize Mini Glass Slider (7 Fine Controls + Live Test)",
+                ))
+                .show(ui, |ui| {
+                    ui.spacing = 6.0;
+                    let current_ms = settings.mini_slider_optics();
+                    let ms_presets = [
+                        MiniSliderOptics::ios26(),
+                        MiniSliderOptics::crystal(),
+                        MiniSliderOptics::prism(),
+                        MiniSliderOptics::jelly(),
+                    ];
+                    let mut ms_preset_idx = ms_presets
+                        .iter()
+                        .position(|p| *p == current_ms)
+                        .unwrap_or(0);
+                    let ms_preset_labels = if is_en {
+                        ["iOS 26", "Crystal", "Prism", "Jelly"]
+                    } else {
+                        ["iOS 26", "ใสบริสุทธิ์", "รุ้งปริซึม", "เยลลี่เด้ง"]
+                    };
+                    if ui
+                        .add(
+                            Segmented::new(&mut ms_preset_idx, &ms_preset_labels)
+                                .width(ui.available_width()),
+                        )
+                        .changed()
+                    {
+                        coord.set_mini_slider_optics_live(ms_presets[ms_preset_idx], true, true);
+                    }
+
+                    // Live Interactive Mini Glass Slider test strip
+                    ui.caption(tr(
+                        is_en,
+                        "ลองลากสไลเดอร์หรือปุ่มด้านล่างเพื่อทดสอบผลของลากกระจกเล็กแบบเรียลไทม์:",
+                        "Drag the preview slider or pill below to test Mini Glass Slider optics live:",
+                    ));
+                    let full_w = ui.available_width();
+                    ui.add(Slider::new(&mut ui_state.mini_slider_preview_val, 0.0..=100.0).width(full_w));
+                    let preview_labels = if is_en {
+                        ["Preview A", "Preview B", "Preview C"]
+                    } else {
+                        ["ทดสอบ A", "ทดสอบ B", "ทดสอบ C"]
+                    };
+                    ui.add(Segmented::new(&mut ui_state.mini_slider_preview_seg, &preview_labels).width(full_w));
+
+                    let mut next = current_ms;
+                    let mut changed_any = false;
+                    let mut released_any = false;
+
+                    let mut ms_slider = |ui: &mut Ui,
+                                         title: &str,
+                                         subtitle: &str,
+                                         icon: Icon,
+                                         color: Color,
+                                         val: &mut u8,
+                                         readout: String| {
+                        let mut f = *val as f32;
+                        SettingsRow::new(title)
+                            .subtitle(subtitle)
+                            .icon(icon, color)
+                            .show(ui, |ui| {
+                                ui.strong(&readout);
+                            });
+                        let r = ui.add(Slider::new(&mut f, 0.0..=100.0).width(full_w));
+                        if r.changed() || r.released {
+                            *val = f.round().clamp(0.0, 100.0) as u8;
+                            changed_any |= r.changed();
+                            released_any |= r.released;
+                        }
+                    };
+
+                    ms_slider(
+                        ui,
+                        tr(is_en, "แรงหักเหขอบลากกระจก (Refraction)", "Lens Edge Refraction"),
+                        tr(is_en, "ความโค้งหักเหของภาพพื้นหลังบริเวณขอบแผ่นลากกระจก", "Optical refraction along the mini glass thumb rim"),
+                        Icon::Drop,
+                        Color::BLUE,
+                        &mut next.refraction,
+                        format!("{}%", current_ms.refraction),
+                    );
+
+                    ms_slider(
+                        ui,
+                        tr(is_en, "แสงรุ้งปริซึม (Rainbow Prism)", "Rainbow Prism (Dispersion)"),
+                        tr(is_en, "0% = ใสไร้รุ้ง • เพิ่มขึ้นเพื่อเพิ่มสีรุ้งที่ขอบแผ่นลาก", "0% = Pure crystal • raise for prismatic edge rainbow"),
+                        Icon::Star,
+                        Color::PURPLE,
+                        &mut next.dispersion,
+                        format!("{}%", current_ms.dispersion),
+                    );
+
+                    ms_slider(
+                        ui,
+                        tr(is_en, "แสงสะท้อนขอบบาง (Specular Rim)", "Specular Rim Glow"),
+                        tr(is_en, "ความสว่างของเส้นแสงสะท้อนรอบขอบแผ่นลากกระจก", "Brightness of the crisp glass edge reflection"),
+                        Icon::Sun,
+                        Color::YELLOW,
+                        &mut next.rim_glow,
+                        format!("{}%", current_ms.rim_glow),
+                    );
+
+                    ms_slider(
+                        ui,
+                        tr(is_en, "เส้นขอบเงาตัดมิติ (Dark Contact Edge)", "Dark Contact Edge"),
+                        tr(is_en, "ความชัดของเส้นขอบเงาบางๆ ช่วยให้แผ่นลากดูลอยมีมิติ", "Subtle contact edge depth for 3D lifted glass feel"),
+                        Icon::Moon,
+                        Color::TEAL,
+                        &mut next.dark_edge,
+                        format!("{}%", current_ms.dark_edge),
+                    );
+
+                    let frost_px = (next.frost_blur as f32 / 100.0) * 3.2;
+                    ms_slider(
+                        ui,
+                        tr(is_en, "ความขุ่นในแผ่นลาก (Inner Frost)", "Inner Frost Blur"),
+                        tr(is_en, "0% = ใสกริ๊ง 100% • เพิ่มขึ้นเพื่อให้เหลือบขุ่นนุ่มนวล", "0% = Crystal clear • raise for soft frosted sheen"),
+                        Icon::Window,
+                        Color::BLUE,
+                        &mut next.frost_blur,
+                        format!("{frost_px:.1}px"),
+                    );
+
+                    ms_slider(
+                        ui,
+                        tr(is_en, "ความเด้งยืดหยุ่น (Jelly Liquidity)", "Elastic Liquidity"),
+                        tr(is_en, "แรงยืดหดและเด้งดึ๋งตอนลากสไลเดอร์หรือสวิตช์", "Elastic stretch & wobble while dragging thumbs"),
+                        Icon::Flash,
+                        Color::GREEN,
+                        &mut next.liquidity,
+                        format!("{}%", current_ms.liquidity),
+                    );
+
+                    let lift_x = 0.75 + (next.lift_scale as f32 / 100.0) * 0.50;
+                    ms_slider(
+                        ui,
+                        tr(is_en, "ขนาดขยายตอนลาก (Lifted Scale)", "Lifted Size Scale"),
+                        tr(is_en, "ปรับขนาดของแผ่นลากกระจกตอนกดค้าง/ลาก (1.00x = มาตรฐาน)", "Controls how large the glass pill grows when lifted (1.00x default)"),
+                        Icon::Maximize,
+                        Color::ORANGE,
+                        &mut next.lift_scale,
+                        format!("{lift_x:.2}x"),
+                    );
+
+                    if changed_any || released_any {
+                        coord.set_mini_slider_optics_live(next, true, released_any);
+                    }
+
+                    if next != MiniSliderOptics::ios26() {
+                        ui.space(4.0);
+                        if ui
+                            .add(
+                                Button::new(tr(
+                                    is_en,
+                                    "รีเซ็ตลากกระจกเล็กเป็นค่าเริ่มต้น",
+                                    "Reset Mini Glass Slider",
+                                ))
+                                .icon(Icon::RotateCcw),
+                            )
+                            .clicked()
+                        {
+                            coord.set_mini_slider_optics_live(MiniSliderOptics::ios26(), true, true);
+                        }
+                    }
+                });
+            }
+
+            ui.separator();
+
+            // --- B) Independent Floating TabBar Liquid Droplet ---
+            let mut drop_enabled = settings.droplet_enabled;
+            SettingsRow::new(tr(
+                is_en,
+                "เอฟเฟกต์หยดน้ำแถบแท็บ (Liquid Droplet)",
+                "Liquid Droplet Effect (Floating TabBar)",
+            ))
+            .subtitle(tr(
+                is_en,
+                "ปรับแต่งหยดน้ำกระจกบนแถบแท็บด้านล่างได้อิสระโดยไม่กระทบแผ่นลากกระจกเล็ก",
+                "Customize the floating TabBar water droplet independently from Mini Glass Sliders",
+            ))
+            .icon(Icon::Drop, Color::PURPLE)
+            .show(ui, |ui| {
+                if ui.add(Toggle::new(&mut drop_enabled)).changed() {
+                    coord.set_droplet_enabled(drop_enabled);
+                }
+            });
+
+            if settings.droplet_enabled {
+                Collapsing::new(tr(
+                    is_en,
+                    "ปรับแต่งหยดน้ำแบบละเอียด (Liquid Glass Droplet Lab)",
+                    "Customize Liquid Droplet (12 Fine-Grained Controls)",
+                ))
+                .show(ui, |ui| {
+                    ui.spacing = 6.0;
+                    ui.caption(tr(
+                        is_en,
+                        "ปรับละเอียดได้ครบทุกมิติของหยดน้ำกระจก — ลองลากแถบแท็บด้านล่างดูผลแบบเรียลไทม์!",
+                        "Fine-tune every optical parameter of the glass droplet — drag the TabBar below for live preview!",
+                    ));
+
+                    let current_optics = settings.droplet_optics();
+                    let presets = [
+                        DropletOptics::ios26(),
+                        DropletOptics::crystal(),
+                        DropletOptics::prism(),
+                        DropletOptics::jelly(),
+                    ];
+                    let mut lab_preset_idx = presets
+                        .iter()
+                        .position(|p| *p == current_optics)
+                        .unwrap_or(0);
+                    let lab_preset_labels = if is_en {
+                        ["iOS 26", "Crystal", "Prism", "Jelly"]
+                    } else {
+                        ["iOS 26", "ใสบริสุทธิ์", "รุ้งปริซึม", "เยลลี่เด้ง"]
+                    };
+                    if ui
+                        .add(
+                            Segmented::new(&mut lab_preset_idx, &lab_preset_labels)
+                                .width(ui.available_width()),
+                        )
+                        .changed()
+                    {
+                        coord.set_droplet_optics_live(presets[lab_preset_idx], true);
+                    }
+
+                    let mut next = current_optics;
+                    let mut changed_any = false;
+                    let mut released_any = false;
+                    let full_w = ui.available_width();
+
+                    let mut fine_slider = |ui: &mut Ui,
+                                           title: &str,
+                                           subtitle: &str,
+                                           icon: Icon,
+                                           color: Color,
+                                           val: &mut u8,
+                                           readout: String| {
+                        let mut f = *val as f32;
+                        SettingsRow::new(title)
+                            .subtitle(subtitle)
+                            .icon(icon, color)
+                            .show(ui, |ui| {
+                                ui.strong(&readout);
+                            });
+                        let r = ui.add(Slider::new(&mut f, 0.0..=100.0).width(full_w));
+                        if r.changed() || r.released {
+                            *val = f.round().clamp(0.0, 100.0) as u8;
+                            changed_any |= r.changed();
+                            released_any |= r.released;
+                        }
+                    };
+
+                    ui.space(4.0);
+                    ui.caption(tr(is_en, "— แสงสีและการหักเห (Optics & Prism) —", "— Optics & Prism —"));
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "ความชัดของรุ้ง (Rainbow Prism)", "Rainbow Prism (Dispersion)"),
+                        tr(
+                            is_en,
+                            "0% = ใสไร้รุ้ง • 50% = iOS 26 จริง • 100% = รุ้งจัดเต็ม",
+                            "0% = Pure crystal • 50% = Real iOS 26 • 100% = Vivid prism",
+                        ),
+                        Icon::Star,
+                        Color::PURPLE,
+                        &mut next.dispersion,
+                        format!("{}%", current_optics.dispersion),
+                    );
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "โฟกัสรุ้งตามมุมโค้ง (Corner Prism)", "Corner Prism Focus"),
+                        tr(
+                            is_en,
+                            "0% = รุ้งสม่ำเสมอรอบขอบ • 100% = เน้นรุ้งเฉพาะ 4 มุมโค้ง",
+                            "0% = Even around rim • 100% = Concentrated on curved corners",
+                        ),
+                        Icon::Sun,
+                        Color::ORANGE,
+                        &mut next.corner_dispersion,
+                        format!("{}%", current_optics.corner_dispersion),
+                    );
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "แรงหักเหขอบกระจก (Edge Refraction)", "Edge Refraction"),
+                        tr(
+                            is_en,
+                            "ความแรงในการดึงและโค้งภาพพื้นหลังบริเวณขอบเลนส์",
+                            "Strength of optical backdrop bending near the glass rim",
+                        ),
+                        Icon::Drop,
+                        Color::BLUE,
+                        &mut next.refraction,
+                        format!("{}%", current_optics.refraction),
+                    );
+
+                    let bezel_pt = 3.5 + (next.bezel_depth as f32 / 100.0) * 11.5;
+                    fine_slider(
+                        ui,
+                        tr(is_en, "ความหนาขอบหักเห (Bezel Width)", "Refracting Bezel Width"),
+                        tr(
+                            is_en,
+                            "ความกว้างของแนวขอบโค้งที่เกิดการหักเห (แคบ = กลางใสกว้างขึ้น)",
+                            "Width of the curved refracting lip (narrower = wider clear center)",
+                        ),
+                        Icon::Layers,
+                        Color::TEAL,
+                        &mut next.bezel_depth,
+                        format!("{bezel_pt:.1}pt"),
+                    );
+
+                    ui.separator();
+                    ui.caption(tr(is_en, "— รูปทรงและเลนส์ (Meniscus & Lens) —", "— Meniscus & Lens —"));
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "แรงดึงขอบบาร์บน–ล่าง (Meniscus Pinch)", "Top/Bottom Meniscus Pinch"),
+                        tr(
+                            is_en,
+                            "ปรับระยะดึงขอบบาร์ด้านบนและล่างเข้ามาในหยดน้ำ TabBar",
+                            "Controls how tightly the bar edges curve into the droplet rim",
+                        ),
+                        Icon::Sliders,
+                        Color::TEAL,
+                        &mut next.pinch,
+                        format!("{}%", current_optics.pinch),
+                    );
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "แรงบิดไอคอนและข้อความ (Icon Rim Warp)", "Icon & Label Rim Warp"),
+                        tr(
+                            is_en,
+                            "ปรับความโค้งบิดของไอคอนและตัวหนังสือตอนลากผ่านขอบหยดน้ำ",
+                            "How strongly icons and labels bend along the curved glass wall",
+                        ),
+                        Icon::Eye,
+                        Color::BLUE,
+                        &mut next.icon_warp,
+                        format!("{}%", current_optics.icon_warp),
+                    );
+
+                    let mag_x = 1.0 + (next.magnify as f32 / 100.0) * 0.15;
+                    fine_slider(
+                        ui,
+                        tr(is_en, "กำลังขยายเลนส์นูน (Convex Magnify)", "Convex Lens Magnify"),
+                        tr(
+                            is_en,
+                            "เอฟเฟกต์แว่นขยายหยดน้ำ (1.00x = iOS 26 • เพิ่มขึ้นเพื่อขยายแบบเลนส์นูน)",
+                            "Water-droplet magnification (1.00x = iOS 26 • raise for convex zoom)",
+                        ),
+                        Icon::Search,
+                        Color::ORANGE,
+                        &mut next.magnify,
+                        format!("{mag_x:.2}x"),
+                    );
+
+                    let drop_h = 63.0 + (next.size as f32 / 100.0) * 16.0;
+                    fine_slider(
+                        ui,
+                        tr(is_en, "ขนาดหยดน้ำตอนลาก (Droplet Size)", "Lifted Droplet Size"),
+                        tr(
+                            is_en,
+                            "ปรับขนาดความกว้างและความสูงที่ยื่นพ้นขอบ TabBar",
+                            "Controls lifted droplet width and vertical protrusion above the bar",
+                        ),
+                        Icon::Maximize,
+                        Color::PURPLE,
+                        &mut next.size,
+                        format!("{drop_h:.0}pt"),
+                    );
+
+                    ui.separator();
+                    ui.caption(tr(is_en, "— ผิวกระจกและฟิสิกส์ (Surface & Physics) —", "— Surface & Physics —"));
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "ความสว่างขอบแก้ว (Specular Rim)", "Specular Rim Glow"),
+                        tr(
+                            is_en,
+                            "ความเงาและความคมของเส้นแสงสะท้อนรอบขอบหยดน้ำ",
+                            "Brightness and sharpness of the glossy specular glass outline",
+                        ),
+                        Icon::Sun,
+                        Color::YELLOW,
+                        &mut next.rim_glow,
+                        format!("{}%", current_optics.rim_glow),
+                    );
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "เส้นขอบดำตัดมิติ (Dark Contact Edge)", "Dark Contact Edge"),
+                        tr(
+                            is_en,
+                            "เส้นเงาเข้มบางๆ ด้านในขอบ ช่วยให้หยดน้ำดูลอยมีมิติ 3D",
+                            "Subtle dark refractive rim enhancing 3D floating depth",
+                        ),
+                        Icon::Moon,
+                        Color::BLUE,
+                        &mut next.dark_edge,
+                        format!("{}%", current_optics.dark_edge),
+                    );
+
+                    let frost_px = (next.frost_blur as f32 / 100.0) * 4.0;
+                    fine_slider(
+                        ui,
+                        tr(is_en, "ความขุ่นในหยดน้ำ (Inner Frost)", "Inner Droplet Frost"),
+                        tr(
+                            is_en,
+                            "0% = ใสกริ๊ง 100% แบบ iOS 26 • เพิ่มขึ้นเพื่อทำเลนส์กระจกฝ้า",
+                            "0% = 100% crystal clear iOS 26 • raise for frosted lens look",
+                        ),
+                        Icon::Window,
+                        Color::TEAL,
+                        &mut next.frost_blur,
+                        format!("{frost_px:.1}px"),
+                    );
+
+                    fine_slider(
+                        ui,
+                        tr(is_en, "ความเด้งหยดน้ำ (Jelly Liquidity)", "Jelly Bounce (Liquidity)"),
+                        tr(
+                            is_en,
+                            "ความยืดหยุ่นและแรงเหวี่ยงเด้งดึ๋งของหยดน้ำเวลาลากปล่อย",
+                            "Elastic stretch and settle wobble when dragging and releasing",
+                        ),
+                        Icon::Flash,
+                        Color::GREEN,
+                        &mut next.liquidity,
+                        format!("{}%", current_optics.liquidity),
+                    );
+
+                    if changed_any || released_any {
+                        coord.set_droplet_optics_live(next, released_any);
+                    }
+
+                    if next != DropletOptics::ios26() {
+                        ui.space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.space(2.0);
+                            if ui
+                                .add(
+                                    Button::new(tr(
+                                        is_en,
+                                        "รีเซ็ตค่ามาตรฐาน iOS 26",
+                                        "Reset to iOS 26 Default",
+                                    ))
+                                    .icon(Icon::RotateCcw),
+                                )
+                                .clicked()
+                            {
+                                coord.set_droplet_optics_live(DropletOptics::ios26(), true);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    ui.space(10.0);
+
+    // ==================== CARD 4: Theme, Accent Color (+ Accent Icons Toggle) & Language ====================
+    ui.card(|ui| {
+        ui.spacing = 10.0;
+        let card_w = ui.available_width();
+        let seg3_w = (card_w * 0.46).clamp(180.0, 258.0);
+
+        // Theme Mode (System / Light / Dark)
+        let mut theme_idx = match settings.theme {
+            AppThemeMode::System => 0,
+            AppThemeMode::Light => 1,
+            AppThemeMode::Dark => 2,
+        };
+        SettingsRow::new(tr(is_en, "โหมดสีหน้าต่าง (Theme)", "Appearance Theme"))
+            .subtitle(tr(
+                is_en,
+                "ปรับอัตโนมัติตาม Windows หรือบังคับสว่าง/มืด",
+                "Follow Windows theme or force Light / Dark appearance",
+            ))
+            .icon(Icon::Moon, Color::BLUE)
+            .show(ui, |ui| {
+                if ui
+                    .add(Segmented::new(&mut theme_idx, &["System", "Light", "Dark"]).width(seg3_w))
+                    .changed()
+                {
+                    let mut next = settings.clone();
+                    next.theme = match theme_idx {
+                        1 => AppThemeMode::Light,
+                        2 => AppThemeMode::Dark,
+                        _ => AppThemeMode::System,
+                    };
+                    commit_settings(coord, next);
+                }
+            });
+
+        ui.separator();
+
+        // Accent Color: System button + 7 circular swatches + circular ColorPicker + Hex input + Copy
+        let is_system_accent = settings.accent_color.is_empty();
+        SettingsRow::new(tr(is_en, "สีเน้น (Accent Color)", "Accent Color"))
+            .subtitle(tr(
+                is_en,
+                "เปลี่ยนสี Power Orb, ปุ่มหลัก, สไลเดอร์ และแท็บไฮไลต์ได้อิสระ",
+                "Customize Power Orb, buttons, sliders, and highlights",
+            ))
+            .icon(Icon::Palette, parse_hex_color(&snap.effective_accent_color))
+            .show(ui, |ui| {
+                let badge = if is_system_accent {
+                    format!("{} • {}", tr(is_en, "ตามระบบ", "System"), snap.effective_accent_color)
+                } else {
+                    snap.effective_accent_color.clone()
+                };
+                ui.caption(&badge);
+            });
+
+        let narrow_accent = card_w < 560.0;
+        let draw_picker_controls = |ui: &mut Ui, ui_state: &mut UiState| {
+            let cp = ui.add(ColorPicker::new(&mut ui_state.custom_picker_color).size(32.0));
+            if cp.changed() {
+                let hex = color_to_hex(ui_state.custom_picker_color);
+                ui_state.hex_draft = hex.clone();
+                ui_state.last_synced_accent = hex.clone();
+                coord.set_accent_color_live(hex, true);
+            }
+
+            let hex_r = ui.add(
+                TextEdit::new(&mut ui_state.hex_draft)
+                    .hint("#38BDF8")
+                    .width(88.0),
+            );
+            if hex_r.changed() {
+                let digits = ui_state.hex_draft.trim().trim_start_matches('#');
+                if digits.len() == 6 {
+                    if let Some(norm) = AirPlaySettings::normalize_hex_color(&ui_state.hex_draft) {
+                        ui_state.last_synced_accent = norm.clone();
+                        ui_state.custom_picker_color = parse_hex_color(&norm);
+                        coord.set_accent_color_live(norm, true);
+                    }
+                }
+            }
+
+            if ui.add(Button::new("").icon(Icon::Copy).small()).clicked() {
+                ui.ctx.copy_text(&snap.effective_accent_color);
+                ui.ctx.toast(
+                    Some(Icon::Check),
+                    if is_en {
+                        format!("Copied {}", snap.effective_accent_color)
+                    } else {
+                        format!("คัดลอกสี {} แล้ว", snap.effective_accent_color)
+                    },
+                );
+            }
+        };
+
+        ui.horizontal(|ui| {
+            ui.spacing = 6.0;
+            let sys_btn = if is_system_accent {
+                Button::new(tr(is_en, "ตามระบบ", "System")).prominent().small()
+            } else {
+                Button::new(tr(is_en, "ตามระบบ", "System")).small()
+            };
+            if ui.add(sys_btn).clicked() {
+                coord.set_accent_color_live(String::new(), true);
+            }
+
+            for &(hex, _, _) in ACCENT_PRESETS {
+                let sw_col = parse_hex_color(hex);
+                let selected =
+                    !is_system_accent && snap.effective_accent_color.eq_ignore_ascii_case(hex);
+                let r = ui.allocate_response(vec2(26.0, 26.0), Sense::Click);
+                if r.hovered {
+                    ui.ctx.cursor = Cursor::Pointer;
+                }
+                ui.painter().fill(r.rect, Corner::Capsule, sw_col);
+                if selected {
+                    ui.painter()
+                        .stroke(r.rect.expand(2.0), Corner::Capsule, 2.0, Color::WHITE);
+                    ui.painter()
+                        .icon(r.rect.center(), 13.0, Icon::Check, Color::WHITE);
+                }
+                if r.clicked() {
+                    coord.set_accent_color_live(hex.to_string(), true);
+                }
+            }
+
+            if !narrow_accent {
+                ui.space(12.0);
+                draw_picker_controls(ui, ui_state);
+            }
+        });
+
+        if narrow_accent {
+            ui.space(4.0);
+            ui.horizontal(|ui| {
+                ui.spacing = 6.0;
+                draw_picker_controls(ui, ui_state);
+            });
+        }
+
+        ui.space(4.0);
+
+        // Apply Accent Color to All Settings Icons toggle (Feature 3)
+        let mut accent_icons = settings.accent_settings_icons;
+        SettingsRow::new(tr(
+            is_en,
+            "ใช้สีเน้นกับไอคอนตั้งค่าทั้งหมด",
+            "Apply Accent Color to All Settings Icons",
+        ))
+        .subtitle(tr(
+            is_en,
+            "เปลี่ยนสีพื้นหลังไอคอนในหน้าตั้งค่าทั้งหมดให้ตรงกับสีเน้นที่เลือก (ปิดเพื่อใช้สีไอคอนปกติ)",
+            "Tint every Settings row icon with your Accent Color (turn OFF for default multi-color icons)",
+        ))
+        .icon(Icon::Star, parse_hex_color(&snap.effective_accent_color))
+        .show(ui, |ui| {
+            if ui.add(Toggle::new(&mut accent_icons)).changed() {
+                coord.set_accent_settings_icons(accent_icons);
+            }
+        });
+
+        ui.separator();
+
+        // Language (Auto / ไทย / English)
+        let mut lang_idx = match settings.language {
+            AppLanguage::Auto => 0,
+            AppLanguage::Th => 1,
+            AppLanguage::En => 2,
+        };
+        SettingsRow::new(tr(is_en, "ภาษา (Language)", "Language"))
+            .subtitle(tr(
+                is_en,
+                "อัตโนมัติจะเลือกไทย/อังกฤษตามภูมิภาค Windows (รวมรูปแบบ พ.ศ./AM-PM)",
+                "Auto detects Windows region (including BE 24h / AD AM-PM formatting)",
+            ))
+            .icon(Icon::Globe, Color::BLUE)
+            .show(ui, |ui| {
+                let labels = [tr(is_en, "อัตโนมัติ", "Auto"), "ไทย", "English"];
+                if ui.add(Segmented::new(&mut lang_idx, &labels).width(seg3_w)).changed() {
+                    let mut next = settings.clone();
+                    next.language = match lang_idx {
+                        1 => AppLanguage::Th,
+                        2 => AppLanguage::En,
+                        _ => AppLanguage::Auto,
+                    };
+                    commit_settings(coord, next);
+                }
+            });
     });
 }

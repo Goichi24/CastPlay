@@ -688,19 +688,23 @@ pub fn draw_about_tab(
         ui.strong(&rn_title);
         let notes = if is_en {
             [
-                "• Added automatic software-adapter (WARP / VM) fallback in rust-glass: skips DirectComposition + WS_EX_NOREDIRECTIONBITMAP on CPU adapters to prevent black screens on Windows 10 VMs and driverless PCs, with GDI rounded corners and automatic Low glass quality",
-                "• Changed the default first-run built-in wallpaper preset from Sequoia Aurora to Obsidian Studio",
-                "• Matched the Upload PNG/JPG button size (width & height) identically to the wallpaper preset selector",
-                "• Improved Accent Color layout with extra visual separation and a slightly larger free ColorPicker swatch",
-                "• Safe Zero-UAC patch update with SHA-256 verification and DirectComposition GPU anti-aliased 28px rounded corners on hardware GPUs",
+                "• Fixed Cold Boot Black Window: applies frameless style before show, invalidates tile damage, presents a visible frame, and commits DirectComposition cleanly on startup and tray restore",
+                "• Fixed heavy audio stuttering (audio-only pipeline fix with zero video latency impact): removed stalling queue min-threshold, removed leaky drops & low-latency WASAPI2 underruns, and tuned stable ring-buffer/skew sync",
+                "• Fixed Stream Mode Top Bar overflowing rounded corners & redesigned it as a sleek compact 32px concentric capsule bar",
+                "• Restored smooth hardware animations for Open/Restore, Minimize, Close/Hide, and Stream Mode window expand/collapse, plus a dedicated Animations toggle",
+                "• Fixed AirPlay Disconnect & Exit session leak: sends clean window-close teardown + mDNS Goodbye + cooldown so iPhone/iPad never stays stuck mirroring",
+                "• Fixed 100% Clear ('Ultra-Clear') glass look with refined frosted shimmer & luminous specular rim matching the Liquid Glass Slider Pill",
+                "• New in v1.7.5: Master Glass Effect toggle, separated Quality & Performance vs Appearance & Customization settings, Accent Color on All Settings Icons toggle, independent Mini Glass Slider & Liquid Droplet customization, and Smooth Buffer as default main mode with Fast Realtime Mode toggle",
             ]
         } else {
             [
-                "• เพิ่มระบบ fallback อัตโนมัติสำหรับเครื่องที่ไม่มีการ์ดจอ DX12/Vulkan (WARP / VMware Windows 10) เพื่อแก้ปัญหาจอดำ พร้อมตัดมุมโค้งด้วย GDI และปรับคุณภาพกระจกเป็น Low อัตโนมัติเพื่อความลื่นไหล",
-                "• เปลี่ยนภาพพื้นหลังหลักเริ่มต้นสำหรับเครื่องที่ติดตั้งใหม่จาก Sequoia Aurora เป็น Obsidian Studio",
-                "• ปรับขนาดปุ่ม เลือกรูป PNG/JPG (กว้างและสูง) ให้เท่ากับปุ่มเลือกวอลเปเปอร์พอดี",
-                "• ปรับสีเน้น (Accent Color) ให้ปุ่มเลือกสีอิสระเว้นระยะห่างจากสีแนะนำและมีขนาดใหญ่กว่าสีแนะนำเล็กน้อย",
-                "• อัปเดตแพตช์ปลอดภัยแบบ Zero-UAC พร้อมตรวจเช็ค SHA-256 และคงขอบโค้ง 28px Anti-Aliased ผ่าน DirectComposition บนการ์ดจอจริง",
+                "• แก้ปัญหาหน้าต่างดำตอนเปิดเครื่องใหม่ (Cold Boot Black Window) ด้วยการตั้งค่าสไตล์ก่อนแสดงผล, ล้างแคชเฟรม และ Commit DirectComposition ให้สมบูรณ์ทุกครั้ง",
+                "• แก้ปัญหาเสียงกระตุกหนักมาก (ปรับเฉพาะระบบบัฟเฟอร์เสียง WASAPI2 โดยไม่กระทบความหน่วงของวิดีโอแม้แต่น้อย)",
+                "• แก้บัคแถบกระจกหน้า Stream ล้นขอบโค้ง พร้อมย่อขนาดแถบและปุ่มควบคุมด้านบนให้กะทัดรัดและสมส่วนรับกับมุมโค้ง 28px พอดี",
+                "• คืนค่าอนิเมชั่นหน้าต่างให้ลื่นไหลครบทุกจังหวะ (เปิด/กู้คืน, ย่อหน้าต่าง, ปิดโปรแกรม และขยายหน้าต่างเข้าโหมด Stream) พร้อมสวิตช์เปิด-ปิดอนิเมชั่น",
+                "• แก้บัคตัดการเชื่อมต่อไม่สมบูรณ์ตอนกด Disconnect หรือปิดโปรแกรม ให้ตัด AirPlay Session และส่ง mDNS Goodbye จนสมบูรณ์ทุกครั้งไม่ค้างบน iPhone/iPad",
+                "• แก้บัคโหมดหน้าต่างใสสุด (100% Clear) ให้มีความใสเหลือบขุ่นและแสงสะท้อนขอบบางสวยงามสไตล์แผ่นลากกระจก",
+                "• ฟีเจอร์ใหม่ v1.7.5: สวิตช์เปิด-ปิดเอฟเฟกต์กระจกอิสระ, แยกหมวดหมู่ตั้งค่า คุณภาพและประสิทธิภาพ / การตกแต่งโปรแกรม, ใช้สีเน้นกับไอคอนตั้งค่าทั้งหมด, ปรับแต่งลากกระจกเล็กและหยดน้ำแยกอิสระ, และตั้ง Smooth Buffer เป็นโหมดหลักพร้อมสวิตช์ Fast Realtime Mode",
             ]
         };
         for note in notes {

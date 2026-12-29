@@ -4,7 +4,7 @@
 
 **🇺🇸 English** &nbsp;&nbsp;·&nbsp;&nbsp; [🇹🇭 ภาษาไทย](PATCH_NOTES.th.md) &nbsp;&nbsp;·&nbsp;&nbsp; [🏠 README](../README.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📋 CHANGELOG](../CHANGELOG.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📦 GitHub Releases](https://github.com/Goichi24/CastPlay/releases)
 
-<sub>Complete chronological engineering log, patch notes, and bug-fix history of <b>CastPlay</b> (originally <b>AirPlayReceiver</b>) from <code>v1.0.0</code> to <code>v1.7.0</code>.</sub>
+<sub>Complete chronological engineering log, patch notes, and bug-fix history of <b>CastPlay</b> (originally <b>AirPlayReceiver</b>) from <code>v1.0.0</code> to <code>v1.7.5</code>.</sub>
 
 </div>
 
@@ -18,7 +18,7 @@ CastPlay evolved across **three major architectural generations** in pursuit of 
 | :--- | :--- | :--- | :---: | :--- |
 | **Era 1: Genesis** | `v1.0.0` – `v1.4.1` | C# / .NET 9 / WPF + Win32 Interop | `~142 MB` → `~119 MB` | Original AirPlay receiver shell wrapping external `UxPlay + GStreamer`, evolving into **CastPlay** with PIN, MP4 recording & Now Playing |
 | **Era 2: Hybrid Rust** | `v1.5.0` | Rust + Tauri v2 + Tokio + React/TS | `~55.9 MB` | Rewrote backend in Rust with **Windows Job Objects**, adapter-bound `mdns-sd`, Acrylic Liquid Glass, and bilingual TH/EN UI (cut size by >50%) |
-| **Era 3: Pure Native Rust** | `v1.6.0` – `v1.7.0` | 100% Native Rust + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | Eliminated WebView2/Node.js entirely; real-time behind-window DXGI refraction, DirectComposition 28px corners, 144Hz–240Hz Mailbox pacing, Droplet Lab, Zero-UAC Auto-Updater |
+| **Era 3: Pure Native Rust** | `v1.6.0` – `v1.7.5` | 100% Native Rust + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | Eliminated WebView2/Node.js entirely; real-time behind-window DXGI refraction, DirectComposition 28px corners & hardware animations, 144Hz–240Hz Mailbox pacing, independent Mini Slider & Droplet Labs, Zero-UAC Auto-Updater |
 
 ---
 
@@ -26,6 +26,7 @@ CastPlay evolved across **three major architectural generations** in pursuit of 
 
 | Version | Release Date | Era | Highlights & Key Fixes | Tag / Release |
 | :--- | :---: | :--- | :--- | :---: |
+| [**v1.7.5**](#v175--2026-12-29) | 2026-12-29 | Native Rust + wgpu | Cold-boot black window fix, zero-video-latency audio stutter & reconnect silence fix, compact curved Stream Topbar, restored Open/Minimize/Close/Stream animations, clean Disconnect/Exit session teardown, 100% Clear glass polish, Glass & Animations toggles, split Settings categories, Accent Settings Icons, independent Mini Glass Slider & Droplet Labs, Smooth Buffer default + Fast Realtime Mode | [`v1.7.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.5) |
 | [**v1.7.0**](#v170--2026-12-28) | 2026-12-28 | Native Rust + wgpu | Liquid Glass Droplet Lab (12 controls + 4 presets), non-modal multi-monitor drag fix, Custom Save Folder, Open Output Folder, Scroll Wheel Volume (±5%), Remember Last Settings Tab | [`v1.7.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.0) |
 | [**v1.6.55**](#v1655--2026-12-27) | 2026-12-27 | Native Rust + wgpu | DirectComposition 28px rounded corners, zero-copy UV drag + Mailbox 144–240Hz, spring morph, VM/WARP black-screen fix, Obsidian Studio default | [`v1.6.55`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.55) |
 | [**v1.6.5**](#v165--2026-12-25) | 2026-12-25 | Native Rust + wgpu | Real-time drag/resize desktop reflection (`BUG-01`), 8-way Stream resize (`BUG-03`), 100% bilingual tray, `BUG-01`–`BUG-13` fixes, In-App Feedback | [`v1.6.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.5) |
@@ -45,6 +46,36 @@ CastPlay evolved across **three major architectural generations** in pursuit of 
 ---
 
 ## Detailed Release Log & Patch Notes
+
+---
+
+## [v1.7.5] — 2026-12-29
+> **Era:** Native Rust + wgpu Liquid Glass · **Tag:** [`v1.7.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.5) · **Installer:** `CastPlaySetup.exe` (`0.83 MB` Web Installer) · **Engine:** `v1.74`
+
+### 🛠️ What's Fixed
+- **Cold Boot Black Window Fix (`crates/rust-glass/src/app.rs`, `crates/rust-glass/src/gpu/mod.rs`):**
+  - Applied `apply_pure_popup_style` before `set_visible(true)`, invalidated cached tile damage, presented a visible frame immediately after show with forced `IDCompositionDevice::Commit()`, and scheduled two cold-boot DWM safety commits so fresh PC boots and System Tray restores never stall on a black window.
+- **Heavy Audio Stuttering & Reconnect Silence Fix — Zero Video Latency Impact (`src/services/uxplay.rs`, `src/coordinator.rs`):**
+  - Fixed ONLY the GStreamer WASAPI2 audio buffer pipeline (`-as` / `-al`) without touching `d3d11videosink` or Fast Realtime `-vsync no` video latency.
+  - Removed stalling `min-threshold-time=120000000`, removed `leaky=downstream` audio drops, removed unstable `low-latency=true` / `processing-deadline=0` WASAPI2 flags, and tuned stable `buffer-time` / `latency-time=20000` / `slave-method=skew` / `alignment-threshold` / `drift-tolerance` / `continue-on-error=true`.
+  - Removed `-nohold` so an incoming second device (e.g. connecting iPhone while iPad is mirroring) cannot hijack and corrupt an active session, re-applied WASAPI2 controls on every stream start, and added a silent clean `uxplay.exe` pipeline recycle after completed sessions so audio never disappears on reconnect.
+- **Compact Curved Stream Top Bar (`src/ui/stream_view.rs`, `crates/rust-glass/src/widgets/button.rs`, `crates/rust-glass/src/widgets/slider.rs`, `src/services/native_window.rs`):**
+  - Replaced the full-bleed rectangular Stream Topbar with a sleek `32px` concentric Liquid Glass capsule (`Corner::Capsule`, `42px` total band) that fits cleanly inside the `28px` rounded window corners with zero overflow.
+  - Added `.compact()` (`24px`) toolbar buttons and scaled `Slider` height with `.scale(0.68)` so every control aligns dead-center inside the pill.
+- **Restored Window Animations (`crates/rust-glass/src/app.rs`, `src/main.rs`, `src/coordinator.rs`):**
+  - Added hardware-accelerated DirectComposition scale/glide/opacity animations for **Open / Restore**, **Minimize**, and **Close / Hide**, plus spring `BoundsMorph` expand/shrink animations when entering **Stream Mode** and disconnecting back to **Home**.
+- **Complete AirPlay Disconnect & Exit Session Cleanup (`src/coordinator.rs`, `src/services/uxplay.rs`, `src/services/native_window.rs`):**
+  - Sends `WM_CLOSE` to GStreamer's D3D11 video window + graceful stop signal + mDNS Goodbye (TTL=0) + 1.05s port cooldown on Disconnect, tears down active sessions when closing from Stream Mode, and prevents new engine spawns during exit so iPhone/iPad never stays stuck in Screen Mirroring.
+- **100% Clear ("Ultra-Clear") Glass Polish (`src/main.rs`, `crates/rust-glass/src/ui.rs`):**
+  - Refined `0%` opacity ("ใสสุด" / Clear) with crystal-clear luminance ranges, subtle frosted shimmer, thin luminous specular edge highlights matching the Liquid Glass Slider Pill, and translucent card surfaces.
+
+### ✨ What's New
+- **Master Glass Effect Toggle (`enable_glass_effect`):** Independently enable or disable all GPU Liquid Glass refraction/blur and live desktop capture (default: ON) for maximum 100% performance when desired.
+- **Separated Settings Categories:** Reorganized Settings into **Quality & Performance** and **Appearance & Customization** with remembered section state.
+- **Apply Accent Color to All Settings Icons (`accent_settings_icons`):** Optional toggle in Accent Color to tint every Settings row icon with the active Accent Color.
+- **Independent Mini Glass Slider & Liquid Droplet Customization:** Decoupled `MiniSliderOptics` (7 controls + 4 presets + live preview + ON/OFF toggle for Sliders, Toggles & Segmented Pills) from `DropletOptics` (12 controls + 4 presets + ON/OFF toggle for the Floating TabBar).
+- **Window & App Animations Toggle (`enable_animations`):** Single toggle controlling Open, Minimize, Close, and Window Expand/Morph animations.
+- **Smooth Buffer Default + Fast Realtime Mode Toggle:** Made Smooth Buffer the default main mode and introduced the **Fast Realtime Mode** switch (OFF by default, 100% compatible with existing `settings.json`).
 
 ---
 

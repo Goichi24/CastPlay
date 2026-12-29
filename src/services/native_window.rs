@@ -155,6 +155,9 @@ pub fn get_monitor_bounds_for_window(hwnd_raw: isize) -> WinRect {
     }
 }
 
+/// Compact top toolbar height in Stream Mode (logical px): 6px top margin + 32px pill + 4px gap.
+pub const STREAM_TOPBAR_LOGICAL_PX: i32 = 42;
+
 /// Logical pixel inset reserved on left, right, and bottom edges of the Stream Mode
 /// Direct3D11 video container in Windowed mode so the parent frameless window always
 /// receives mouse hover & drag events across all 8 resize directions (0 in Full Screen).
@@ -290,7 +293,7 @@ impl VideoHostController {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(VideoHostInner {
-                top_bar_logical_px: 44,
+                top_bar_logical_px: STREAM_TOPBAR_LOGICAL_PX,
                 ..Default::default()
             })),
         }
@@ -299,6 +302,31 @@ impl VideoHostController {
     pub fn has_embedded_video(&self) -> bool {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.embedded_video_hwnd != 0 && is_valid_window(guard.embedded_video_hwnd)
+    }
+
+    /// Posts `WM_CLOSE` asynchronously to the embedded GStreamer Direct3D11 video window so
+    /// UxPlay catches the window-close bus event and gracefully sends an AirPlay RTSP/socket
+    /// teardown to the connected iPhone/iPad before process termination.
+    #[cfg(windows)]
+    pub fn request_close_video_window(&self) -> bool {
+        use windows::Win32::Foundation::WPARAM;
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+
+        let video_hwnd = {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.embedded_video_hwnd
+        };
+        if video_hwnd != 0 && is_valid_window(video_hwnd) {
+            unsafe {
+                return PostMessageW(HWND(video_hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok();
+            }
+        }
+        false
+    }
+
+    #[cfg(not(windows))]
+    pub fn request_close_video_window(&self) -> bool {
+        false
     }
 
     pub fn has_had_video_and_lost_it(&self) -> bool {

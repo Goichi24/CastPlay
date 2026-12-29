@@ -93,17 +93,19 @@ impl<'a> TabBar<'a> {
                 node.label(tab.1).selected(*self.selected == i);
             }
         }
+        let droplet_on = ctx.theme.glass_enabled && ctx.theme.droplet_enabled;
         let changed = before != *self.selected;
-        if changed && d.lift.value < 0.3 {
+        if changed && d.lift.value < 0.3 && droplet_on {
             d.lift.value = 0.31;
         }
         let target = dragged.unwrap_or(at(*self.selected));
         let follow =
             if dragged.is_some() && !r.pressed { Tuning::new(0.12, 0.94) } else { Tuning::new(0.30, 0.90) };
         let flex = ThumbFlex::BLOB.liquid(ctx.theme.blob.liquidity);
-        let f = d.step_flex(ctx, target, follow, r.held, pill, blob, flex);
+        let active_blob = if droplet_on { blob } else { pill };
+        let f = d.step_flex(ctx, target, follow, r.held && droplet_on, pill, active_blob, flex);
         store_thumb(ctx, id, d);
-        let lift = f.lift.clamp(0.0, 1.0);
+        let lift = if droplet_on { f.lift.clamp(0.0, 1.0) } else { 0.0 };
 
         // The whole bar swells gently under the finger, contents included.
         let press = ctx.animate_bool(id.with("press"), r.held, Tuning::new(0.30, 0.78)).max(0.0);
@@ -186,7 +188,11 @@ impl<'a> TabBar<'a> {
         let mut p = ctx.painter(layer, Rect::EVERYTHING);
         p.glass(&g);
         // Resting pill shade fades rapidly to 0% as the droplet lifts into pure crystal glass.
-        let pill = Color::black(lerp(0.08, 0.42, a.darkness));
+        let pill = if droplet_on {
+            Color::black(lerp(0.08, 0.42, a.darkness))
+        } else {
+            accent.alpha(lerp(0.15, 0.22, a.darkness))
+        };
         let rest_alpha = (1.0 - lift * 2.0).max(0.0);
         if rest_alpha > 0.002 {
             p.fill(drop, round, pill.fade(rest_alpha));
@@ -201,16 +207,20 @@ impl<'a> TabBar<'a> {
         };
         let out = p.add_mask(drop, round, true, Feather::default());
         p.with_mask(out, |p| draw(p, s.text_color(), 1.0));
-        p.glass(&lens);
+        if droplet_on {
+            p.glass(&lens);
+        }
         let inm = p.add_mask(drop, round, false, Feather::default());
         p.with_mask(inm, |p| draw(p, accent, 1.0 + 0.10 * lift));
-        let over = p.add_mask(
-            inside,
-            Corner::Capsule,
-            false,
-            Feather { left: 5.0, top: 5.0, right: 5.0, bottom: 5.0 },
-        );
-        p.with_mask(over, |p| p.glass(&warp));
+        if droplet_on {
+            let over = p.add_mask(
+                inside,
+                Corner::Capsule,
+                false,
+                Feather { left: 5.0, top: 5.0, right: 5.0, bottom: 5.0 },
+            );
+            p.with_mask(over, |p| p.glass(&warp));
+        }
         if ctx.shows_focus(id) {
             let mut p = ctx.painter(layer, Rect::EVERYTHING);
             p.stroke(body.expand(3.5), Corner::Capsule, 2.5, accent);

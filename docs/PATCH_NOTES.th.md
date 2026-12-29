@@ -4,7 +4,7 @@
 
 [🇺🇸 English](PATCH_NOTES.md) &nbsp;&nbsp;·&nbsp;&nbsp; **🇹🇭 ภาษาไทย** &nbsp;&nbsp;·&nbsp;&nbsp; [🏠 หน้าหลัก (README)](../README.th.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📋 CHANGELOG](../CHANGELOG.md) &nbsp;&nbsp;·&nbsp;&nbsp; [📦 GitHub Releases](https://github.com/Goichi24/CastPlay/releases)
 
-<sub>บันทึกประวัติการพัฒนาเชิงเทคนิค, Patch Notes และรายการแก้บั๊กอย่างละเอียดทุกเวอร์ชันของ <b>CastPlay</b> (เดิมชื่อ <b>AirPlayReceiver</b>) ตั้งแต่ <code>v1.0.0</code> จนถึง <code>v1.7.0</code></sub>
+<sub>บันทึกประวัติการพัฒนาเชิงเทคนิค, Patch Notes และรายการแก้บั๊กอย่างละเอียดทุกเวอร์ชันของ <b>CastPlay</b> (เดิมชื่อ <b>AirPlayReceiver</b>) ตั้งแต่ <code>v1.0.0</code> จนถึง <code>v1.7.5</code></sub>
 
 </div>
 
@@ -18,7 +18,7 @@
 | :--- | :--- | :--- | :---: | :--- |
 | **ยุคที่ 1: จุดเริ่มต้น** | `v1.0.0` – `v1.4.1` | C# / .NET 9 / WPF + Win32 Interop | `~142 MB` → `~119 MB` | ตัวรับ AirPlay ยุคแรกครอบเอนจิน `UxPlay + GStreamer` ก่อนรีแบรนด์เป็น **CastPlay** และเพิ่ม PIN, อัด MP4, Now Playing |
 | **ยุคที่ 2: Hybrid Rust** | `v1.5.0` | Rust + Tauri v2 + Tokio + React/TS | `~55.9 MB` | รีไรต์ Backend เป็น Rust ทั้งหมด เพิ่ม **Windows Job Objects**, `mdns-sd` เลือกการ์ดเน็ต, กระจก Acrylic และรองรับ 2 ภาษา ไทย/อังกฤษ (ลดขนาดลง >50%) |
-| **ยุคที่ 3: Native Rust แท้** | `v1.6.0` – `v1.7.0` | Native Rust 100% + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | ตัด WebView2 และ Node.js ทิ้งทั้งหมด หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน DXGI, มุมโค้ง 28px ผ่าน DirectComposition, Droplet Lab, ลื่น 144–240Hz และ Auto-Updater ไม่เด้ง UAC |
+| **ยุคที่ 3: Native Rust แท้** | `v1.6.0` – `v1.7.5` | Native Rust 100% + `wgpu` + `winit` + `rust-glass` + DXGI + DirectComposition | `55.8 MB` All-in-One / `0.83 MB` Web | ตัด WebView2 และ Node.js ทิ้งทั้งหมด หักเหพื้นหลัง Windows จริงแบบเรียลไทม์ผ่าน DXGI, มุมโค้ง 28px และอนิเมชั่น DirectComposition, แยกปรับแต่งลากกระจกเล็ก/หยดน้ำ, ลื่น 144–240Hz และ Auto-Updater ไม่เด้ง UAC |
 
 ---
 
@@ -26,6 +26,7 @@
 
 | เวอร์ชัน | วันที่ปล่อย | ยุคสถาปัตยกรรม | สรุปไฮไลต์ & สิ่งที่แก้ไข | Tag / Release |
 | :--- | :---: | :--- | :--- | :---: |
+| [**v1.7.5**](#v175--2026-12-29) | 2026-12-29 | Native Rust + wgpu | แก้หน้าต่างดำตอนเปิดคอมใหม่, แก้เสียงกระตุกและเสียงหายหลังเชื่อมใหม่ (ไม่กระทบดีเลย์ภาพ), แถบบน Stream กะทัดรัดรับมุมโค้ง, คืนค่าอนิเมชั่นเปิด/ย่อ/ปิด/ขยาย Stream, แก้ Disconnect/Exit ค้าง, แก้กระจกใสสุด, สวิตช์ปิดกระจกและอนิเมชั่น, แยกหมวดตั้งค่า, สีเน้นไอคอน, แยกปรับลากกระจกเล็ก & หยดน้ำ, Smooth Buffer หลัก + Fast Realtime Mode | [`v1.7.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.5) |
 | [**v1.7.0**](#v170--2026-12-28) | 2026-12-28 | Native Rust + wgpu | Liquid Glass Droplet Lab (12 ค่า + 4 พรีเซ็ต), แก้บั๊กลากข้ามจอแบบ Non-Modal, เลือกโฟลเดอร์บันทึกเอง, ปุ่มเปิดโฟลเดอร์, สกรอลล์ปรับเสียง ±5%, จำแท็บตั้งค่าล่าสุด | [`v1.7.0`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.0) |
 | [**v1.6.55**](#v1655--2026-12-27) | 2026-12-27 | Native Rust + wgpu | มุมโค้ง 28px ผ่าน DirectComposition, ลากหน้าต่าง Zero-Copy UV 144–240Hz, สปริงย่อขยายซิงก์, แก้จอดำบน VM/WARP, ภาพหลัก Obsidian Studio | [`v1.6.55`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.55) |
 | [**v1.6.5**](#v165--2026-12-25) | 2026-12-25 | Native Rust + wgpu | สะท้อนพื้นหลังเรียลไทม์ขณะลาก/ย่อขยาย (`BUG-01`), ปรับขนาดหน้า Stream 8 ทิศทาง (`BUG-03`), Tray 2 ภาษา 100%, แก้ `BUG-01`–`BUG-13`, ระบบส่ง Feedback ในแอป | [`v1.6.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.6.5) |
@@ -45,6 +46,35 @@
 ---
 
 ## บันทึกการพัฒนาและรายละเอียดแต่ละเวอร์ชัน
+
+---
+
+## [v1.7.5] — 2026-12-29
+> **ยุค:** Native Rust + wgpu Liquid Glass · **Tag:** [`v1.7.5`](https://github.com/Goichi24/CastPlay/releases/tag/v1.7.5) · **ตัวติดตั้ง:** `CastPlaySetup.exe` (`0.83 MB` Web Installer) · **เอนจิน:** `v1.74`
+
+### 🛠️ การแก้ไขบั๊ก (What's Fixed)
+- **แก้ปัญหาหน้าต่างดำตอนเปิดคอมใหม่ (Cold Boot Black Window):**
+  - ย้ายการตั้งค่าสไตล์หน้าต่างไร้ขอบไปทำก่อน `set_visible(true)`, เพิ่ม `Renderer::invalidate()`, พรีเซนต์เฟรมจริงหลังหน้าต่างแสดงผลพร้อมบังคับ `IDCompositionDevice::Commit()` และรีเฟรชซ้ำเพื่อความชัวร์ตอนเปิดเครื่องใหม่หรือเรียกกลับจาก System Tray
+- **แก้ปัญหาเสียงกระตุกหนักมาก & เสียงหายเมื่อเชื่อมใหม่ (ไม่กระทบความหน่วงวิดีโอ 100%):**
+  - ปรับจูนเฉพาะท่อเสียง GStreamer WASAPI2 (`-as` / `-al`) โดยคงท่อวิดีโอ `d3d11videosink` และ `-vsync no` ใน Fast Realtime Mode ไว้เหมือนเดิมทุกประการ
+  - ถอด `min-threshold-time=120000000` (ต้นเหตุเสียงขาดเป็นห้วง), ถอด `leaky=downstream` และ `low-latency=true` / `processing-deadline=0` พร้อมจูน `buffer-time`, `latency-time=20000`, `slave-method=skew`, `alignment-threshold`, `drift-tolerance` และ `continue-on-error=true`
+  - ถอด `-nohold` เพื่อกันเครื่องที่ 2 แย่งสัญญาณจนสตรีมหลุดกลางคัน พร้อมรีเฟรชท่อเสียงอัตโนมัติหลังจบแต่ละ session และรี-อัปเดต WASAPI2 ทุกครั้งที่เริ่มสตรีม ทำให้เสียงไม่หายตอนเชื่อมต่อใหม่หรือสลับเครื่อง
+- **แก้แถบกระจกหน้า Stream ล้นขอบโค้ง และย่อขนาดให้กะทัดรัด:**
+  - ปรับ Top Bar หน้า Stream เป็นกรอบแคปซูลกระจก `32px` รับกับมุมโค้ง `28px` พอดี ลดขนาดปุ่มเป็น `24px` และปรับความสูง `Slider` ตามสเกลให้ปุ่มทุกตัวอยู่กึ่งกลางกรอบเป๊ะไม่ล้นขอบ
+- **คืนค่าอนิเมชั่นหน้าต่างครบทุกจังหวะ:**
+  - เพิ่มอนิเมชั่น DirectComposition GPU ตอน **เปิด/กู้คืนหน้าต่าง**, **ย่อหน้าต่าง (Minimize)** และ **ปิด/ซ่อนโปรแกรม (Close / Hide)** รวมถึงอนิเมชั่นสปริงขยายเข้าโหมด **Stream** และหดกลับหน้า **Home** ตอนกด Disconnect
+- **แก้บั๊กตัดการเชื่อมต่อไม่สมบูรณ์ (Disconnect / Exit Session Leak):**
+  - ส่ง `WM_CLOSE` ให้หน้าต่างวิดีโอ GStreamer + สัญญาณปิดอย่างสะอาด + mDNS Goodbye (TTL=0) + เว้นช่วงปิดพอร์ต 1.05 วิ เพื่อให้ iPhone/iPad หลุดจาก Screen Mirroring สมบูรณ์ทุกครั้งทั้งตอนกด Disconnect และปิดโปรแกรม
+- **แก้โหมดหน้าต่างใสสุด (100% Clear):**
+  - ปรับวัสดุกระจกระดับ 0% (`ใสสุด`) ให้มีความใสแต่คงมิติเหลือบขุ่นและแสงสะท้อนขอบบางสวยงามเหมือนแผ่นลากกระจก (Liquid Glass Slider Pill)
+
+### ✨ ฟีเจอร์ใหม่และการปรับปรุง UI/UX (What's New)
+- **สวิตช์เปิด-ปิดเอฟเฟกต์กระจกอิสระ (Liquid Glass Effects Toggle):** ค่าเริ่มต้นเปิด ปิดได้เพื่อความลื่นไหลสูงสุด 100% โดยข้ามงานเบลอ/หักเห GPU และ DXGI Capture ทั้งหมด
+- **แยกหมวดหมู่หน้าตั้งค่าชัดเจน:** แบ่งเป็น **คุณภาพและประสิทธิภาพ (Quality & Performance)** และ **การตกแต่งโปรแกรม (Appearance & Customization)** พร้อมจำหมวดล่าสุดอัตโนมัติ
+- **สวิตช์ใช้สีเน้น (Accent Color) กับไอคอนตั้งค่าทั้งหมด:** เลือกเปลี่ยนสีพื้นหลังไอคอนตั้งค่าทุกแถวตามสีเน้นหรือใช้สีปกติได้ทันที
+- **ปรับแต่ง "แผ่นลากกระจกเล็ก (Mini Glass Slider)" และ "หยดน้ำ (Liquid Droplet)" แยกอิสระ:** มีปุ่มเปิด-ปิด พรีเซ็ต และสไลเดอร์ปรับแต่งแยกออกจากกันพร้อมแถบทดลองลากสด
+- **สวิตช์เปิด-ปิดอนิเมชั่นของโปรแกรม:** เลือกเปิดหรือปิดอนิเมชั่นการเปิด ย่อ ปิด และขยายหน้าต่างได้ตามต้องการ
+- **ตั้ง Smooth Buffer เป็นโหมดหลัก และเพิ่มสวิตช์ Fast Realtime Mode:** ใช้ Smooth Buffer เป็นโหมดเริ่มต้นหลัก และสลับเข้า Fast Realtime Mode เมื่อต้องการความหน่วงต่ำพิเศษ
 
 ---
 

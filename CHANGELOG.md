@@ -7,6 +7,32 @@ All notable milestones in the evolution of **CastPlay** (originally **AirPlayRec
 
 ---
 
+## [v1.7.5] — 2026-12-29
+### Bug Fixes (Cold Boot, Audio Stutter, Curved Stream Bar, Animations, Disconnect & 100% Clear Glass) + Customizable Glass/Performance UI
+- **Cold Boot Black Window Fix (`crates/rust-glass/src/app.rs`, `crates/rust-glass/src/gpu/mod.rs`):**
+  - Applied frameless popup window styling before `set_visible(true)`, added `Renderer::invalidate()`, presented a fresh visible frame with explicit `IDCompositionDevice::Commit()`, and scheduled two cold-boot DWM safety commits so fresh Windows boots and System Tray restores never stall on a black window.
+- **Audio Stuttering & Reconnect Silence Fix — Zero Video Latency Impact (`src/services/uxplay.rs`, `src/coordinator.rs`):**
+  - Re-tuned ONLY the GStreamer WASAPI2 audio pipeline (`-as` / `-al`) while keeping `d3d11videosink` and Fast Realtime `-vsync no` video latency 100% untouched.
+  - Removed stalling `min-threshold-time=120000000`, removed `leaky=downstream` audio drops, removed unstable `low-latency=true` / `processing-deadline=0` WASAPI2 flags, and tuned stable ring-buffer / `slave-method=skew` / `alignment-threshold` / `drift-tolerance` / `continue-on-error=true`.
+  - Removed `-nohold` so an incoming second Apple device cannot hijack and crash an active mirroring session, re-applied WASAPI2 audio controls on every stream start, and added a silent clean pipeline refresh after completed sessions so audio never drops out on reconnect or device switches.
+- **Compact Curved Stream Top Bar (`src/ui/stream_view.rs`, `crates/rust-glass/src/widgets/button.rs`, `crates/rust-glass/src/widgets/slider.rs`, `src/services/native_window.rs`):**
+  - Redesigned the Stream Mode Top Bar as a compact `32px` concentric Liquid Glass capsule (`42px` total band) with `.compact()` (`24px`) controls and scale-matched volume slider height so buttons sit dead-center inside the pill and never overflow the `28px` rounded window corners.
+- **Restored Hardware Window Animations (`crates/rust-glass/src/app.rs`, `src/main.rs`, `src/coordinator.rs`):**
+  - Added GPU DirectComposition scale/glide/opacity transitions for **Open / Restore**, **Minimize**, and **Close / Hide**, plus spring `BoundsMorph` expand/shrink animations when entering **Stream Mode** and disconnecting back to **Home** (separating `display_gear_open` from the Disconnect modal so Disconnect always animates smoothly back to Home).
+- **Complete AirPlay Disconnect & Exit Cleanup (`src/coordinator.rs`, `src/services/uxplay.rs`, `src/services/native_window.rs`, `src/ui/home.rs`, `src/ui/stream_view.rs`):**
+  - Sends `WM_CLOSE` to GStreamer's D3D11 video window + graceful stop signal + mDNS Goodbye (TTL=0) + 1.05s port cooldown on Disconnect, disconnects cleanly when closing from Stream Mode, and prevents background tasks from spawning new `uxplay.exe` processes during exit.
+- **100% Clear ("Ultra-Clear") Glass Material Refinement (`src/main.rs`, `crates/rust-glass/src/ui.rs`):**
+  - Calibrated `0%` transparency ("ใสสุด" / Clear) with crystal-clear luminance ranges, subtle frosted shimmer, thin luminous specular edge highlights matching the Liquid Glass Slider Pill, and translucent card opacity.
+- **New Features & UI/UX Improvements (`src/models.rs`, `src/ui/settings_tab.rs`, `crates/rust-glass`):**
+  - **Master Glass Effect Toggle:** Turn all GPU Liquid Glass refraction/blur & DXGI capture ON or OFF independently (default: ON) for 100% maximum smoothness when desired.
+  - **Separated Settings Categories:** Cleanly split Settings into **Quality & Performance (`คุณภาพและประสิทธิภาพ`)** and **Appearance & Customization (`การตกแต่งโปรแกรม`)** with remembered last section.
+  - **Apply Accent Color to All Settings Icons:** Dedicated toggle in Accent Color to tint all Settings row icons with your chosen Accent Color or keep default colors.
+  - **Independent Mini Glass Slider & Liquid Droplet Customization:** Decoupled `MiniSliderOptics` (7 controls + 4 presets + live interactive preview + toggle for Sliders, Toggles & Segmented Pills) from `DropletOptics` (12 controls + 4 presets + toggle for the Floating TabBar).
+  - **Window & App Animations Toggle:** Dedicated switch to enable or disable Open, Minimize, Close, and Window Expand/Morph animations.
+  - **Smooth Buffer as Default Main Mode + Fast Realtime Mode Toggle:** Made Smooth Buffer the default main engine and replaced the switch with **Fast Realtime Mode** (OFF by default, backward-compatible with existing `settings.json`).
+
+---
+
 ## [v1.7.0] — 2026-12-28
 ### Liquid Glass Droplet Lab, Seamless Multi-Monitor Drag, Custom Save Folder, Scroll Volume & Tab Memory
 - **Liquid Glass Droplet Lab & Hardware-Matched iOS 26 Optics (`src/models.rs`, `src/main.rs`, `src/ui/settings_tab.rs`, `crates/rust-glass`):**

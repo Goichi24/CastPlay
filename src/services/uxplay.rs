@@ -34,6 +34,8 @@ use windows::Win32::System::Threading::{
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// Parsed Apple client identity from UxPlay's AirPlay handshake.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -57,6 +59,7 @@ struct ActiveProcess {
     #[cfg(windows)]
     job_handle: isize,
     session_cancel: CancellationToken,
+    flags: Arc<SessionFlags>,
 }
 
 #[cfg(windows)]
@@ -99,6 +102,7 @@ pub struct UxPlayService {
     snapshot_dir: Arc<StdMutex<Option<PathBuf>>>,
     mdns: AirPlayMdnsBroadcaster,
     callbacks: Arc<UxPlayCallbacks>,
+    shutting_down: AtomicBool,
 }
 
 impl UxPlayService {
@@ -109,7 +113,13 @@ impl UxPlayService {
             snapshot_dir: Arc::new(StdMutex::new(None)),
             mdns: AirPlayMdnsBroadcaster::new(),
             callbacks: Arc::new(callbacks),
+            shutting_down: AtomicBool::new(false),
         }
+    }
+
+    /// Prevents any concurrent background task from spawning a new `uxplay.exe` during app exit.
+    pub fn mark_shutting_down(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
     }
 
     pub fn process_id(&self) -> Option<u32> {
@@ -135,7 +145,13 @@ impl UxPlayService {
         local_ip: Option<&str>,
         app_data_folder: Option<&Path>,
     ) {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
         let _gate = self.lifecycle_gate.lock().await;
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
         self.stop_core().await;
 
         let killed_lingering = tokio::task::spawn_blocking(|| kill_all_lingering_uxplay(1000))
@@ -179,7 +195,7 @@ impl UxPlayService {
             .stderr(std::process::Stdio::piped());
 
         #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
 
         configure_gstreamer_env(&mut cmd, &exe_dir);
 
@@ -215,6 +231,7 @@ impl UxPlayService {
                 #[cfg(windows)]
                 job_handle,
                 session_cancel: session_cancel.clone(),
+                flags: flags.clone(),
             });
         }
 
@@ -475,34 +492,65 @@ impl UxPlayService {
         self.stop_core().await;
     }
 
-    /// Synchronous immediate best-effort stop used on application exit so no orphan `uxplay.exe` remains.
+    /// Synchronous immediate stop used on application exit:
+    /// 1. Locks out any new spawns via `mark_shutting_down()`.
+    /// 2. Signals `uxplay.exe` gracefully (`WM_CLOSE` on video windows + `CTRL_BREAK_EVENT`) and
+    ///    broadcasts mDNS Goodbye (TTL=0) so connected iPhones/iPads drop Screen Mirroring cleanly.
+    /// 3. Waits briefly (~320ms) for TCP FIN teardown, then force-terminates via Job Object + sweep
+    ///    so zero orphan `uxplay.exe` processes can ever remain.
     pub fn stop_immediate_for_exit(&self) {
-        self.mdns.stop();
+        self.mark_shutting_down();
         let old = {
             let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
             guard.take()
         };
         if let Some(mut proc) = old {
+            proc.flags.intentional_stop.store(true, Ordering::SeqCst);
             proc.session_cancel.cancel();
+            request_graceful_uxplay_close(proc.pid);
+            self.mdns.stop();
+            // Give UxPlay up to 320ms to finish sending AirPlay RTSP/socket FIN & DNS-SD Goodbye
+            let deadline = std::time::Instant::now() + Duration::from_millis(320);
+            while std::time::Instant::now() < deadline {
+                if matches!(proc.child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
             let _ = proc.child.start_kill();
             drop(proc); // Dropping closes Job Object -> Windows kills entire process tree immediately
+        } else {
+            self.mdns.stop();
         }
-        let _ = kill_all_lingering_uxplay(400);
+        let _ = kill_all_lingering_uxplay(500);
         self.cleanup_snapshot_dir();
     }
 
     async fn stop_core(&self) {
-        self.mdns.stop();
         let old = {
             let mut guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
             guard.take()
         };
 
         if let Some(mut proc) = old {
+            proc.flags.intentional_stop.store(true, Ordering::SeqCst);
             proc.session_cancel.cancel();
-            let _ = proc.child.start_kill();
-            let _ = tokio::time::timeout(Duration::from_millis(1200), proc.child.wait()).await;
+            let pid = proc.pid;
+            let _ = tokio::task::spawn_blocking(move || request_graceful_uxplay_close(pid)).await;
+            self.mdns.stop();
+
+            // Wait up to 380ms for graceful AirPlay teardown & DNS-SD Goodbye before force-killing
+            let exited_gracefully =
+                tokio::time::timeout(Duration::from_millis(380), proc.child.wait())
+                    .await
+                    .is_ok();
+            if !exited_gracefully {
+                let _ = proc.child.start_kill();
+                let _ = tokio::time::timeout(Duration::from_millis(900), proc.child.wait()).await;
+            }
             drop(proc);
+        } else {
+            self.mdns.stop();
         }
 
         let _ = tokio::task::spawn_blocking(|| kill_all_lingering_uxplay(800)).await;
@@ -684,7 +732,7 @@ fn handle_output_line(
     {
         flags.has_entered_connected.store(true, Ordering::SeqCst);
         (callbacks.on_state)(ReceiverState::Connected);
-        trigger_immediate_audio_branding(pid);
+        trigger_immediate_audio_branding(pid, callbacks.on_audio_session_ready.clone());
         return;
     }
 
@@ -736,10 +784,10 @@ fn try_start_fallback_mdns(
     );
 }
 
-fn trigger_immediate_audio_branding(pid: u32) {
+fn trigger_immediate_audio_branding(pid: u32, on_audio_session_ready: Arc<dyn Fn(u32) + Send + Sync>) {
     tokio::spawn(async move {
         let icon_path = audio_branding::get_app_icon_path();
-        for _ in 0..4 {
+        for _ in 0..8 {
             let ic = icon_path.clone();
             let branded = tokio::task::spawn_blocking(move || {
                 audio_branding::apply_branding_for_process(pid, "CastPlay", &ic)
@@ -747,9 +795,10 @@ fn trigger_immediate_audio_branding(pid: u32) {
             .await
             .unwrap_or(false);
             if branded {
+                (on_audio_session_ready)(pid);
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
         }
     });
 }
@@ -827,8 +876,9 @@ pub fn build_arguments(
     args.push("-n".to_string());
     args.push(clean_name);
     args.push("-nh".to_string());
-    // Fast reconnect: drop stale session immediately when client reconnects, clean dead sockets in 5s
-    args.push("-nohold".to_string());
+    // Protect active mirroring session from abrupt second-device hijacks (which race-corrupt
+    // GStreamer wasapi2sink audio pipelines under `-nohold`), while still auto-cleaning any dead
+    // or dropped sockets within 5 seconds via `-reset 5`.
     args.push("-reset".to_string());
     args.push("5".to_string());
 
@@ -862,24 +912,30 @@ pub fn build_arguments(
         }
     }
 
-    // Audio & A/V sync pipeline:
-    // - SmoothBufferMode = true : timestamp-synced TV playback (120ms pre-buffer + 280ms WASAPI2 cushion)
-    // - SmoothBufferMode = false: true zero-hold Realtime mode (`-vsync no` disables NTP clock hold on both
-    //   D3D11 video and WASAPI2 audio; `min-threshold-time=0` + `low-latency=true` + `latency-time=10000`
-    //   keeps zero extra delay, while `max-size-time=180ms` + `buffer-time=80ms` + `drift-tolerance=40ms`
-    //   + `discont-wait=100ms` absorbs iPhone start-of-media bursts & timestamp jumps without stuttering!)
+    // Audio & A/V sync pipeline (v1.7.5 anti-stutter audio-only fix — ZERO video latency impact!):
+    // - Smooth Buffer Mode (Default, `smooth_buffer_mode = true`):
+    //   • `min-threshold-time=0` eliminates GStreamer queue stall-refill dropouts (120ms threshold previously
+    //     paused audio whenever queue dipped by 1ms on Wi-Fi jitter!).
+    //   • `max-size-time=1.5s` absorbs large AirPlay audio bursts with zero drops.
+    //   • `wasapi2sink` with 260ms ring buffer, 20ms period, `slave-method=skew`, `drift-tolerance=100ms`,
+    //     `alignment-threshold=150ms`, `discont-wait=300ms`, `qos=false` prevents ring-buffer resets/clicks.
+    // - Fast Realtime Mode (`smooth_buffer_mode = false`):
+    //   • Keeps `-vsync no` and `d3d11videosink` 100% untouched for zero-hold ultra-low video latency.
+    //   • Removes `leaky=downstream` (which dropped audio bursts) and `low-latency=true` / `processing-deadline=0`
+    //     on `wasapi2sink` (which caused ~2.6ms WASAPI period underruns on Realtek/USB/Bluetooth audio drivers).
+    //   • Uses clean non-leaky 600ms audio queue + stable 160ms/20ms WASAPI2 ring buffer for stutter-free audio!
     if settings.smooth_buffer_mode {
         args.push("-as".to_string());
-        args.push("queue min-threshold-time=120000000 max-size-time=800000000 max-size-buffers=0 max-size-bytes=0 ! wasapi2sink buffer-time=280000 latency-time=20000 drift-tolerance=40000 discont-wait=150000000 enable-last-sample=false".to_string());
+        args.push("queue min-threshold-time=0 max-size-time=1500000000 max-size-buffers=0 max-size-bytes=0 ! wasapi2sink buffer-time=260000 latency-time=20000 slave-method=skew drift-tolerance=100000 alignment-threshold=150000000 discont-wait=300000000 continue-on-error=true qos=false enable-last-sample=false".to_string());
         args.push("-al".to_string());
-        args.push("0.30".to_string());
+        args.push("0.25".to_string());
     } else {
         args.push("-vsync".to_string());
         args.push("no".to_string());
         args.push("-as".to_string());
-        args.push("queue leaky=downstream min-threshold-time=0 max-size-time=180000000 max-size-buffers=0 max-size-bytes=0 ! wasapi2sink low-latency=true buffer-time=80000 latency-time=10000 drift-tolerance=40000 discont-wait=100000000 processing-deadline=0 enable-last-sample=false".to_string());
+        args.push("queue min-threshold-time=0 max-size-time=600000000 max-size-buffers=0 max-size-bytes=0 ! wasapi2sink buffer-time=160000 latency-time=20000 slave-method=skew drift-tolerance=100000 alignment-threshold=120000000 discont-wait=250000000 continue-on-error=true qos=false enable-last-sample=false".to_string());
         args.push("-al".to_string());
-        args.push("0.05".to_string());
+        args.push("0.15".to_string());
     }
 
     // Standard Video + Audio AirPlay mirroring configuration
@@ -1028,6 +1084,47 @@ fn attach_kill_on_close_job(pid: u32) -> isize {
         job.0 as isize
     }
 }
+
+/// Sends a graceful shutdown cue to `uxplay.exe` (posts `WM_CLOSE` to any GStreamer video windows
+/// owned by `pid` + best-effort `CTRL_BREAK_EVENT`) so UxPlay cleanly tears down the active AirPlay
+/// RTSP/mirror session and notifies iOS/iPadOS immediately before process termination.
+#[cfg(windows)]
+fn request_graceful_uxplay_close(pid: u32) {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+    };
+
+    if pid == 0 {
+        return;
+    }
+
+    unsafe extern "system" fn close_pid_windows(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let target_pid = lparam.0 as u32;
+        let mut wpid: u32 = 0;
+        let _ = GetWindowThreadProcessId(hwnd, Some(&mut wpid));
+        if wpid == target_pid {
+            let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        BOOL(1)
+    }
+
+    unsafe {
+        let _ = EnumWindows(Some(close_pid_windows), LPARAM(pid as isize));
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GenerateConsoleCtrlEvent(dw_ctrl_event: u32, dw_process_group_id: u32) -> i32;
+    }
+    const CTRL_BREAK_EVENT: u32 = 1;
+    unsafe {
+        let _ = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid);
+    }
+}
+
+#[cfg(not(windows))]
+fn request_graceful_uxplay_close(_pid: u32) {}
 
 #[cfg(windows)]
 fn enumerate_uxplay_pids() -> Vec<u32> {
@@ -1297,10 +1394,10 @@ mod tests {
         assert!(!args.iter().any(|a| a == "-vsync"));
         assert!(!args.windows(2).any(|w| w[0] == "-vs" && w[1] == "0"));
 
-        // Must emit standard Video + Audio flags accurately
+        // Must emit standard Video + Audio flags accurately (no `-nohold` so active sessions aren't hijacked)
         assert!(args.windows(2).any(|w| w == ["-n", "Desk TV"]));
         assert!(args.contains(&"-nh".to_string()));
-        assert!(args.contains(&"-nohold".to_string()));
+        assert!(!args.contains(&"-nohold".to_string()));
         assert!(args.windows(2).any(|w| w == ["-reset", "5"]));
         assert!(args.windows(2).any(|w| w == ["-i", "192.168.1.50"]));
         assert!(args.windows(2).any(|w| w == ["-m", "AA:BB:CC:DD:EE:FF"]));
@@ -1349,10 +1446,14 @@ mod tests {
             .windows(2)
             .any(|w| w[0] == "-mp4" && w[1].contains("CastPlay_")));
         assert!(args.windows(2).any(|w| w == ["-vsync", "no"]));
-        assert!(args.windows(2).any(|w| w == ["-al", "0.05"]));
-        assert!(args
-            .windows(2)
-            .any(|w| w[0] == "-as" && w[1].contains("buffer-time=80000") && w[1].contains("discont-wait=100000000")));
+        assert!(args.windows(2).any(|w| w == ["-al", "0.15"]));
+        assert!(args.windows(2).any(|w| {
+            w[0] == "-as"
+                && w[1].contains("buffer-time=160000")
+                && w[1].contains("alignment-threshold=120000000")
+                && !w[1].contains("leaky=downstream")
+                && !w[1].contains("low-latency=true")
+        }));
         assert!(!args.iter().any(|a| a == "-p"));
         assert!(args.windows(2).any(|w| {
             w[0] == "-vs"

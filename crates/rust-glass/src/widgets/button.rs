@@ -29,6 +29,8 @@ pub enum ButtonKind {
 /// The size of a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonSize {
+    /// Sleek compact toolbar height (`24pt`).
+    Compact,
     /// 80 percent of the control height.
     Small,
     /// The control height of the theme.
@@ -111,6 +113,10 @@ impl<'a> Button<'a> {
         self.size = size;
         self
     }
+    /// Uses the compact toolbar size (`24pt`).
+    pub fn compact(self) -> Self {
+        self.size(ButtonSize::Compact)
+    }
     /// Uses the small size.
     pub fn small(self) -> Self {
         self.size(ButtonSize::Small)
@@ -148,6 +154,7 @@ impl<'a> Button<'a> {
     fn metrics(&self, ctx: &Context) -> (f32, f32, f32, f32) {
         let h = ctx.theme.control_height;
         match self.size {
+            ButtonSize::Compact => (24.0, 11.2, 13.0, 8.0),
             ButtonSize::Small => (h * 0.8, 12.0, 14.0, 11.0),
             ButtonSize::Regular => (h, 14.0, 17.0, 15.0),
             ButtonSize::Large => (h * 1.36, 16.0, 21.0, 22.0),

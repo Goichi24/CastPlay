@@ -519,9 +519,26 @@ impl<'a> Ui<'a> {
         let start = self.cursor + vec2(0.0, gap);
         let h = self.size_of(id.with("card")).y;
         let r = Rect::from_min_size(start, vec2(w, h));
-        let fill =
-            if self.surface.darkness() > 0.5 { Color::gray(0.13).alpha(0.88) } else { Color::white(0.86) };
-        self.painter().fill(r, 20.0, fill);
+        let glass_on = self.ctx.theme.glass_enabled;
+        let card_alpha = if glass_on {
+            self.ctx.theme.card_opacity.clamp(0.28, 0.96)
+        } else {
+            0.94
+        };
+        let is_dark = self.surface.darkness() > 0.5;
+        let fill = if is_dark {
+            Color::gray(0.13).alpha(card_alpha)
+        } else {
+            Color::white(card_alpha)
+        };
+        let rim = if is_dark {
+            Color::white(if glass_on { 0.14 } else { 0.09 })
+        } else {
+            Color::black(0.08)
+        };
+        let mut p = self.painter();
+        p.fill(r, 20.0, fill);
+        p.stroke(r, 20.0, 1.0, rim);
         let max = Rect { min: start + vec2(18.0, 16.0), max: vec2(start.x + w - 18.0, self.max_rect.max.y) };
         let mut ui = self.sub(id, max, Dir::Vertical);
         let out = f(&mut ui);

@@ -1599,6 +1599,11 @@ impl Renderer {
         self.full_redraw = on;
     }
 
+    /// Invalidates cached tile damage so the next `render` draws the entire swapchain cleanly.
+    pub fn invalidate(&mut self) {
+        self.damage.valid = false;
+    }
+
     /// Measurements are still in flight.
     /// Draws the inside of large blurred glass at half resolution when `on`,
     /// the default.

@@ -223,6 +223,104 @@ pub const DEFAULT_DROPLET_FROST_BLUR: u8 = 0;
 pub const DEFAULT_DROPLET_SIZE: u8 = 46;
 pub const DEFAULT_DROPLET_LIQUIDITY: u8 = 100;
 
+pub const DEFAULT_MINI_SLIDER_REFRACTION: u8 = 55;
+pub const DEFAULT_MINI_SLIDER_DISPERSION: u8 = 30;
+pub const DEFAULT_MINI_SLIDER_RIM_GLOW: u8 = 65;
+pub const DEFAULT_MINI_SLIDER_DARK_EDGE: u8 = 40;
+pub const DEFAULT_MINI_SLIDER_FROST_BLUR: u8 = 0;
+pub const DEFAULT_MINI_SLIDER_LIQUIDITY: u8 = 65;
+pub const DEFAULT_MINI_SLIDER_LIFT_SCALE: u8 = 50;
+
+/// Independent 7-parameter optical profile for Mini Glass Sliders (Slider / Toggle / Segmented Pill).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MiniSliderOptics {
+    pub refraction: u8,
+    pub dispersion: u8,
+    pub rim_glow: u8,
+    pub dark_edge: u8,
+    pub frost_blur: u8,
+    pub liquidity: u8,
+    pub lift_scale: u8,
+}
+
+impl MiniSliderOptics {
+    pub const fn ios26() -> Self {
+        Self {
+            refraction: DEFAULT_MINI_SLIDER_REFRACTION,
+            dispersion: DEFAULT_MINI_SLIDER_DISPERSION,
+            rim_glow: DEFAULT_MINI_SLIDER_RIM_GLOW,
+            dark_edge: DEFAULT_MINI_SLIDER_DARK_EDGE,
+            frost_blur: DEFAULT_MINI_SLIDER_FROST_BLUR,
+            liquidity: DEFAULT_MINI_SLIDER_LIQUIDITY,
+            lift_scale: DEFAULT_MINI_SLIDER_LIFT_SCALE,
+        }
+    }
+
+    pub const fn crystal() -> Self {
+        Self {
+            refraction: 45,
+            dispersion: 0,
+            rim_glow: 80,
+            dark_edge: 28,
+            frost_blur: 0,
+            liquidity: 45,
+            lift_scale: 45,
+        }
+    }
+
+    pub const fn prism() -> Self {
+        Self {
+            refraction: 82,
+            dispersion: 90,
+            rim_glow: 88,
+            dark_edge: 50,
+            frost_blur: 0,
+            liquidity: 65,
+            lift_scale: 68,
+        }
+    }
+
+    pub const fn jelly() -> Self {
+        Self {
+            refraction: 68,
+            dispersion: 45,
+            rim_glow: 76,
+            dark_edge: 44,
+            frost_blur: 0,
+            liquidity: 96,
+            lift_scale: 78,
+        }
+    }
+}
+
+fn default_mini_slider_refraction() -> u8 {
+    DEFAULT_MINI_SLIDER_REFRACTION
+}
+
+fn default_mini_slider_dispersion() -> u8 {
+    DEFAULT_MINI_SLIDER_DISPERSION
+}
+
+fn default_mini_slider_rim_glow() -> u8 {
+    DEFAULT_MINI_SLIDER_RIM_GLOW
+}
+
+fn default_mini_slider_dark_edge() -> u8 {
+    DEFAULT_MINI_SLIDER_DARK_EDGE
+}
+
+fn default_mini_slider_frost_blur() -> u8 {
+    DEFAULT_MINI_SLIDER_FROST_BLUR
+}
+
+fn default_mini_slider_liquidity() -> u8 {
+    DEFAULT_MINI_SLIDER_LIQUIDITY
+}
+
+fn default_mini_slider_lift_scale() -> u8 {
+    DEFAULT_MINI_SLIDER_LIFT_SCALE
+}
+
 /// Complete 12-parameter fine-grained Liquid Glass Droplet Lab profile (each 0..=100).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DropletOptics {
@@ -654,6 +752,45 @@ pub struct AirPlaySettings {
     /// Last active Settings tab ("settings", "guide", "system", "about", "licenses").
     #[serde(default)]
     pub last_settings_tab: String,
+    /// Last active Settings category ("performance" or "appearance").
+    #[serde(default)]
+    pub last_settings_section: String,
+    /// Master toggle for all GPU Liquid Glass effects (default: true; turn OFF for 100% max FPS).
+    #[serde(default = "default_true")]
+    pub enable_glass_effect: bool,
+    /// Master toggle for window open/minimize/close/expand animations (default: true).
+    #[serde(default = "default_true")]
+    pub enable_animations: bool,
+    /// Tint all Settings row icons with the user's chosen Accent Color instead of default icon colors.
+    #[serde(default)]
+    pub accent_settings_icons: bool,
+    /// Independent toggle for the floating TabBar Liquid Droplet effect (default: true).
+    #[serde(default = "default_true")]
+    pub droplet_enabled: bool,
+    /// Independent toggle for Mini Glass Sliders (Slider / Toggle / Segmented Pill) (default: true).
+    #[serde(default = "default_true")]
+    pub mini_slider_enabled: bool,
+    /// Mini Glass Slider: edge refraction strength 0..=100.
+    #[serde(default = "default_mini_slider_refraction")]
+    pub mini_slider_refraction: u8,
+    /// Mini Glass Slider: chromatic rainbow dispersion 0..=100.
+    #[serde(default = "default_mini_slider_dispersion")]
+    pub mini_slider_dispersion: u8,
+    /// Mini Glass Slider: specular rim highlight brightness 0..=100.
+    #[serde(default = "default_mini_slider_rim_glow")]
+    pub mini_slider_rim_glow: u8,
+    /// Mini Glass Slider: dark refractive contact edge 0..=100.
+    #[serde(default = "default_mini_slider_dark_edge")]
+    pub mini_slider_dark_edge: u8,
+    /// Mini Glass Slider: inner frost/blur 0..=100.
+    #[serde(default = "default_mini_slider_frost_blur")]
+    pub mini_slider_frost_blur: u8,
+    /// Mini Glass Slider: elastic jelly liquidity 0..=100.
+    #[serde(default = "default_mini_slider_liquidity")]
+    pub mini_slider_liquidity: u8,
+    /// Mini Glass Slider: lifted size / protrusion scale 0..=100 (50 = 1.00x default).
+    #[serde(default = "default_mini_slider_lift_scale")]
+    pub mini_slider_lift_scale: u8,
 }
 
 impl Default for AirPlaySettings {
@@ -706,6 +843,19 @@ impl Default for AirPlaySettings {
             custom_wallpaper_path: String::new(),
             custom_save_dir: String::new(),
             last_settings_tab: String::new(),
+            last_settings_section: String::new(),
+            enable_glass_effect: true,
+            enable_animations: true,
+            accent_settings_icons: false,
+            droplet_enabled: true,
+            mini_slider_enabled: true,
+            mini_slider_refraction: default_mini_slider_refraction(),
+            mini_slider_dispersion: default_mini_slider_dispersion(),
+            mini_slider_rim_glow: default_mini_slider_rim_glow(),
+            mini_slider_dark_edge: default_mini_slider_dark_edge(),
+            mini_slider_frost_blur: default_mini_slider_frost_blur(),
+            mini_slider_liquidity: default_mini_slider_liquidity(),
+            mini_slider_lift_scale: default_mini_slider_lift_scale(),
         }
     }
 }
@@ -784,6 +934,25 @@ impl AirPlaySettings {
         }
     }
 
+    /// Normalizes a persisted Settings category section ("performance" or "appearance").
+    pub fn normalize_settings_section(raw: &str) -> String {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "performance" | "appearance" => raw.trim().to_ascii_lowercase(),
+            _ => String::new(),
+        }
+    }
+
+    /// Returns `true` when Fast Realtime Mode (ultra-low video latency) is active.
+    /// Smooth Buffer is the default main mode (`smooth_buffer_mode == true`).
+    pub fn is_fast_realtime_mode(&self) -> bool {
+        !self.smooth_buffer_mode
+    }
+
+    /// Sets Fast Realtime Mode (inverts underlying `smooth_buffer_mode` for full settings.json compatibility).
+    pub fn set_fast_realtime_mode(&mut self, enabled: bool) {
+        self.smooth_buffer_mode = !enabled;
+    }
+
     /// Sanitizes loaded or updated settings in place.
     pub fn sanitize(&mut self) {
         if self.device_name.trim().is_empty() {
@@ -818,6 +987,13 @@ impl AirPlaySettings {
         self.droplet_frost_blur = self.droplet_frost_blur.min(100);
         self.droplet_size = self.droplet_size.min(100);
         self.droplet_liquidity = self.droplet_liquidity.min(100);
+        self.mini_slider_refraction = self.mini_slider_refraction.min(100);
+        self.mini_slider_dispersion = self.mini_slider_dispersion.min(100);
+        self.mini_slider_rim_glow = self.mini_slider_rim_glow.min(100);
+        self.mini_slider_dark_edge = self.mini_slider_dark_edge.min(100);
+        self.mini_slider_frost_blur = self.mini_slider_frost_blur.min(100);
+        self.mini_slider_liquidity = self.mini_slider_liquidity.min(100);
+        self.mini_slider_lift_scale = self.mini_slider_lift_scale.min(100);
         self.preferred_network_interface = self.preferred_network_interface.trim().to_string();
         self.accent_color = Self::normalize_hex_color(&self.accent_color).unwrap_or_default();
         self.stream_volume = self.stream_volume.min(100);
@@ -827,8 +1003,21 @@ impl AirPlaySettings {
             _ => String::new(),
         };
         self.last_settings_tab = Self::normalize_settings_tab(&self.last_settings_tab);
+        self.last_settings_section = Self::normalize_settings_section(&self.last_settings_section);
         if self.recent_devices.len() > 10 {
             self.recent_devices.truncate(10);
+        }
+    }
+
+    pub fn mini_slider_optics(&self) -> MiniSliderOptics {
+        MiniSliderOptics {
+            refraction: self.mini_slider_refraction,
+            dispersion: self.mini_slider_dispersion,
+            rim_glow: self.mini_slider_rim_glow,
+            dark_edge: self.mini_slider_dark_edge,
+            frost_blur: self.mini_slider_frost_blur,
+            liquidity: self.mini_slider_liquidity,
+            lift_scale: self.mini_slider_lift_scale,
         }
     }
 

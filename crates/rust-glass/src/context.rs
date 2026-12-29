@@ -334,6 +334,8 @@ pub struct Context {
     /// Dynamic outer window corner radius in logical points (used on Windows DirectComposition
     /// frameless windows so Windowed mode has smooth GPU anti-aliased curves and Full Screen uses `0.0`).
     pub window_corner_radius: f32,
+    /// Master toggle for smooth window open/restore/minimize/close/hide animations.
+    pub window_animations_enabled: bool,
     next_image: u32,
     /// State by id: the value, and the frame and time it was last used.
     states: HashMap<(Id, TypeId), Stored>,
@@ -425,6 +427,7 @@ impl Context {
             ime_area: None,
             toast_compact_topbar: false,
             window_corner_radius: 0.0,
+            window_animations_enabled: true,
             next_image: 1,
             states: HashMap::new(),
             retention: 300.0,
@@ -490,6 +493,7 @@ impl Context {
         self.paint.glass_tint = self.theme.glass_tint;
         self.paint.reduce_transparency = self.theme.reduce_transparency;
         self.paint.increase_contrast = self.theme.increase_contrast;
+        self.paint.glass_enabled = self.theme.glass_enabled;
         self.text.begin_frame(ppp, time);
 
         std::mem::swap(&mut self.hits, &mut self.prev_hits);

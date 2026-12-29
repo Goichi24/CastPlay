@@ -167,9 +167,17 @@ struct CastPlayNativeApp {
     last_ppp: f32,
     programmatic_resize: bool,
     morph_anchor_center: Option<(i32, i32)>,
+    bounds_morph: Option<BoundsMorph>,
     pending_bg_drag_origin: Option<Vec2>,
     manual_resize: Option<ManualResizeDrag>,
     manual_drag: Option<ManualWindowDrag>,
+}
+
+#[derive(Clone)]
+struct BoundsMorph {
+    from: WindowBounds,
+    to: WindowBounds,
+    spring: Spring,
 }
 
 #[derive(Clone)]
@@ -225,6 +233,7 @@ impl CastPlayNativeApp {
             last_ppp: 1.0,
             programmatic_resize: false,
             morph_anchor_center: None,
+            bounds_morph: None,
             pending_bg_drag_origin: None,
             manual_resize: None,
             manual_drag: None,
@@ -260,6 +269,13 @@ impl CastPlayNativeApp {
         ctx.theme.dark = snap.effective_dark_mode;
         ctx.theme.adaptive = false;
         ctx.theme.accent = parse_hex_color(&snap.effective_accent_color);
+        ctx.theme.glass_enabled = s.enable_glass_effect;
+        ctx.theme.accent_settings_icons = s.accent_settings_icons;
+        ctx.theme.lens_enabled = s.mini_slider_enabled;
+        ctx.theme.lens_lift_scale = 0.75 + (s.mini_slider_lift_scale as f32 / 100.0) * 0.50;
+        ctx.theme.droplet_enabled = s.droplet_enabled;
+        ctx.theme.reduce_motion = !s.enable_animations;
+        ctx.window_animations_enabled = s.enable_animations;
         ctx.clear_color = if snap.effective_dark_mode {
             Color::rgb(0.08, 0.11, 0.16)
         } else {
@@ -270,24 +286,103 @@ impl CastPlayNativeApp {
             desktop_capture::apply_window_chrome_theme(self.hwnd_raw, snap.effective_dark_mode);
         }
 
-        // Seamless 0..100% glass opacity + style + tint mapping
+        // Reset material bases every frame so switching presets or opacity never leaks stale fields
+        ctx.theme.regular = Material::REGULAR;
+        ctx.theme.thick = Material::THICK;
+        ctx.theme.clear = Material::CLEAR;
+        ctx.theme.lens = Material::LENS;
+
+        // Seamless 0..100% glass opacity + style + tint mapping.
+        // At 0% ("ใสสุด" / Ultra-Clear), craft a refined Liquid Glass Slider Pill finish:
+        // crystal-clear transmission with delicate frost sheen and thin luminous specular rim,
+        // eliminating washed-out haze and harsh refraction distortion.
         let op = (s.glass_opacity as f32 / 100.0).clamp(0.0, 1.0);
         let tint_norm = (s.glass_tint as f32 / 100.0).clamp(0.0, 1.0);
+        let clear_blend = (1.0 - (op / 0.25).clamp(0.0, 1.0)).powf(1.2);
         let (style_blur_mul, style_tint_add, style_refract) = match s.glass_material_style {
-            GlassMaterialStyle::Clear => (0.58, -0.08, 22.0),
-            GlassMaterialStyle::Regular => (1.00, 0.00, 18.0),
-            GlassMaterialStyle::Frosted => (1.55, 0.14, 15.0),
-            GlassMaterialStyle::Tinted => (1.20, 0.24, 16.0),
+            GlassMaterialStyle::Clear => (0.65, -0.08, 19.0),
+            GlassMaterialStyle::Regular => (1.00, 0.00, 17.0),
+            GlassMaterialStyle::Frosted => (1.50, 0.14, 15.0),
+            GlassMaterialStyle::Tinted => (1.18, 0.22, 16.0),
         };
 
-        ctx.theme.glass_tint = (0.12 + op * 0.42 + tint_norm * 0.28 + style_tint_add).clamp(0.05, 0.94);
+        ctx.theme.glass_tint = (0.08 + op * 0.44 + tint_norm * 0.28 + style_tint_add)
+            .clamp(0.04, 0.94)
+            * (1.0 - 0.35 * clear_blend);
+        ctx.theme.card_opacity = 0.44 + op * 0.50;
 
-        let base_blur = (1.8 + op * 14.0) * style_blur_mul;
-        ctx.theme.regular.blur = base_blur.clamp(1.0, 22.0);
-        ctx.theme.thick.blur = (base_blur * 1.35 + 2.0).clamp(2.0, 28.0);
-        ctx.theme.clear.blur = (base_blur * 0.55).clamp(0.8, 12.0);
+        let base_blur = (2.4 + op * 13.5) * style_blur_mul;
+        ctx.theme.regular.blur = base_blur.clamp(2.2, 22.0);
+        ctx.theme.thick.blur = (base_blur * 1.25 + 1.2).clamp(2.6, 26.0);
+        ctx.theme.clear.blur = (base_blur * 0.65).clamp(1.6, 12.0);
 
-        // User-tunable 12-parameter Liquid Glass Droplet Lab (defaults match authentic iOS 26 optics)
+        // Smoothly interpolate light/dark luminance ranges & bevel depth toward the crystal
+        // Liquid Glass Slider Pill aesthetic when `glass_opacity` approaches 0% ("ใสสุด").
+        let lerp_f = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        ctx.theme.regular.light_range = (
+            lerp_f(Material::REGULAR.light_range.0, 0.08, clear_blend),
+            1.0,
+        );
+        ctx.theme.regular.dark_range = (
+            lerp_f(Material::REGULAR.dark_range.0, 0.03, clear_blend),
+            lerp_f(Material::REGULAR.dark_range.1, 0.92, clear_blend),
+        );
+        ctx.theme.regular.depth = lerp_f(13.0, 9.5, clear_blend);
+        ctx.theme.regular.refraction = lerp_f(style_refract, 14.5, clear_blend);
+        ctx.theme.regular.outer_refraction = lerp_f(3.0, 2.2, clear_blend);
+        ctx.theme.regular.rim = lerp_f(0.75, 0.84, clear_blend);
+        ctx.theme.regular.rim_width = lerp_f(0.80, 0.64, clear_blend);
+        ctx.theme.regular.rim_base = lerp_f(0.34, 0.24, clear_blend);
+        ctx.theme.regular.dark_edge = lerp_f(0.22, 0.26, clear_blend);
+        ctx.theme.regular.inner_glow = lerp_f(0.16, 0.14, clear_blend);
+        ctx.theme.regular.saturation = lerp_f(1.40, 1.12, clear_blend);
+
+        ctx.theme.thick.light_range = (
+            lerp_f(Material::THICK.light_range.0, 0.10, clear_blend),
+            1.0,
+        );
+        ctx.theme.thick.dark_range = (
+            lerp_f(Material::THICK.dark_range.0, 0.04, clear_blend),
+            lerp_f(Material::THICK.dark_range.1, 0.88, clear_blend),
+        );
+        ctx.theme.thick.depth = lerp_f(22.0, 11.0, clear_blend);
+        ctx.theme.thick.refraction = lerp_f(style_refract * 1.08, 15.5, clear_blend);
+        ctx.theme.thick.outer_refraction = lerp_f(3.5, 2.4, clear_blend);
+        ctx.theme.thick.rim = lerp_f(0.78, 0.86, clear_blend);
+        ctx.theme.thick.rim_width = lerp_f(0.80, 0.66, clear_blend);
+        ctx.theme.thick.rim_base = lerp_f(0.34, 0.26, clear_blend);
+        ctx.theme.thick.dark_edge = lerp_f(0.22, 0.28, clear_blend);
+        ctx.theme.thick.inner_glow = lerp_f(0.12, 0.14, clear_blend);
+        ctx.theme.thick.saturation = lerp_f(1.45, 1.14, clear_blend);
+
+        // Clean crystal panels (no rainbow on static cards)
+        ctx.theme.regular.dispersion = 0.0;
+        ctx.theme.clear.dispersion = 0.0;
+        ctx.theme.thick.dispersion = 0.0;
+
+        // ── 1) Independent Mini Glass Slider optics (Slider / Toggle / Segmented Pill) ──
+        let ms_refr = (s.mini_slider_refraction as f32 / 100.0).clamp(0.0, 1.0);
+        let ms_disp = (s.mini_slider_dispersion as f32 / 100.0).clamp(0.0, 1.0);
+        let ms_rim = (s.mini_slider_rim_glow as f32 / 100.0).clamp(0.0, 1.0);
+        let ms_dark_e = (s.mini_slider_dark_edge as f32 / 100.0).clamp(0.0, 1.0);
+        let ms_frost = (s.mini_slider_frost_blur as f32 / 100.0).clamp(0.0, 1.0);
+        let ms_liq = (s.mini_slider_liquidity as f32 / 100.0).clamp(0.0, 1.0);
+
+        ctx.theme.lens.refraction = 4.0 + ms_refr * 28.0;
+        ctx.theme.lens.depth = 6.0 + ms_refr * 5.0;
+        ctx.theme.lens.dispersion = ms_disp * 0.55;
+        ctx.theme.lens.corner_dispersion = ms_disp * 0.70;
+        ctx.theme.lens.blur = ms_frost * 3.2;
+        ctx.theme.lens.light_range = (0.0, 1.0);
+        ctx.theme.lens.dark_range = (0.0, 1.0);
+        ctx.theme.lens.rim = 0.28 + ms_rim * 0.92;
+        ctx.theme.lens.dark_edge = ms_dark_e * 0.92;
+        ctx.theme.lens.inner_glow = ms_rim * 0.12;
+        ctx.theme.lens.inner_shadow = 0.02;
+        ctx.theme.lens.shadow_tint = 0.0;
+        ctx.theme.lens.liquidity = ms_liq;
+
+        // ── 2) Independent TabBar Liquid Droplet Lab (12 fine-grained controls) ──
         let disp_t = (s.droplet_dispersion as f32 / 100.0).clamp(0.0, 1.0);
         let cdisp_t = (s.droplet_corner_dispersion as f32 / 100.0).clamp(0.0, 1.0);
         let refr_t = (s.droplet_refraction as f32 / 100.0).clamp(0.0, 1.0);
@@ -299,18 +394,6 @@ impl CastPlayNativeApp {
         let dark_e_t = (s.droplet_dark_edge as f32 / 100.0).clamp(0.0, 1.0);
         let frost_t = (s.droplet_frost_blur as f32 / 100.0).clamp(0.0, 1.0);
         let liq_t = (s.droplet_liquidity as f32 / 100.0).clamp(0.0, 1.0);
-
-        ctx.theme.regular.refraction = style_refract;
-        ctx.theme.thick.refraction = style_refract * 1.1;
-        ctx.theme.lens.refraction = 6.0 + refr_t * 26.0;
-
-        // Clean crystal panels (no rainbow on static cards), while lifted droplets
-        // follow every fine-grained slider in the Liquid Glass Droplet Lab.
-        ctx.theme.regular.dispersion = 0.0;
-        ctx.theme.clear.dispersion = 0.0;
-        ctx.theme.thick.dispersion = 0.0;
-        ctx.theme.lens.dispersion = disp_t * 0.42;
-        ctx.theme.lens.corner_dispersion = cdisp_t * 0.85;
 
         ctx.theme.blob = Material::BLOB;
         ctx.theme.blob.refraction = 4.0 + refr_t * 34.0;
@@ -351,18 +434,7 @@ impl CastPlayNativeApp {
         ctx.theme.blob_labels.inner_glow = 0.0;
         ctx.theme.blob_labels.inner_shadow = 0.0;
 
-        // Dragged slider/toggle droplets also honor crystal clarity & user frost/rim tuning
-        ctx.theme.lens.blur = frost_t * 2.4;
-        ctx.theme.lens.light_range = (0.0, 1.0);
-        ctx.theme.lens.dark_range = (0.0, 1.0);
-        ctx.theme.lens.rim = 0.35 + rim_t * 0.85;
-        ctx.theme.lens.dark_edge = dark_e_t * 0.90;
-        ctx.theme.lens.inner_glow = rim_t * 0.10;
-        ctx.theme.lens.inner_shadow = 0.02;
-        ctx.theme.lens.shadow_tint = 0.0;
-
         ctx.theme.regular.liquidity = 0.48;
-        ctx.theme.lens.liquidity = liq_t;
     }
 
     /// Draws an instant, zero-CPU theme-matched translucent backdrop while DXGI desktop capture
@@ -443,10 +515,12 @@ impl CastPlayNativeApp {
     ) {
         self.drain_async_wallpaper(ctx);
 
-        // Pause DXGI desktop capture while Direct3D11 video fills the canvas or window is hidden
-        // so 60 FPS mirroring & tray standby use 0% extra capture GPU!
-        let want_live =
-            self.window_visible && snap.settings.live_desktop_refraction && !in_live_video_stream;
+        // Pause DXGI desktop capture while Direct3D11 video fills the canvas, glass effects are OFF,
+        // or the window is hidden — 0% extra capture GPU!
+        let want_live = self.window_visible
+            && snap.settings.enable_glass_effect
+            && snap.settings.live_desktop_refraction
+            && !in_live_video_stream;
 
         if let Some(cap) = &self.capture {
             if let Some(recycled) = ctx.take_recycled_image_buffer() {
@@ -518,8 +592,8 @@ impl CastPlayNativeApp {
                         Some(rect(0.0, 0.0, 1.0, 1.0))
                     };
                     if let Some(uv) = uv_opt {
-                        // Base ~5% subtle frost scrim scaling smoothly with user's 0–100% transparency slider
-                        let scrim_alpha = 0.05 + op * 0.62;
+                        // Ultra-clean crystal scrim at 0% ("ใสสุด") scaling smoothly with user's 0–100% slider
+                        let scrim_alpha = 0.02 + op * 0.64;
                         let scrim = if ctx.theme.dark {
                             Color::rgb(0.06, 0.08, 0.12).alpha(scrim_alpha)
                         } else {
@@ -652,9 +726,39 @@ impl CastPlayNativeApp {
                     ctx.set_fullscreen(on);
                 }
                 UiCommand::ApplyPhysicalBounds(b) => {
+                    self.bounds_morph = None;
+                    self.programmatic_resize = true;
                     apply_physical_bounds_win32(self.hwnd_raw, &b);
+                    self.programmatic_resize = false;
                     if let Some(cap) = &self.capture {
                         cap.notify_moved();
+                    }
+                }
+                UiCommand::AnimateBounds(target) => {
+                    let animate = self.coord.snapshot().settings.enable_animations;
+                    if animate && self.window_visible && self.hwnd_raw != 0 {
+                        if let Some(cur) = query_outer_bounds_win32(self.hwnd_raw) {
+                            if cur != target {
+                                self.bounds_morph = Some(BoundsMorph {
+                                    from: cur,
+                                    to: target,
+                                    spring: Spring::new(0.0),
+                                });
+                                ctx.request_repaint();
+                            }
+                        } else {
+                            self.programmatic_resize = true;
+                            apply_physical_bounds_win32(self.hwnd_raw, &target);
+                            self.programmatic_resize = false;
+                        }
+                    } else {
+                        self.bounds_morph = None;
+                        self.programmatic_resize = true;
+                        apply_physical_bounds_win32(self.hwnd_raw, &target);
+                        self.programmatic_resize = false;
+                        if let Some(cap) = &self.capture {
+                            cap.notify_moved();
+                        }
                     }
                 }
                 UiCommand::AttachVideo {
@@ -666,7 +770,7 @@ impl CastPlayNativeApp {
                         let attached = self.coord.video_host.attach(
                             self.hwnd_raw,
                             video_hwnd,
-                            44,
+                            services::native_window::STREAM_TOPBAR_LOGICAL_PX,
                             is_fullscreen,
                             show_immediately,
                         );
@@ -807,6 +911,7 @@ impl App for CastPlayNativeApp {
         // never snaps back over their custom window size (BUG-05)
         if !self.programmatic_resize
             && self.morph_anchor_center.is_none()
+            && self.bounds_morph.is_none()
             && !self.prev_stream_visible
             && size.0 >= 320
             && size.1 >= 240
@@ -831,7 +936,63 @@ impl App for CastPlayNativeApp {
     }
 
     fn animate_window(&mut self, dt: f32) -> bool {
-        if !self.window_visible || self.prev_stream_visible || self.hwnd_raw == 0 {
+        if !self.window_visible || self.hwnd_raw == 0 {
+            self.morph_anchor_center = None;
+            self.bounds_morph = None;
+            return false;
+        }
+
+        let animations_on = self.coord.snapshot().settings.enable_animations;
+
+        // 1) Smooth Stream Mode expand / collapse bounds animation
+        if let Some(mut bm) = self.bounds_morph.take() {
+            if !animations_on {
+                self.programmatic_resize = true;
+                apply_physical_bounds_win32(self.hwnd_raw, &bm.to);
+                self.programmatic_resize = false;
+                if let Some(cap) = &self.capture {
+                    cap.notify_moved();
+                }
+                if self.coord.video_host.has_embedded_video() {
+                    self.coord.video_host.update_layout(
+                        self.hwnd_raw,
+                        self.coord.is_stream_fullscreen(),
+                        self.coord.current_video_layer_mode(),
+                    );
+                }
+                return false;
+            }
+            let moving = bm
+                .spring
+                .step_within(1.0, Tuning::new(0.28, 0.94), dt, 0.0015);
+            let t = bm.spring.value.clamp(0.0, 1.0);
+            let cur = if moving {
+                lerp_window_bounds(&bm.from, &bm.to, t)
+            } else {
+                bm.to.clone()
+            };
+            self.programmatic_resize = true;
+            apply_physical_bounds_win32(self.hwnd_raw, &cur);
+            self.programmatic_resize = false;
+            if self.coord.video_host.has_embedded_video() {
+                self.coord.video_host.update_layout(
+                    self.hwnd_raw,
+                    self.coord.is_stream_fullscreen(),
+                    self.coord.current_video_layer_mode(),
+                );
+            }
+            if moving {
+                self.bounds_morph = Some(bm);
+                return true;
+            } else {
+                if let Some(cap) = &self.capture {
+                    cap.notify_moved();
+                }
+                return false;
+            }
+        }
+
+        if self.prev_stream_visible {
             self.morph_anchor_center = None;
             return false;
         }
@@ -862,6 +1023,31 @@ impl App for CastPlayNativeApp {
                     self.ui_state.settings_logical_size = cur_logical;
                 }
             }
+        }
+
+        // If user disabled program animations, snap cleanly to the final centered size in 1 step!
+        if !animations_on {
+            if let Some((cx, cy)) = self.morph_anchor_center.take() {
+                let b = clamp_bounds_to_monitor(
+                    self.hwnd_raw,
+                    interpolate_window_bounds(
+                        (cx, cy),
+                        self.ui_state.home_logical_size,
+                        self.ui_state.settings_logical_size,
+                        target,
+                        self.last_ppp,
+                    ),
+                );
+                self.programmatic_resize = true;
+                apply_physical_bounds_win32(self.hwnd_raw, &b);
+                self.programmatic_resize = false;
+            }
+            self.ui_state.gear_morph = Spring::new(target);
+            self.ui_state.is_expanded_size = self.ui_state.gear_open;
+            if let Some(cap) = &self.capture {
+                cap.notify_moved();
+            }
+            return false;
         }
 
         // Silky critically-damped Apple macOS/iOS spring (fast, fluid, zero awkward wobble!)
@@ -954,8 +1140,15 @@ impl App for CastPlayNativeApp {
             self.last_ppp = dpi.max(0.5);
         }
 
-        // Restore remembered Settings tab from settings.json (defaults cleanly to Settings)
+        // Restore remembered Settings tab & category section from settings.json
         self.ui_state.active_tab = GearTabId::from_name(&snap.settings.last_settings_tab);
+        self.ui_state.settings_section =
+            ui::SettingsSection::from_name(&snap.settings.last_settings_section);
+        // Apply initial animation & glass settings BEFORE cold-boot window reveal so
+        // the Open animation & glass mode are honored from frame 1!
+        ctx.window_animations_enabled = snap.settings.enable_animations;
+        ctx.theme.glass_enabled = snap.settings.enable_glass_effect;
+        ctx.theme.reduce_motion = !snap.settings.enable_animations;
 
         // Initialize Native Windows System Tray INSIDE winit's active Win32 EventLoop (resumed/setup)
         // so Shell_NotifyIconW registers reliably on Windows 10/11 — localized immediately!
@@ -986,7 +1179,7 @@ impl App for CastPlayNativeApp {
                 self.capture = Some(DesktopCapture::start(
                     self.hwnd_raw,
                     waker,
-                    snap.settings.live_desktop_refraction,
+                    snap.settings.enable_glass_effect && snap.settings.live_desktop_refraction,
                     !self.start_minimized,
                 ));
             }
@@ -1068,6 +1261,7 @@ impl App for CastPlayNativeApp {
 
         // Keep Direct3D11 child video HWND synchronized cleanly with window resize / overlay state
         // (including while Disconnect Modal is playing its closing animation, BUG-04)
+        self.coord.set_display_gear_open(self.ui_state.gear_open);
         self.coord
             .set_display_overlay_open(self.ui_state.gear_open || disconnect_overlay);
         if in_stream_mode && self.coord.video_host.has_embedded_video() && self.hwnd_raw != 0 {
@@ -1090,6 +1284,9 @@ impl App for CastPlayNativeApp {
         // Synchronized smooth spring expand/shrink (`Home ↔ Settings`) is stepped inside
         // `App::animate_window()` right before swapchain configure so every frame renders
         // at the exact OS window dimensions with zero black edge or double-render!
+        if self.bounds_morph.is_some() {
+            ctx.request_repaint();
+        }
         if in_stream_mode {
             self.morph_anchor_center = None;
             self.ui_state.gear_morph = Spring::new(if self.ui_state.gear_open { 1.0 } else { 0.0 });
@@ -1378,6 +1575,21 @@ fn compute_desktop_backdrop_uv(
     let w = (client_w + pad_px * 2).max(1) as f32;
     let h = (client_h + pad_px * 2).max(1) as f32;
     rect(x0 / sw, y0 / sh, w / sw, h / sh)
+}
+
+/// Linearly interpolates two physical [`WindowBounds`] rectangles (used for smooth Stream expand/collapse).
+fn lerp_window_bounds(from: &WindowBounds, to: &WindowBounds, t: f32) -> WindowBounds {
+    let k = t.clamp(0.0, 1.0);
+    let lx = from.x as f32 + (to.x - from.x) as f32 * k;
+    let ly = from.y as f32 + (to.y - from.y) as f32 * k;
+    let lw = from.width as f32 + (to.width as f32 - from.width as f32) * k;
+    let lh = from.height as f32 + (to.height as f32 - from.height as f32) * k;
+    WindowBounds {
+        x: lx.round() as i32,
+        y: ly.round() as i32,
+        width: lw.round().max(320.0) as u32,
+        height: lh.round().max(240.0) as u32,
+    }
 }
 
 /// Interpolates centered physical [`WindowBounds`] smoothly between `home_logical` (`t = 0.0`)

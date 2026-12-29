@@ -327,6 +327,9 @@ struct DCompClip {
     _target: windows::Win32::Graphics::DirectComposition::IDCompositionTarget,
     visual: windows::Win32::Graphics::DirectComposition::IDCompositionVisual,
     clip: windows::Win32::Graphics::DirectComposition::IDCompositionRectangleClip,
+    effect: Option<windows::Win32::Graphics::DirectComposition::IDCompositionEffectGroup>,
+    scale_tx: Option<windows::Win32::Graphics::DirectComposition::IDCompositionScaleTransform>,
+    transform_active: bool,
     last_key: Option<(u32, u32, u32)>,
 }
 
@@ -354,11 +357,16 @@ impl DCompClip {
             let clip = device.CreateRectangleClip().ok()?;
             visual.SetClip(&clip).ok()?;
             target.SetRoot(&visual).ok()?;
+            let effect = device.CreateEffectGroup().ok();
+            let scale_tx = device.CreateScaleTransform().ok();
             Some(Self {
                 device,
                 _target: target,
                 visual,
                 clip,
+                effect,
+                scale_tx,
+                transform_active: false,
                 last_key: None,
             })
         }
@@ -394,6 +402,124 @@ impl DCompClip {
             let _ = self.clip.SetBottomRightRadiusX2(r);
             let _ = self.clip.SetBottomRightRadiusY2(r);
             let _ = self.device.Commit();
+        }
+    }
+
+    /// Applies hardware-accelerated DirectComposition window transition transforms
+    /// (scale around window center, vertical glide offset, and opacity) for silky
+    /// Open / Restore / Minimize / Hide / Close animations.
+    fn set_transition(&mut self, width: u32, height: u32, scale: f32, offset_y: f32, opacity: f32) {
+        let is_identity = (scale - 1.0).abs() < 0.001
+            && offset_y.abs() < 0.25
+            && (opacity - 1.0).abs() < 0.002;
+        if is_identity {
+            self.reset_transition();
+            return;
+        }
+        self.transform_active = true;
+        unsafe {
+            if let Some(st) = &self.scale_tx {
+                let cx = width as f32 * 0.5;
+                let cy = height as f32 * 0.5;
+                let _ = st.SetCenterX2(cx);
+                let _ = st.SetCenterY2(cy);
+                let _ = st.SetScaleX2(scale.clamp(0.1, 2.0));
+                let _ = st.SetScaleY2(scale.clamp(0.1, 2.0));
+                let _ = self.visual.SetTransform(st);
+            }
+            let _ = self.visual.SetOffsetX2(0.0);
+            let _ = self.visual.SetOffsetY2(offset_y);
+            if let Some(ef) = &self.effect {
+                let _ = ef.SetOpacity2(opacity.clamp(0.0, 1.0));
+                let _ = self.visual.SetEffect(ef);
+            }
+            let _ = self.device.Commit();
+        }
+    }
+
+    fn reset_transition(&mut self) {
+        if !self.transform_active {
+            return;
+        }
+        self.transform_active = false;
+        unsafe {
+            let _ = self.visual.SetOffsetX2(0.0);
+            let _ = self.visual.SetOffsetY2(0.0);
+            let _ = self.visual.SetTransform(None);
+            let _ = self.visual.SetEffect(None);
+            let _ = self.device.Commit();
+        }
+    }
+
+    fn commit(&self) {
+        unsafe {
+            let _ = self.device.Commit();
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowTransitionKind {
+    Open,
+    Minimize,
+    Hide,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WindowTransition {
+    kind: WindowTransitionKind,
+    started_at: Instant,
+    duration_secs: f32,
+}
+
+impl WindowTransition {
+    fn new(kind: WindowTransitionKind) -> Self {
+        let duration_secs = match kind {
+            WindowTransitionKind::Open => 0.20,
+            WindowTransitionKind::Minimize => 0.17,
+            WindowTransitionKind::Hide => 0.16,
+            WindowTransitionKind::Close => 0.16,
+        };
+        Self {
+            kind,
+            started_at: Instant::now(),
+            duration_secs,
+        }
+    }
+
+    /// Returns `(scale, offset_y_px, opacity, finished)` for the current timestamp.
+    fn eval(&self, now: Instant, ppp: f32) -> (f32, f32, f32, bool) {
+        let raw = (now.saturating_duration_since(self.started_at).as_secs_f32()
+            / self.duration_secs.max(0.01))
+        .clamp(0.0, 1.0);
+        let finished = raw >= 1.0;
+        match self.kind {
+            WindowTransitionKind::Open => {
+                // Silky cubic ease-out bloom from subtle scale-down & upward settle
+                let inv = 1.0 - raw;
+                let e = 1.0 - inv * inv * inv;
+                let scale = 0.93 + 0.07 * e;
+                let offset_y = (1.0 - e) * 16.0 * ppp;
+                let opacity = (raw * 1.45).clamp(0.0, 1.0);
+                (scale, offset_y, opacity, finished)
+            }
+            WindowTransitionKind::Minimize => {
+                // Smooth glide downward toward the taskbar + gentle shrink + fade
+                let e = raw * raw * (3.0 - 2.0 * raw);
+                let scale = 1.0 - 0.14 * e;
+                let offset_y = e * 54.0 * ppp;
+                let opacity = (1.0 - e * 1.08).clamp(0.0, 1.0);
+                (scale, offset_y, opacity, finished)
+            }
+            WindowTransitionKind::Hide | WindowTransitionKind::Close => {
+                // Crisp shrink & dissolve fade
+                let e = raw * raw;
+                let scale = 1.0 - 0.08 * e;
+                let offset_y = e * 18.0 * ppp;
+                let opacity = (1.0 - e * 1.05).clamp(0.0, 1.0);
+                (scale, offset_y, opacity, finished)
+            }
         }
     }
 }
@@ -437,6 +563,10 @@ struct Host<A: App> {
     last_frame_at: Instant,
     last_refresh_check: Instant,
     suppress_resize_frame: bool,
+    window_transition: Option<WindowTransition>,
+    was_minimized: bool,
+    cold_boot_refreshes: u8,
+    cold_boot_next_at: Option<Instant>,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -472,6 +602,10 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         last_frame_at: Instant::now() - Duration::from_secs(1),
         last_refresh_check: Instant::now(),
         suppress_resize_frame: false,
+        window_transition: None,
+        was_minimized: false,
+        cold_boot_refreshes: 0,
+        cold_boot_next_at: None,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -753,6 +887,7 @@ impl<A: App> Host<A> {
                 live.config.width = target_w;
                 live.config.height = target_h;
                 live.surface.configure(&live.gpu.device, &live.config);
+                live.renderer.invalidate();
                 #[cfg(windows)]
                 {
                     dcomp_needs_commit = true;
@@ -854,6 +989,162 @@ impl<A: App> Host<A> {
         }
     }
 
+    /// Reveals the window cleanly with zero cold-boot black/white flash:
+    /// 1. Applies frameless popup style BEFORE `set_visible(true)` so DWM never detaches DComp after show.
+    /// 2. Renders & flushes an initial GPU frame while hidden.
+    /// 3. Shows the window, invalidates tile damage, presents a fresh visible frame, and forces a
+    ///    DirectComposition commit (plus 2 safety follow-up commits for Windows cold-boot DWM warm-up).
+    /// 4. Optionally plays the silky DirectComposition Open bloom animation when enabled.
+    fn reveal_window_cleanly(&mut self, focus: bool) {
+        self.sync_window_theme();
+        #[cfg(windows)]
+        if let Some(l) = &self.live {
+            if l.dcomp.is_some() || (!self.options.decorations && self.options.corner_radius > 0.0) {
+                apply_pure_popup_style(&l.window, l.dcomp.is_some());
+            }
+        }
+        self.ensure_rendered_frame();
+
+        let animate_open = self.ctx.window_animations_enabled
+            && self.live.as_ref().is_some_and(|l| {
+                #[cfg(windows)]
+                {
+                    l.dcomp.is_some()
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = l;
+                    false
+                }
+            });
+
+        if animate_open {
+            let tr = WindowTransition::new(WindowTransitionKind::Open);
+            #[cfg(windows)]
+            if let Some(l) = &mut self.live {
+                let sz = l.window.inner_size();
+                let ppp = l.window.scale_factor() as f32;
+                let (s, oy, op, _) = tr.eval(tr.started_at, ppp);
+                if let Some(dc) = &mut l.dcomp {
+                    dc.set_transition(sz.width, sz.height, s, oy, op);
+                }
+            }
+            self.window_transition = Some(tr);
+        } else {
+            self.window_transition = None;
+            #[cfg(windows)]
+            if let Some(l) = &mut self.live
+                && let Some(dc) = &mut l.dcomp
+            {
+                dc.reset_transition();
+            }
+        }
+
+        if let Some(l) = &mut self.live {
+            l.window.set_visible(true);
+            l.window.set_minimized(false);
+            if focus {
+                l.window.focus_window();
+            }
+            l.renderer.invalidate();
+        }
+        self.was_minimized = false;
+
+        // Present once AFTER WS_VISIBLE is active and force DirectComposition commit so Windows
+        // cold-boot DWM always composites a live frame instead of a black surface!
+        let _ = self.frame();
+        #[cfg(windows)]
+        if let Some(l) = &mut self.live {
+            let sz = l.window.inner_size();
+            let ppp = l.window.scale_factor() as f32;
+            let radius_px = self.ctx.window_corner_radius * ppp;
+            if let Some(dc) = &mut l.dcomp {
+                dc.sync(sz.width, sz.height, radius_px, true);
+                dc.commit();
+            }
+        }
+        // Schedule two lightweight safety redraws/commits (120ms & 300ms) for cold-boot DWM warm-up.
+        self.cold_boot_refreshes = 2;
+        self.cold_boot_next_at = Some(Instant::now() + Duration::from_millis(120));
+        self.redraw = true;
+    }
+
+    fn start_or_run_exit_transition(&mut self, el: &ActiveEventLoop, kind: WindowTransitionKind) {
+        let can_animate = self.ctx.window_animations_enabled
+            && self.live.as_ref().is_some_and(|l| {
+                let vis = l.window.is_visible().unwrap_or(false)
+                    && !l.window.is_minimized().unwrap_or(false);
+                #[cfg(windows)]
+                {
+                    vis && l.dcomp.is_some()
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = l;
+                    let _ = vis;
+                    false
+                }
+            });
+        if can_animate {
+            self.window_transition = Some(WindowTransition::new(kind));
+            return;
+        }
+        self.finish_transition_action(el, kind);
+    }
+
+    fn finish_transition_action(&mut self, el: &ActiveEventLoop, kind: WindowTransitionKind) {
+        #[cfg(windows)]
+        if let Some(l) = &mut self.live
+            && let Some(dc) = &mut l.dcomp
+        {
+            dc.reset_transition();
+        }
+        match kind {
+            WindowTransitionKind::Open => {}
+            WindowTransitionKind::Minimize => {
+                self.was_minimized = true;
+                if let Some(l) = &self.live {
+                    l.window.set_minimized(true);
+                }
+            }
+            WindowTransitionKind::Hide => {
+                self.presented_frame = false;
+                if let Some(l) = &self.live {
+                    l.window.set_visible(false);
+                }
+            }
+            WindowTransitionKind::Close => {
+                el.exit();
+            }
+        }
+    }
+
+    fn step_window_transition(&mut self, el: &ActiveEventLoop, now: Instant) -> bool {
+        let Some(tr) = self.window_transition else {
+            return false;
+        };
+        let (scale, offset_y, opacity, finished) = {
+            let ppp = self.live.as_ref().map_or(1.0, |l| l.window.scale_factor() as f32);
+            tr.eval(now, ppp)
+        };
+        #[cfg(windows)]
+        if let Some(l) = &mut self.live {
+            let sz = l.window.inner_size();
+            if let Some(dc) = &mut l.dcomp {
+                dc.set_transition(sz.width, sz.height, scale, offset_y, opacity);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = (scale, offset_y, opacity);
+
+        if finished {
+            self.window_transition = None;
+            self.finish_transition_action(el, tr.kind);
+            return false;
+        }
+        true
+    }
+
     fn run_commands(&mut self, el: &ActiveEventLoop) {
         for c in std::mem::take(&mut self.ctx.host_commands) {
             match c {
@@ -866,41 +1157,20 @@ impl<A: App> Host<A> {
                     }
                 }
                 HostCommand::OpenUrl(u) => open_url(&u),
-                HostCommand::Close => el.exit(),
+                HostCommand::Close => {
+                    self.start_or_run_exit_transition(el, WindowTransitionKind::Close);
+                }
                 HostCommand::Hide => {
-                    self.presented_frame = false;
-                    if let Some(l) = &self.live {
-                        l.window.set_visible(false);
-                    }
+                    self.start_or_run_exit_transition(el, WindowTransitionKind::Hide);
                 }
                 HostCommand::Show => {
-                    let (was_visible, need_pre_render) = if let Some(l) = &self.live {
-                        let vis = l.window.is_visible().unwrap_or(false);
-                        if l.window.is_minimized().unwrap_or(false) {
-                            l.window.set_minimized(false);
-                        }
-                        (vis, !vis && !self.presented_frame)
-                    } else {
-                        (true, false)
-                    };
-                    if need_pre_render {
-                        self.ensure_rendered_frame();
-                    } else if !was_visible
-                        && let Some(l) = &self.live
-                    {
-                        let _ = l.gpu.device.poll(wgpu::PollType::Wait {
-                            submission_index: None,
-                            timeout: Some(Duration::from_millis(250)),
-                        });
-                    }
-                    self.sync_window_theme();
-                    if let Some(l) = &self.live {
-                        l.window.set_visible(true);
-                        #[cfg(windows)]
-                        if l.dcomp.is_some() || (!self.options.decorations && self.options.corner_radius > 0.0) {
-                            apply_pure_popup_style(&l.window, l.dcomp.is_some());
-                        }
-                        l.window.set_minimized(false);
+                    let was_visible = self
+                        .live
+                        .as_ref()
+                        .is_some_and(|l| l.window.is_visible().unwrap_or(false) && !l.window.is_minimized().unwrap_or(false));
+                    if !was_visible {
+                        self.reveal_window_cleanly(true);
+                    } else if let Some(l) = &self.live {
                         l.window.focus_window();
                         self.redraw = true;
                     }
@@ -948,18 +1218,19 @@ impl<A: App> Host<A> {
                 }
                 HostCommand::SetFullscreen(on) => {
                     if let Some(l) = &self.live {
-                        l.window.set_fullscreen(if on {
-                            Some(winit::window::Fullscreen::Borderless(None))
-                        } else {
-                            None
-                        });
-                        self.redraw = true;
+                        let currently_fs = l.window.fullscreen().is_some();
+                        if currently_fs != on {
+                            l.window.set_fullscreen(if on {
+                                Some(winit::window::Fullscreen::Borderless(None))
+                            } else {
+                                None
+                            });
+                            self.redraw = true;
+                        }
                     }
                 }
                 HostCommand::Minimize => {
-                    if let Some(l) = &self.live {
-                        l.window.set_minimized(true);
-                    }
+                    self.start_or_run_exit_transition(el, WindowTransitionKind::Minimize);
                 }
             }
         }
@@ -1033,17 +1304,7 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 self.live = Some(l);
                 self.app.setup(&mut self.ctx);
                 if self.options.visible {
-                    // Render & flush a complete GPU frame at the window's final size BEFORE
-                    // calling set_visible(true) so cold-boot never reveals a white Win32 surface.
-                    self.sync_window_theme();
-                    self.ensure_rendered_frame();
-                    if let Some(l) = &self.live {
-                        l.window.set_visible(true);
-                        #[cfg(windows)]
-                        if l.dcomp.is_some() || (!self.options.decorations && self.options.corner_radius > 0.0) {
-                            apply_pure_popup_style(&l.window, l.dcomp.is_some());
-                        }
-                    }
+                    self.reveal_window_cleanly(false);
                 }
                 self.redraw = true;
                 self.run_commands(el);
@@ -1071,8 +1332,14 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
         };
         match ev {
             WindowEvent::CloseRequested => {
+                if matches!(
+                    self.window_transition.map(|t| t.kind),
+                    Some(WindowTransitionKind::Close)
+                ) {
+                    return;
+                }
                 if self.app.close_requested(&mut self.ctx) {
-                    el.exit();
+                    self.start_or_run_exit_transition(el, WindowTransitionKind::Close);
                     return;
                 }
             }
@@ -1182,8 +1449,21 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             WindowEvent::Resized(size) => {
                 self.last_refresh_check = Instant::now();
+                let mut just_restored = false;
                 if let Some(l) = &mut self.live {
                     l.refresh_hz = monitor_refresh_hz(&l.window);
+                    if size.width == 0 || size.height == 0 {
+                        if l.window.is_minimized().unwrap_or(false) {
+                            self.was_minimized = true;
+                        }
+                    } else if self.was_minimized && !l.window.is_minimized().unwrap_or(false) {
+                        self.was_minimized = false;
+                        just_restored = true;
+                        l.renderer.invalidate();
+                    }
+                }
+                if just_restored && self.ctx.window_animations_enabled {
+                    self.window_transition = Some(WindowTransition::new(WindowTransitionKind::Open));
                 }
                 self.app.window_resized((size.width, size.height));
                 let visible = self
@@ -1212,7 +1492,24 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     l.config.width = 0;
                 }
             }
-            WindowEvent::Occluded(false) | WindowEvent::ThemeChanged(_) => {}
+            WindowEvent::Occluded(false) | WindowEvent::ThemeChanged(_) => {
+                if let Some(l) = &mut self.live {
+                    l.renderer.invalidate();
+                    #[cfg(windows)]
+                    if let Some(dc) = &l.dcomp {
+                        dc.commit();
+                    }
+                    let restored = self.was_minimized
+                        && l.window.is_visible().unwrap_or(false)
+                        && !l.window.is_minimized().unwrap_or(false);
+                    if restored {
+                        self.was_minimized = false;
+                        if self.ctx.window_animations_enabled {
+                            self.window_transition = Some(WindowTransition::new(WindowTransitionKind::Open));
+                        }
+                    }
+                }
+            }
             _ => dirty = false,
         }
         self.redraw |= dirty;
@@ -1227,8 +1524,35 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.run_commands(el);
-        let Some(live) = &mut self.live else { return };
         let now = Instant::now();
+
+        // Step active DirectComposition window open/minimize/hide/close animation smoothly at monitor Hz.
+        let transition_active = self.step_window_transition(el, now);
+
+        // Cold-boot DWM warm-up safety commits: guarantees the window never stays stuck black on fresh boot.
+        if self.cold_boot_refreshes > 0
+            && self.cold_boot_next_at.is_some_and(|at| now >= at)
+        {
+            self.cold_boot_refreshes -= 1;
+            self.cold_boot_next_at = if self.cold_boot_refreshes > 0 {
+                Some(now + Duration::from_millis(180))
+            } else {
+                None
+            };
+            if let Some(l) = &mut self.live
+                && l.window.is_visible().unwrap_or(false)
+                && !l.window.is_minimized().unwrap_or(false)
+            {
+                l.renderer.invalidate();
+                self.redraw = true;
+                #[cfg(windows)]
+                if let Some(dc) = &l.dcomp {
+                    dc.commit();
+                }
+            }
+        }
+
+        let Some(live) = &mut self.live else { return };
         if self.wake_at.is_some_and(|at| at <= now) {
             self.wake_at = None;
             self.redraw = true;
@@ -1265,8 +1589,16 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             el.set_control_flow(ControlFlow::Wait);
             return;
         }
-        // Nothing to draw, but measurements may still be on their way.
+        // Nothing to draw, but measurements or window transitions may still be active.
         let mut until = self.wake_at;
+        if let Some(cb_at) = self.cold_boot_next_at {
+            until = Some(until.map_or(cb_at, |at| at.min(cb_at)));
+        }
+        if transition_active {
+            let period = Duration::from_secs_f32(1.0 / live.refresh_hz.max(60.0));
+            let next_tr = now + period;
+            until = Some(until.map_or(next_tr, |at| at.min(next_tr)));
+        }
         if live.renderer.stats_pending() {
             let stats = live.renderer.poll_stats();
             if self.ctx.apply_stats(stats) {

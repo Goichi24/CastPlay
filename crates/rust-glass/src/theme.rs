@@ -25,6 +25,20 @@ pub struct Theme {
     pub reduce_motion: bool,
     /// Strengthens outlines and edges.
     pub increase_contrast: bool,
+    /// Master toggle for all GPU Liquid Glass refraction & blur passes.
+    /// When `false`, glass elements render as crisp, lightweight flat-fluent surfaces
+    /// with zero backdrop copies or mip-chain blur overhead.
+    pub glass_enabled: bool,
+    /// When `true`, all `SettingsRow` icons adopt `Theme::accent` instead of their default colors.
+    pub accent_settings_icons: bool,
+    /// Independent toggle for the Mini Glass Slider lifted lens effect (Slider / Toggle / Segmented).
+    pub lens_enabled: bool,
+    /// Independent lift-scale multiplier for Mini Glass Sliders (`0.70..=1.35`, default `1.0`).
+    pub lens_lift_scale: f32,
+    /// Independent toggle for the TabBar Liquid Droplet effect.
+    pub droplet_enabled: bool,
+    /// Card surface opacity (`0.28..=0.96`, default `0.86`) so Clear glass modes stay cohesive.
+    pub card_opacity: f32,
 
     /// Material of controls and bars.
     pub regular: Material,
@@ -61,6 +75,12 @@ impl Default for Theme {
             reduce_transparency: false,
             reduce_motion: false,
             increase_contrast: false,
+            glass_enabled: true,
+            accent_settings_icons: false,
+            lens_enabled: true,
+            lens_lift_scale: 1.0,
+            droplet_enabled: true,
+            card_opacity: 0.86,
             regular: Material::REGULAR,
             clear: Material::CLEAR,
             thick: Material::THICK,

@@ -148,6 +148,7 @@ pub(crate) struct Paint {
     pub glass_tint: f32,
     pub reduce_transparency: bool,
     pub increase_contrast: bool,
+    pub glass_enabled: bool,
 }
 
 impl Paint {
@@ -529,6 +530,43 @@ impl Painter<'_> {
     /// it, on this layer and below.
     pub fn glass(&mut self, g: &Glass) {
         if self.hidden || g.presence <= 0.001 || g.shapes.is_empty() || self.opacity <= 0.001 {
+            return;
+        }
+        // When Liquid Glass Effects are disabled globally, render sleek lightweight vector surfaces
+        // with ZERO GPU backdrop copies, mip-chain blurs, or glass shaders (maximum 100% FPS!).
+        if !self.paint.glass_enabled {
+            let m = &g.material;
+            // Skip pure optical label-warp passes (e.g. TabBar BLOB_LABELS)
+            if m.rim <= 0.001 && m.blur <= 0.001 && m.tint.is_none() && m.shadow <= 0.001 {
+                return;
+            }
+            let presence = g.presence;
+            let dark = g.darkness;
+            let base_surface = Color::rgb(0.95, 0.96, 0.98)
+                .lerp(Color::rgb(0.14, 0.16, 0.21), dark)
+                .alpha(0.92 * presence);
+            let border_col = Color::black(0.10)
+                .lerp(Color::white(0.13), dark)
+                .fade(presence);
+            let saved_op = self.opacity;
+            self.opacity *= presence;
+            for sh in &g.shapes {
+                let fill = match sh.tint.or(m.tint) {
+                    Some(t) if t.a > 0.01 => {
+                        if t.a >= 0.85 {
+                            t
+                        } else {
+                            base_surface.lerp(t.alpha(1.0), (t.a * 1.15).clamp(0.0, 0.92))
+                        }
+                    }
+                    _ => base_surface,
+                };
+                self.fill(sh.rect, sh.corner, fill);
+                if m.rim > 0.05 {
+                    self.stroke(sh.rect, sh.corner, 1.0, border_col);
+                }
+            }
+            self.opacity = saved_op;
             return;
         }
         let s = self.paint.ppp;

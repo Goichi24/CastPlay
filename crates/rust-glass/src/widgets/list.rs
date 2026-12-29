@@ -181,8 +181,15 @@ impl<'a> SettingsRow<'a> {
         let c = ui.surface.text_color();
         let sc = ui.surface.secondary_color();
         let mut x = r.min.x;
+        let accent_icons = ui.ctx.theme.accent_settings_icons;
+        let theme_accent = ui.ctx.theme.accent;
         let mut p = ui.painter();
-        if let Some((i, bg)) = self.icon {
+        if let Some((i, default_bg)) = self.icon {
+            let bg = if accent_icons {
+                theme_accent
+            } else {
+                default_bg
+            };
             let b = Rect::from_center_size(vec2(x + 14.0, r.center().y), Vec2::splat(28.0));
             p.gradient(b, 8.0, bg.lerp(Color::WHITE, 0.14), bg, vec2(0.0, 1.0));
             p.icon(b.center(), 17.0, i, Color::WHITE);

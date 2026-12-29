@@ -85,8 +85,15 @@ pub fn draw_standard_titlebar(
                     )
                     .clicked()
                 {
-                    // Exact CastPlay behavior: Close hides cleanly to System Tray & pauses DXGI capture!
-                    coord.hide_to_tray();
+                    if in_stream_mode {
+                        let c = coord.clone();
+                        coord.spawn_bg(async move {
+                            c.disconnect_and_hide_from_stream().await;
+                        });
+                    } else {
+                        // Exact CastPlay behavior: Close hides cleanly to System Tray & pauses DXGI capture!
+                        coord.hide_to_tray();
+                    }
                     ui.ctx.toast(
                         Some(Icon::Info),
                         tr(

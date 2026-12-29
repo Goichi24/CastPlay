@@ -2,7 +2,7 @@
 //! decoupled from Tauri, driving `rust-glass` directly via `Waker` + `UiCommand` queue.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
@@ -40,6 +40,8 @@ pub enum UiCommand {
     SetAlwaysOnTop(bool),
     SetFullscreen(bool),
     ApplyPhysicalBounds(WindowBounds),
+    /// Smoothly animates the window bounds to `WindowBounds` (respects `enable_animations`).
+    AnimateBounds(WindowBounds),
     AttachVideo {
         video_hwnd: isize,
         is_fullscreen: bool,
@@ -91,6 +93,7 @@ struct SharedState {
     display_has_video: bool,
     display_is_paused: bool,
     display_overlay_open: bool,
+    display_gear_open: bool,
     paused_base_frame: Option<DynamicImage>,
     paused_frame_rgba: Option<(u32, u32, Vec<u8>)>,
     connected_started_at_ms: Option<i64>,
@@ -117,6 +120,7 @@ pub struct AppCoordinator {
     watcher_cancel: StdMutex<Option<CancellationToken>>,
     bounds_save_cancel: StdMutex<Option<CancellationToken>>,
     hwnd_raw: AtomicIsize,
+    exiting: AtomicBool,
     waker: StdMutex<Option<Waker>>,
     ui_commands: StdMutex<Vec<UiCommand>>,
 }
@@ -146,6 +150,7 @@ impl AppCoordinator {
             display_has_video: false,
             display_is_paused: false,
             display_overlay_open: false,
+            display_gear_open: false,
             paused_base_frame: None,
             paused_frame_rgba: None,
             connected_started_at_ms: None,
@@ -201,6 +206,7 @@ impl AppCoordinator {
                 watcher_cancel: StdMutex::new(None),
                 bounds_save_cancel: StdMutex::new(None),
                 hwnd_raw: AtomicIsize::new(0),
+                exiting: AtomicBool::new(false),
                 waker: StdMutex::new(None),
                 ui_commands: StdMutex::new(Vec::new()),
             }
@@ -722,6 +728,99 @@ impl AppCoordinator {
         self.wake_ui();
     }
 
+    pub fn set_droplet_enabled(&self, enabled: bool) {
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.droplet_enabled == enabled {
+                return;
+            }
+            guard.settings.droplet_enabled = enabled;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+        self.wake_ui();
+    }
+
+    pub fn set_mini_slider_optics_live(
+        &self,
+        optics: crate::models::MiniSliderOptics,
+        enabled: bool,
+        persist: bool,
+    ) {
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.settings.mini_slider_enabled = enabled;
+            guard.settings.mini_slider_refraction = optics.refraction.min(100);
+            guard.settings.mini_slider_dispersion = optics.dispersion.min(100);
+            guard.settings.mini_slider_rim_glow = optics.rim_glow.min(100);
+            guard.settings.mini_slider_dark_edge = optics.dark_edge.min(100);
+            guard.settings.mini_slider_frost_blur = optics.frost_blur.min(100);
+            guard.settings.mini_slider_liquidity = optics.liquidity.min(100);
+            guard.settings.mini_slider_lift_scale = optics.lift_scale.min(100);
+            if persist {
+                Some(guard.settings.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(s) = to_save {
+            let _ = self.settings_service.save(&s);
+        }
+        self.wake_ui();
+    }
+
+    pub fn set_glass_effect_enabled(&self, enabled: bool) {
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.enable_glass_effect == enabled {
+                return;
+            }
+            guard.settings.enable_glass_effect = enabled;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+        self.wake_ui();
+    }
+
+    pub fn set_animations_enabled(&self, enabled: bool) {
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.enable_animations == enabled {
+                return;
+            }
+            guard.settings.enable_animations = enabled;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+        self.wake_ui();
+    }
+
+    pub fn set_accent_settings_icons(&self, enabled: bool) {
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.accent_settings_icons == enabled {
+                return;
+            }
+            guard.settings.accent_settings_icons = enabled;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+        self.wake_ui();
+    }
+
+    pub fn set_last_settings_section(&self, section: &str) {
+        let normalized = AirPlaySettings::normalize_settings_section(section);
+        let to_save = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.settings.last_settings_section == normalized {
+                return;
+            }
+            guard.settings.last_settings_section = normalized;
+            guard.settings.clone()
+        };
+        let _ = self.settings_service.save(&to_save);
+    }
+
     pub fn set_custom_save_dir(&self, raw_path: String) {
         let is_en = self.effective_language() == "en";
         let trimmed = raw_path.trim();
@@ -1136,7 +1235,7 @@ impl AppCoordinator {
         self: &Arc<Self>,
         cancel: CancellationToken,
     ) -> Result<(), String> {
-        if cancel.is_cancelled() {
+        if cancel.is_cancelled() || self.exiting.load(Ordering::SeqCst) {
             return Ok(());
         }
         let diag = self.refresh_diagnostics().await;
@@ -1296,26 +1395,52 @@ impl AppCoordinator {
     }
 
     pub async fn disconnect_active_device(self: &Arc<Self>) {
-        let was_connected = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .receiver_state
-            == ReceiverState::Connected;
-        if was_connected {
-            self.handle_engine_state_changed(ReceiverState::WaitingForDevice);
-            self.handle_connected_device_changed(ClientDeviceInfo::default());
-        }
-        self.hide_display_window();
-        let is_running = self
+        self.cancel_pending_restart();
+        let _guard = self.op_lock.lock().await;
+
+        let was_running = self
             .state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .receiver_state
             .is_running();
-        if is_running {
-            self.schedule_debounced_restart(50, None);
+
+        self.log_event(
+            "APP",
+            "Disconnecting active AirPlay device — forcing clean RTSP/mDNS teardown",
+        );
+
+        // 1. Ask GStreamer D3D11 video window to close first so UxPlay sends a graceful
+        //    AirPlay RTSP/socket teardown straight to iPhone / iPad before process exit!
+        if self.video_host.request_close_video_window() {
+            tokio::time::sleep(Duration::from_millis(80)).await;
         }
+
+        // 2. Immediately trigger the smooth shrink animation back to Home so the user sees
+        //    fluid motion the instant they confirm Disconnect (not after waiting for process exit).
+        self.hide_display_window();
+
+        // 3. Stop watcher, restore sleep, hard-stop uxplay.exe + broadcast mDNS Goodbye (TTL=0).
+        self.stop_receiver_core().await;
+        // Cancel any silent recycle that may have been queued by `raop_rtp_mirror_stop` during teardown.
+        self.cancel_pending_restart();
+
+        // 4. Keep AirPlay port closed for ~1.05s cooldown so iOS/iPadOS clears Screen Mirroring
+        //    100% cleanly and cannot auto-reconnect to the restarted receiver.
+        if was_running && !self.exiting.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(1050)).await;
+            if !self.exiting.load(Ordering::SeqCst) {
+                let _ = self.start_receiver_core(CancellationToken::new()).await;
+            }
+        }
+    }
+
+    /// Used when clicking Close (`×`) while actively mirroring in Stream Mode:
+    /// hides the window to System Tray AND cleanly tears down the active AirPlay session so
+    /// iPhone / iPad never remains stuck mirroring in the background.
+    pub async fn disconnect_and_hide_from_stream(self: &Arc<Self>) {
+        self.hide_to_tray();
+        self.disconnect_active_device().await;
     }
 
     // ==================== ENGINE CALLBACKS ====================
@@ -1419,6 +1544,10 @@ impl AppCoordinator {
             self.notify_connection_event(true, &dev_snapshot);
         } else if just_disconnected {
             self.notify_connection_event(false, &dev_snapshot);
+            if new_state == ReceiverState::WaitingForDevice {
+                // Smoothly collapse Stream Mode back to Home immediately on client-initiated disconnect
+                self.hide_display_window();
+            }
             let has_pending = {
                 let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let p = guard.pending_engine_restart;
@@ -1432,7 +1561,19 @@ impl AppCoordinator {
                     "APP",
                     "Applying deferred video/network settings after disconnect",
                 );
-                self.schedule_debounced_restart(500, None);
+                self.schedule_debounced_restart(450, None);
+            } else if new_state == ReceiverState::WaitingForDevice
+                && !self.exiting.load(Ordering::SeqCst)
+                && self.op_lock.try_lock().is_ok()
+            {
+                // Silently recycle uxplay.exe after each completed mirroring session so GStreamer's
+                // wasapi2sink audio pipeline is ALWAYS 100% fresh on the next device connection
+                // (prevents silent-audio wedging across device switches or abrupt drops!).
+                self.log_event(
+                    "APP",
+                    "Refreshing AirPlay audio/video pipeline cleanly for next connection",
+                );
+                self.schedule_debounced_restart(350, None);
             }
         }
 
@@ -1630,6 +1771,7 @@ impl AppCoordinator {
             let already = guard.display_visible;
             guard.display_visible = true;
             guard.display_overlay_open = false;
+            guard.display_gear_open = false;
             (
                 already,
                 guard.settings.display_mode,
@@ -1653,15 +1795,17 @@ impl AppCoordinator {
                 }
                 self.push_ui_command(UiCommand::SetFullscreen(true));
             } else {
-                self.push_ui_command(UiCommand::SetFullscreen(false));
+                let dpi = native_window::get_window_dpi_scale(self.hwnd_raw.load(Ordering::Relaxed));
+                let def_w = (1120.0 * dpi).round() as u32;
+                let def_h = (680.0 * dpi).round() as u32;
                 if let Some(bounds) = native_window::validate_or_center_bounds(
                     saved_display_bounds.as_ref(),
                     &monitors,
                     &target_monitor,
-                    1120,
-                    680,
+                    def_w,
+                    def_h,
                 ) {
-                    self.push_ui_command(UiCommand::ApplyPhysicalBounds(bounds));
+                    self.push_ui_command(UiCommand::AnimateBounds(bounds));
                 } else {
                     self.push_ui_command(UiCommand::ResizeLogical(1120.0, 680.0));
                 }
@@ -1673,19 +1817,21 @@ impl AppCoordinator {
 
     pub fn hide_display_window(&self) {
         self.video_host.reset_session();
-        let (was_visible, overlay_open, saved_main_bounds, was_recording) = {
+        let (was_visible, gear_open, was_fullscreen, saved_main_bounds, was_recording) = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let prev = guard.display_visible;
-            let ov = guard.display_overlay_open;
+            let gear = guard.display_gear_open;
+            let fs = guard.settings.display_mode == DisplayMode::FullScreen;
             let main_b = guard.settings.main_window_bounds.clone();
             let rec_active = guard.recording_started_at_ms.is_some();
             guard.display_visible = false;
             guard.display_has_video = false;
             guard.display_is_paused = false;
+            guard.display_overlay_open = gear;
             guard.paused_base_frame = None;
             guard.paused_frame_rgba = None;
             guard.recording_started_at_ms = None;
-            (prev, ov, main_b, rec_active)
+            (prev, gear, fs, main_b, rec_active)
         };
 
         if was_recording {
@@ -1701,26 +1847,42 @@ impl AppCoordinator {
         }
 
         if was_visible {
-            self.push_ui_command(UiCommand::SetFullscreen(false));
+            if was_fullscreen {
+                self.push_ui_command(UiCommand::SetFullscreen(false));
+            }
             self.push_ui_command(UiCommand::SetAlwaysOnTop(false));
-            if overlay_open {
-                self.push_ui_command(UiCommand::ResizeLogical(820.0, 620.0));
+            let monitors = native_window::enumerate_monitors();
+            let dpi = native_window::get_window_dpi_scale(self.hwnd_raw.load(Ordering::Relaxed));
+            if gear_open {
+                let gw = (820.0 * dpi).round() as u32;
+                let gh = (620.0 * dpi).round() as u32;
+                if let Some(bounds) = native_window::validate_or_center_bounds(None, &monitors, "", gw, gh) {
+                    self.push_ui_command(UiCommand::AnimateBounds(bounds));
+                } else {
+                    self.push_ui_command(UiCommand::ResizeLogical(820.0, 620.0));
+                }
             } else {
-                let monitors = native_window::enumerate_monitors();
+                let hw = (440.0 * dpi).round() as u32;
+                let hh = (540.0 * dpi).round() as u32;
                 if let Some(bounds) = native_window::validate_or_center_bounds(
                     saved_main_bounds.as_ref(),
                     &monitors,
                     "",
-                    440,
-                    540,
+                    hw,
+                    hh,
                 ) {
-                    self.push_ui_command(UiCommand::ApplyPhysicalBounds(bounds));
+                    self.push_ui_command(UiCommand::AnimateBounds(bounds));
                 } else {
                     self.push_ui_command(UiCommand::ResizeLogical(440.0, 540.0));
                 }
             }
         }
         self.wake_ui();
+    }
+
+    pub fn set_display_gear_open(&self, open: bool) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.display_gear_open = open;
     }
 
     pub fn set_display_overlay_open(&self, open: bool) {
@@ -1921,7 +2083,11 @@ impl AppCoordinator {
         let ux = self.uxplay.clone();
         let hwnd = self.hwnd_raw.load(Ordering::Relaxed);
         let canvas_rect = if hwnd != 0 {
-            native_window::get_video_canvas_screen_rect(hwnd, 44, is_fullscreen)
+            native_window::get_video_canvas_screen_rect(
+                hwnd,
+                native_window::STREAM_TOPBAR_LOGICAL_PX,
+                is_fullscreen,
+            )
         } else {
             None
         };
@@ -2253,6 +2419,8 @@ impl AppCoordinator {
     }
 
     fn prepare_backend_for_exit(&self) {
+        self.exiting.store(true, Ordering::SeqCst);
+        self.uxplay.mark_shutting_down();
         self.cancel_pending_restart();
         if let Some(dc) = self
             .download_cancel
@@ -2264,6 +2432,11 @@ impl AppCoordinator {
         }
         self.stop_video_window_watcher();
         power_sleep::restore_default();
+        // Gracefully signal the embedded video window first so UxPlay tears down the active
+        // AirPlay session cleanly on iPhone / iPad before we destroy containers & exit.
+        if self.video_host.request_close_video_window() {
+            std::thread::sleep(Duration::from_millis(120));
+        }
         self.video_host.destroy_container();
         self.uxplay.stop_immediate_for_exit();
     }

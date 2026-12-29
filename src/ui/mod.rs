@@ -128,10 +128,42 @@ impl GearTabId {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SettingsSection {
+    Performance = 0,
+    Appearance = 1,
+}
+
+impl SettingsSection {
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => SettingsSection::Appearance,
+            _ => SettingsSection::Performance,
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "appearance" => SettingsSection::Appearance,
+            _ => SettingsSection::Performance,
+        }
+    }
+
+    pub fn as_name(self) -> &'static str {
+        match self {
+            SettingsSection::Performance => "performance",
+            SettingsSection::Appearance => "appearance",
+        }
+    }
+}
+
 pub struct UiState {
     pub gear_open: bool,
     pub gear_morph: Spring,
     pub active_tab: GearTabId,
+    pub settings_section: SettingsSection,
+    pub mini_slider_preview_val: f32,
+    pub mini_slider_preview_seg: usize,
     pub is_expanded_size: bool,
     pub disconnect_confirm_open: bool,
     pub disconnect_modal_animating: bool,
@@ -181,6 +213,9 @@ impl UiState {
             gear_open: false,
             gear_morph: Spring::new(0.0),
             active_tab: GearTabId::Settings,
+            settings_section: SettingsSection::Performance,
+            mini_slider_preview_val: 55.0,
+            mini_slider_preview_seg: 1,
             is_expanded_size: false,
             disconnect_confirm_open: false,
             disconnect_modal_animating: false,

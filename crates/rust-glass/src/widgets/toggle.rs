@@ -47,7 +47,13 @@ impl Widget for Toggle<'_> {
         let k = self.scale;
         let size = vec2(60.0, 27.0) * k;
         let rest = vec2(36.0, 23.0) * k;
-        let lifted = vec2(52.0, 35.0) * k;
+        let lift_scale = ui.ctx.theme.lens_lift_scale.clamp(0.70, 1.35);
+        let lens_on = ui.ctx.theme.glass_enabled && ui.ctx.theme.lens_enabled;
+        let lifted = if lens_on {
+            vec2(52.0, 35.0) * k * lift_scale
+        } else {
+            rest * 1.04
+        };
         let st = TextStyle::new(ui.ctx.theme.body_size);
         let text = (!self.label.is_empty()).then(|| ui.layout_text(self.label, &st));
         let fill_row = text.is_some() && !ui.is_horizontal();
@@ -87,12 +93,12 @@ impl Widget for Toggle<'_> {
         // Without a drag a press only lifts the thumb where it is.
         let moved = r.pointer.is_some_and(|p| (p.x - ui.ctx.input.press_origin.x).abs() > 3.0);
         let target = dragged.filter(|_| moved).unwrap_or(home);
-        if r.changed && d.lift.value < 0.3 {
+        if r.changed && d.lift.value < 0.3 && lens_on {
             d.lift.value = 0.31;
         }
         let follow =
             if dragged.is_some() && moved { Tuning::new(0.14, 0.9) } else { Tuning::new(0.32, 0.80) };
-        let f = d.step(ui.ctx, target, follow, r.held, rest, lifted);
+        let f = d.step(ui.ctx, target, follow, r.held && lens_on, rest, lifted);
         store_thumb(ui.ctx, id, d);
 
         let t = ((d.pos.value - x0) / (x1 - x0)).clamp(0.0, 1.0);
@@ -108,7 +114,12 @@ impl Widget for Toggle<'_> {
         }
         p.fill(track, Corner::Capsule, off);
         p.fill(track, Corner::Capsule, on_c.fade(t));
-        p.glass(&glass);
+        if lens_on {
+            p.glass(&glass);
+        } else {
+            p.fill(thumb, Corner::Capsule, knob);
+            p.stroke(thumb, Corner::Capsule, 1.0, Color::black(0.10));
+        }
         ui.focus_ring(id, track, Corner::Capsule);
         r
     }

@@ -68,10 +68,16 @@ impl Widget for Slider<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let k = self.scale;
         let rest = vec2(37.0, 24.0) * k;
-        let lifted = vec2(50.4, 34.6) * k;
+        let lift_scale = ui.ctx.theme.lens_lift_scale.clamp(0.70, 1.35);
+        let lens_on = ui.ctx.theme.glass_enabled && ui.ctx.theme.lens_enabled;
+        let lifted = if lens_on {
+            vec2(50.4, 34.6) * k * lift_scale
+        } else {
+            rest * 1.05
+        };
         let track_h = 7.2 * k;
         let w = self.width.unwrap_or_else(|| ui.available_width().clamp(80.0, 420.0));
-        let h = (rest.y + 8.0 * k).max(ui.ctx.theme.control_height.min(32.0));
+        let h = (rest.y + 8.0 * k).max((ui.ctx.theme.control_height.min(32.0)) * k.min(1.0));
         let mut r = ui.allocate_response(vec2(w, h), Sense::Drag);
         ui.ctx.focusable(r.id);
         let (lo, hi) = (*self.range.start(), *self.range.end());
@@ -133,7 +139,7 @@ impl Widget for Slider<'_> {
         } else {
             Tuning::new(0.30, 0.82)
         };
-        let f = d.step(ui.ctx, target, follow, r.held, rest, lifted);
+        let f = d.step(ui.ctx, target, follow, r.held && lens_on, rest, lifted);
         store_thumb(ui.ctx, r.id, d);
         let px = ox + d.pos.value;
 
@@ -163,7 +169,12 @@ impl Widget for Slider<'_> {
                 }
             }
         }
-        p.glass(&glass);
+        if lens_on {
+            p.glass(&glass);
+        } else {
+            p.fill(thumb, Corner::Capsule, knob);
+            p.stroke(thumb, Corner::Capsule, 1.0, Color::black(0.12));
+        }
         ui.focus_ring(r.id, thumb, Corner::Capsule);
         r
     }

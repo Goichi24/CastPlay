@@ -154,18 +154,24 @@ impl Widget for Segmented<'_> {
         let ppp = ui.ctx.pixels_per_point;
         let inset = (0.5 * k * ppp).round().max(1.0) / ppp;
         let rest = vec2(cell_w, h - 2.0 * inset);
-        let lifted = vec2(cell_w * 1.10 + 6.0 * k, h * 1.42);
+        let lift_scale = ui.ctx.theme.lens_lift_scale.clamp(0.70, 1.35);
+        let lens_on = ui.ctx.theme.glass_enabled && ui.ctx.theme.lens_enabled;
+        let lifted = if lens_on {
+            vec2(cell_w * (1.0 + 0.10 * lift_scale) + 6.0 * k * lift_scale, h * (1.0 + 0.42 * lift_scale))
+        } else {
+            rest
+        };
         let follow =
             if dragged.is_some() && !r.pressed { Tuning::new(0.12, 0.92) } else { Tuning::new(0.34, 0.82) };
-        if r.changed && d.lift.value < 0.3 {
+        if r.changed && d.lift.value < 0.3 && lens_on {
             // A tap: hop into the lens for the trip.
             d.lift.value = 0.31;
         }
-        let f = d.step(ui.ctx, target, follow, r.held, rest, lifted);
+        let f = d.step(ui.ctx, target, follow, r.held && lens_on, rest, lifted);
         store_thumb(ui.ctx, r.id, d);
 
         let thumb = thumb_rect(ui.ctx, vec2(ox + d.pos.value, rect.center().y), &f);
-        let lift = f.lift.clamp(0.0, 1.0);
+        let lift = if lens_on { f.lift.clamp(0.0, 1.0) } else { 0.0 };
         let knob =
             self.knob.unwrap_or(if ui.surface.darkness() > 0.5 { Color::gray(0.42) } else { Color::WHITE });
         let track_c = self.track.unwrap_or(ui.surface.fill_color());
@@ -177,25 +183,23 @@ impl Widget for Segmented<'_> {
         };
         let text_c = base_text_c.lerp(accent_c, lift);
         let quiet_c = ui.surface.secondary_color().fade(0.78);
-        // The face is painted as a separate platter below the labels, so the
-        // labels stay 100% razor-sharp at rest (zero distortion!) and bend optically ONLY while lifted/dragged!
+        // Honor live `ctx.theme.lens` tuning independently from the TabBar droplet (`ctx.theme.blob`).
+        let theme_lens = ui.ctx.theme.lens;
         let mut glass = thumb_glass(ui.ctx, thumb, &f, knob, k);
         glass.material.tint = None;
-        glass.material.blur = 0.0;
-        glass.material.light_range = (0.0, 1.0);
-        glass.material.dark_range = (0.0, 1.0);
-        glass.material.refraction = 20.0 * k * lift;
-        glass.material.depth = 8.0 * k * lift;
+        glass.material.blur = theme_lens.blur * lift;
+        glass.material.refraction = theme_lens.refraction * k * lift;
+        glass.material.depth = theme_lens.depth.min(10.0) * k * lift;
         glass.material.outer_refraction *= lift;
         glass.material.pinch = 3.8 * k * lift;
         glass.material.pinch_width = 16.0 * k;
-        glass.material.dispersion = 0.14 * lift;
-        glass.material.corner_dispersion = 0.30;
-        glass.material.rim = 0.50 + 0.25 * lift;
+        glass.material.dispersion = theme_lens.dispersion * lift;
+        glass.material.corner_dispersion = theme_lens.corner_dispersion;
+        glass.material.rim = (0.35 + theme_lens.rim * 0.45 * lift).min(1.0);
         glass.material.rim_width = 0.58;
-        glass.material.rim_base = 0.12 + 0.04 * lift;
-        glass.material.dark_edge = 0.24 * lift;
-        glass.material.inner_glow = 0.05 * lift;
+        glass.material.rim_base = 0.12 + 0.06 * lift;
+        glass.material.dark_edge = (theme_lens.dark_edge * 0.55) * lift;
+        glass.material.inner_glow = theme_lens.inner_glow * lift;
         glass.material.inner_shadow = 0.0;
         glass.material.shadow *= 0.48;
         glass.material.shadow_radius *= 1.0 + 0.7 * lift;
@@ -225,7 +229,11 @@ impl Widget for Segmented<'_> {
                 p.text_centered(*c, &texts[i].1, text_c, grow);
             }
         });
-        p.glass(&glass);
+        if lens_on {
+            p.glass(&glass);
+        } else {
+            p.stroke(thumb, Corner::Capsule, 1.0, Color::white(0.14));
+        }
         ui.focus_ring(r.id, rect, Corner::Capsule);
         r
     }

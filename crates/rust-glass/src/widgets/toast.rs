@@ -56,17 +56,17 @@ pub(crate) fn show_toasts(ctx: &mut Context) {
         if show {
             next_hide = next_hide.min((if compact { 2.8 } else { 2.6 }) - age);
         }
-        let font_sz = if compact { 12.5 } else { 14.0 };
+        let font_sz = if compact { 11.8 } else { 14.0 };
         let l = ctx.text.layout(&t.text, &TextStyle::new(font_sz).weight(Weight::Semibold));
-        let iw = if t.icon.is_some() { if compact { 22.0 } else { 28.0 } } else { 0.0 };
-        let pill_h = if compact { 34.0 } else { 46.0 };
-        let full = vec2(l.size.x + iw + if compact { 28.0 } else { 40.0 }, pill_h);
+        let iw = if t.icon.is_some() { if compact { 20.0 } else { 28.0 } } else { 0.0 };
+        let pill_h = if compact { 28.0 } else { 46.0 };
+        let full = vec2(l.size.x + iw + if compact { 24.0 } else { 40.0 }, pill_h);
         // Starts as a small drop at the top edge.
         let size = vec2(
             lerp(pill_h, full.x, t.t.value),
             lerp(pill_h * 0.75, full.y, t.t.value.min(1.0)),
         );
-        let target_cy = if compact { 22.0 } else { t.y.value + 23.0 };
+        let target_cy = if compact { 21.0 } else { t.y.value + 23.0 };
         let cy = lerp(-24.0, target_cy, t.t.value);
         let r = Rect::from_center_size(vec2(ctx.screen.center().x, cy), size.max(Vec2::splat(8.0)));
         shapes.push(GlassShape::new(r, Corner::Capsule));
